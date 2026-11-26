@@ -370,7 +370,70 @@ void FreezeOwnBlock(bool combinedSite, uint32_t victim) {
         }
     }
 }
+// The Penguin Suit's model past 12 racers. Putting the suit on (module +0x32CAC) gives the wearer
+// one of 12 suit models (u32 [12] at +0xB1880 by model; the wearer's model u8 [12] at +0xB18E0,
+// 0xFF none), the first one no racer 0..11 holds: a racer 12+ got one already worn, and a racer
+// 0..11 could take a racer 12+'s. After each suit put on, a racer 12+ sharing a model with
+// another wearer moves to a free one (shown through +0x31C4C, as Item Fever does). With more
+// than 12 wearers there is none left and the model stays shared.
+void SuitOwnModel(CpuContext* ctx, bool combinedSite) {
+    if (!BooSite(combinedSite)) return;
+    const uint32_t wornShadow = ShadowOfRacerTable(0x818B0910);
+    const uint32_t modelShadow = ShadowOfRacerTable(0x818B18E0);
+    const uint32_t manager = Memory::Read32(0x809C18F8);
+    if (!wornShadow || !modelShadow || !manager) return;
+    const uint32_t offset = ModBuild::ItemFeverOffset();
+    const uint32_t models = 0x818B1880 + offset;
+    const uint32_t count = Memory::Read8(manager + 0x24);
+    if (count <= 12) return;
+    auto modelOf = [&](uint32_t p) {
+        return p < 12 ? Memory::Read8(0x818B18E0 + offset + p) : Memory::Read8(modelShadow + p - 12);
+    };
+    auto wearing = [&](uint32_t p) {
+        return p < 12 ? Memory::Read8(0x818B0910 + offset + p) != 0 : Memory::Read8(wornShadow + p - 12) != 0;
+    };
+    bool used[12] = {};
+    std::vector<uint32_t> owner(12, 0xFFFFFFFFu);
+    for (uint32_t p = 0; p < count; ++p) {
+        if (!wearing(p)) continue;
+        const uint8_t m = modelOf(p);
+        if (m >= 12) continue;
+        if (!used[m]) { used[m] = true; owner[m] = p; continue; }
+        // a second wearer of model m: move whichever of the two is 12+ (p, or the first one)
+        uint32_t mover = p;
+        if (p < 12) {
+            if (owner[m] < 12) continue;  // both 0..11: Item Fever's own choice, left alone
+            mover = owner[m];
+            owner[m] = p;
+        }
+        for (uint8_t s = 0; s < 12; ++s) {
+            if (used[s] || !Memory::Read32(models + 4 * s)) continue;
+            used[s] = true;
+            owner[s] = mover;
+            Memory::Write8(modelShadow + mover - 12, s);
+            const CpuContext saved = *ctx;
+            ctx->gpr[3] = s;
+            ctx->gpr[4] = 1;
+            InvokeIndirectCpu(0x81800000 + offset + 0x31C4C, ctx);
+            *ctx = saved;
+            RT_LOGF("item-fever", "penguin: racer %u gets suit model %u\n", mover, s);
+            break;
+        }
+    }
+}
 } // namespace
+
+extern "C" void ItemFever_SuitOn_81832cac(CpuContext* ctx) {
+    MKW_GUEST_NEXT(81832CAC)(ctx);
+    SuitOwnModel(ctx, false);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x81832CAC, ItemFever_SuitOn_81832cac, "ItemFever_SuitOn_81832cac");
+
+extern "C" void RrItemFever_SuitOn_818f2cac(CpuContext* ctx) {
+    MKW_GUEST_NEXT(818F2CAC)(ctx);
+    SuitOwnModel(ctx, true);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x818F2CAC, RrItemFever_SuitOn_818f2cac, "RrItemFever_SuitOn_818f2cac");
 
 extern "C" void ItemFever_FreezeBlock_8183db60(CpuContext* ctx) {
     const uint32_t victim = ctx->gpr[4];
@@ -764,6 +827,32 @@ void ItemFever::RaceFrame(CpuContext* ctx, uint32_t raceinfo) {
             InvokeIndirectCpu(code + 0x3E0C8, ctx);
             *ctx = saved;
             RT_LOGF("item-fever", "test: racer 0 froze racer %u\n", victim);
+        }
+    }
+    // MKW100_TEST_PENGUIN=1: log each racer's Penguin Suit going on and off (u8 [12] at +0xB0910, set
+    // while worn; its frame count u16 [12] at +0xB0920), with the item held at that moment.
+    static const bool penguinLog = std::getenv("MKW100_TEST_PENGUIN") != nullptr;
+    if (penguinLog && Memory::Read32(raceinfo + 0x28) == 2) {
+        static std::vector<uint8_t> worn(255, 0);
+        if (frame < 2) std::fill(worn.begin(), worn.end(), 0);
+        const uint32_t offset = ModBuild::ItemFeverOffset();
+        const uint32_t wornShadow = ShadowOfRacerTable(0x818B0910);
+        const uint32_t framesShadow = ShadowOfRacerTable(0x818B0920);
+        const uint32_t manager = Memory::Read32(0x809C3618);
+        const uint32_t count = manager ? Memory::Read8(manager + 0x10) : 0;
+        const uint32_t players = manager ? Memory::Read32(manager + 0x14) : 0;
+        for (uint32_t i = 0; i < count && i < 255 && wornShadow && framesShadow; ++i) {
+            const uint8_t now = i < 12 ? Memory::Read8(0x818B0910 + offset + i) : Memory::Read8(wornShadow + i - 12);
+            if (now == worn[i]) continue;
+            worn[i] = now;
+            const uint16_t frames = i < 12 ? Memory::Read16(0x818B0920 + offset + 2 * i)
+                                           : Memory::Read16(framesShadow + 2 * (i - 12));
+            const uint32_t held = players ? Memory::Read32(players + i * 0x248 + 0x88 + 4) : 0;
+            const uint32_t modelShadow = ShadowOfRacerTable(0x818B18E0);
+            const uint8_t model = i < 12 ? Memory::Read8(0x818B18E0 + offset + i)
+                                         : (modelShadow ? Memory::Read8(modelShadow + i - 12) : 0xFF);
+            RT_LOGF("item-fever", "penguin: frame %u racer %u suit %s (suit frames %u, model %u, item 0x%X)\n", frame,
+                    i, now ? "on" : "off", frames, model, held);
         }
     }
 }
