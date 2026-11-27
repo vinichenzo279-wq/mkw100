@@ -1,0 +1,106 @@
+# mkw100 netplay prototype test: runs 2-4 headless clients on this PC that race each other over
+# localhost UDP (input lockstep, runtime/src/hle/netplay.cpp), then checks that every client saw
+# the same race: the race oracle's result and trajectory lines must be identical on all of them.
+#
+# Each client gets its own portable stage (hard links to the exe and DLLs, its own UserData with a
+# fresh copy of the oracle seed NAND) under build-logs/netplay/<Name>/c<slot>.
+#
+#   .\scripts\mkw100\run-netplay.ps1 -Name np2-12
+#   .\scripts\mkw100\run-netplay.ps1 -Name np2-24 -Players 24 -Clients 2 -Delay 3
+#
+# It refuses to start while any game is running (the user may be playing).
+param(
+    [Parameter(Mandatory)][string]$Name,
+    [ValidateRange(2, 4)][int]$Clients = 2,
+    [ValidateRange(2, 255)][int]$Players = 12,
+    [string]$Course = '0x08',
+    [ValidateRange(0, 60)][int]$Delay = 3,
+    [int]$BasePort = 7100,
+    [string]$Exe = '',
+    # A play folder with the runtime DLLs and a Config.toml whose dvd_root points at the game files.
+    [string]$Stage = '',
+    [string]$SeedNand = '',
+    [int]$TimeoutMinutes = 15
+)
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$root = Split-Path $repo -Parent
+if (!$Exe) { $Exe = Join-Path $repo 'native-build-win/WiiCompiled.exe' }
+if (!$Stage) { $Stage = Join-Path $root 'MKW100-094/play-094' }
+if (!$SeedNand) { $SeedNand = Join-Path $root 'Work/OracleSeedNAND' }
+foreach ($path in @($Exe, $Stage, $SeedNand, (Join-Path $Stage 'UserData/Config.toml'))) {
+    if (!(Test-Path -LiteralPath $path)) { throw "Missing: $path" }
+}
+if ($Players -lt $Clients) { throw '-Players must be at least -Clients' }
+$busy = Get-Process | Where-Object { $_.ProcessName -match '^(WiiCompiled|RetroRewind|ItemFever|FormulaKart|InsaneKart|SplitScreen8|MKW100)' }
+if ($busy) { throw ('A game is running (' + (($busy | ForEach-Object ProcessName) -join ', ') + '); not starting a test.') }
+
+$out = Join-Path $repo "build-logs/netplay/$Name"
+if (Test-Path $out) { throw "Use a new -Name; $out exists" }
+New-Item -ItemType Directory -Force $out | Out-Null
+$configText = [IO.File]::ReadAllText((Join-Path $Stage 'UserData/Config.toml'))
+
+$processes = @()
+for ($slot = 0; $slot -lt $Clients; ++$slot) {
+    $dir = Join-Path $out "c$slot"
+    New-Item -ItemType Directory -Force (Join-Path $dir 'UserData') | Out-Null
+    New-Item -ItemType HardLink -Path (Join-Path $dir 'WiiCompiled.exe') -Target (Resolve-Path $Exe).Path | Out-Null
+    Get-ChildItem -LiteralPath $Stage -File | Where-Object { $_.Extension -in '.dll', '.bin', '.db' } | ForEach-Object {
+        New-Item -ItemType HardLink -Path (Join-Path $dir $_.Name) -Target $_.FullName | Out-Null
+    }
+    foreach ($folder in @('mkw100_assets', 'rank_icons')) {
+        $source = Join-Path $Stage $folder
+        if (Test-Path $source) { New-Item -ItemType Junction -Path (Join-Path $dir $folder) -Target $source | Out-Null }
+    }
+    Set-Content -LiteralPath (Join-Path $dir 'portable.txt') -Value '1' -Encoding ascii
+    $nand = Join-Path $dir 'UserData/NAND'
+    Copy-Item -LiteralPath $SeedNand -Destination $nand -Recurse
+    $text = [regex]::Replace($configText, '(?m)^nand_root\s*=.*$', ('nand_root = "' + $nand.Replace('\', '/') + '"'))
+    [IO.File]::WriteAllText((Join-Path $dir 'UserData/Config.toml'), $text, [Text.UTF8Encoding]::new($false))
+
+    $arguments = @('--race-auto', "--race-locals=$Clients", "--race-players=$Players", "--race=$Course", '--headless', '--lockstep',
+        "--netplay-slot=$slot", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
+    for ($peer = 0; $peer -lt $Clients; ++$peer) {
+        if ($peer -ne $slot) { $arguments += "--netplay-peer=$peer@127.0.0.1:$($BasePort + $peer)" }
+    }
+    Set-Content -LiteralPath (Join-Path $out "c$slot.args.txt") -Value ($arguments -join ' ')
+    $processes += Start-Process (Join-Path $dir 'WiiCompiled.exe') -WorkingDirectory $dir -WindowStyle Hidden -ArgumentList $arguments `
+        -RedirectStandardOutput (Join-Path $out "c$slot.stdout.txt") -RedirectStandardError (Join-Path $out "c$slot.stderr.txt") -PassThru
+}
+
+$deadline = [DateTime]::Now.AddMinutes($TimeoutMinutes)
+foreach ($p in $processes) { $null = $p.Handle }
+foreach ($p in $processes) {
+    $left = [int][Math]::Max(1, ($deadline - [DateTime]::Now).TotalMilliseconds)
+    if (!$p.WaitForExit($left)) {
+        $processes | Where-Object { !$_.HasExited } | ForEach-Object { $_.Kill() }
+        throw "Timed out after $TimeoutMinutes min; logs in $out"
+    }
+}
+
+$results = @()
+for ($slot = 0; $slot -lt $Clients; ++$slot) {
+    $log = [IO.File]::ReadAllText((Join-Path $out "c$slot.stdout.txt")) + "`n" + [IO.File]::ReadAllText((Join-Path $out "c$slot.stderr.txt"))
+    $code = $processes[$slot].ExitCode
+    # Lag counts differ per client (wall clock); the race itself must not.
+    $oracle = @($log -split "`n" | ForEach-Object {
+        if ($_ -match '\[race-oracle\] (frame \d+ trajectory [0-9a-f]+)') { "[race-oracle] $($Matches[1])" }
+        elseif ($_ -match '\[race-oracle\] (result|racer|finished)') { $_.Trim() }
+    })
+    $netplay = @($log -split "`n" | Where-Object { $_ -match '\[netplay\]' } | ForEach-Object { $_.Trim() })
+    Set-Content -LiteralPath (Join-Path $out "c$slot.oracle.txt") -Value $oracle
+    Write-Host "client $slot exit $code, $($oracle.Count) oracle lines"
+    $netplay | Select-Object -Last 3 | ForEach-Object { Write-Host "  $_" }
+    if ($code -ne 0 -or $log -match 'unmapped|\[race-oracle\] FAIL') { throw "Client $slot failed (exit $code); logs in $out" }
+    if ($log -match 'timed out at race frame') { throw "Client $slot lost a peer; logs in $out" }
+    $results += ,$oracle
+}
+$reference = $results[0] -join "`n"
+if (!($results[0] | Where-Object { $_ -match '\] result' })) { throw "No race result on client 0; logs in $out" }
+for ($slot = 1; $slot -lt $Clients; ++$slot) {
+    if (($results[$slot] -join "`n") -ne $reference) {
+        throw "DESYNC: client $slot's race differs from client 0 (compare $out\c0.oracle.txt and c$slot.oracle.txt)"
+    }
+}
+Write-Host "SAME RACE on all $Clients clients:"
+$results[0] | Where-Object { $_ -match '\] (result|finished)' } | ForEach-Object { Write-Host "  $_" }

@@ -1,4 +1,5 @@
 #include "boot_race.h"
+#include "hle/netplay.h"
 
 #include "abi_bridge.h"
 #include "guest_abi/access_trace.h"
@@ -465,7 +466,8 @@ REGISTER_NATIVE_FUNCTION_AS(0x80590664, KartLink_IsCPU_80590664, "KartLink_IsCPU
 extern "C" void RacedataScenario_InitRng_8052f924(CpuContext* ctx) {
     const uint32_t scenario = ctx->gpr[3];
     MKW_GUEST_FUNC(8052F924)(ctx);
-    if (g_cpuDriven || g_autoDriven) {
+    // Netplay clients must agree on every random draw, so they use the same fixed seeds.
+    if (g_cpuDriven || g_autoDriven || Netplay::Active()) {
         Memory::Write32(scenario + kSettingsOffset + 0x2C, 0x74A1B095u);
         Memory::Write32(scenario + kSettingsOffset + 0x30, 0x1234567u);
     }

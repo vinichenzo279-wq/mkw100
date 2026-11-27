@@ -144,7 +144,7 @@ float SteerSign() {
 
 } // namespace
 
-void AutoDriver::FillPad(PADStatus& status) {
+void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
     if (!BootRace::AutoDriven()) {
         return;
     }
@@ -176,9 +176,9 @@ void AutoDriver::FillPad(PADStatus& status) {
         return;
     }
     const uint32_t players = Memory::Read32(raceinfo + 0xC);
-    const uint32_t player0 = InGuestRam(players) ? Memory::Read32(players) : 0;
+    const uint32_t player0 = InGuestRam(players) ? Memory::Read32(players + player * 4) : 0;
     const uint32_t karts = Memory::Read32(kartManager + 0x20);
-    const uint32_t kart = InGuestRam(karts) ? Memory::Read32(karts) : 0;
+    const uint32_t kart = InGuestRam(karts) ? Memory::Read32(karts + player * 4) : 0;
     if (!InGuestRam(player0) || !InGuestRam(kart)) {
         status.button = PAD_BUTTON_A;
         return;

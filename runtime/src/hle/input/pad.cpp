@@ -1,4 +1,5 @@
 #include "hle/auto_driver.h"
+#include "hle/netplay.h"
 #include "hle_stubs.h"
 #include "memory.h"
 #include "hle/controller_status_contract.h"
@@ -122,7 +123,8 @@ extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
     FillTriggersHeldByButtons(statuses);
     InputBindings::Apply(statuses);
     MotionTrick::Apply(statuses);
-    AutoDriver::FillPad(statuses[0]);  // --race-auto only
+    // --race-auto only; with netplay the scripted driver steers this client's own racer.
+    AutoDriver::FillPad(statuses[0], Netplay::Active() ? Netplay::LocalSlot() : 0);
     // DIAG MKW100_TEST_MENU_PRESS=<reads>: pad 0 presses A for 6 reads every <reads> reads (from
     // read 600), walking the menus with their default choices.
     if (static const long every = [] { const char* t = std::getenv("MKW100_TEST_MENU_PRESS"); return t ? std::strtol(t, nullptr, 0) : 0L; }();
@@ -159,6 +161,10 @@ extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
         }
         if (changed) { ++transitions; prevButtons = s.button; prevError = s.err; }
     }
+
+    // Netplay: during the race every slot gets the input all clients agreed on for this race frame
+    // (blocks until the peers' inputs arrive). Does nothing without --netplay-* options.
+    Netplay::ExchangePads(statuses);
 
     try {
         for (uint32_t i = 0; i < PAD_CHANMAX; ++i) {
