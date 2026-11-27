@@ -1,7 +1,7 @@
 # Windowed perf run (MKW100_TEST_PERF) on a stage folder, optionally with the stack profiler.
 # Results land in -Out: <Name>.stdout.txt / .stderr.txt / .result.txt / .prof.txt.
 #   run-perf.ps1 -Stage ..\play-perf -Name base128a -Players 128 -Profile -Env 'MKW100_TEST_KART_LOD=0'
-# Refuses to start while any WiiCompiled.exe / RetroRewind.exe runs. Restores Config.toml afterwards.
+# Refuses to start while any MKW100 game (WiiCompiled.exe or a mod exe) runs. Restores Config.toml afterwards.
 param([Parameter(Mandatory)][string]$Stage, [Parameter(Mandatory)][string]$Name, [int]$Players=128,
       [string]$Course='0x08', [switch]$Profile, [switch]$Items, [switch]$Headless, [string]$Env='',
       [string]$Out='', [string]$Seed='', [string]$Extra='')
@@ -9,8 +9,8 @@ $ErrorActionPreference='Stop'
 $Stage=(Resolve-Path $Stage).Path
 if (!$Out) { $Out=Join-Path $Stage 'perf-results' }
 New-Item -ItemType Directory -Force $Out | Out-Null
-$exe=Get-ChildItem $Stage -Filter *.exe | Where-Object Name -in 'WiiCompiled.exe','RetroRewind.exe' | Select-Object -First 1
-if (Get-Process WiiCompiled,RetroRewind -ErrorAction SilentlyContinue) { throw 'Another game/test is running.' }
+$exe=Get-ChildItem $Stage -Filter *.exe | Where-Object Name -in 'WiiCompiled.exe','RetroRewind.exe','RetroRewindItemFever.exe','ItemFever.exe','FormulaKartWii.exe','InsaneKartWii.exe','SplitScreen8.exe' | Select-Object -First 1
+if (Get-Process WiiCompiled,RetroRewind,RetroRewindItemFever,ItemFever,FormulaKartWii,InsaneKartWii,SplitScreen8 -ErrorAction SilentlyContinue) { throw 'Another game/test is running.' }
 $stdout=Join-Path $Out "$Name.stdout.txt"
 if (Test-Path $stdout) { throw 'Use a new case name.' }
 if (!$Seed) { $Seed=Join-Path (Split-Path $PSScriptRoot -Parent | Split-Path -Parent | Split-Path -Parent) 'Work/OracleSeedNAND' }

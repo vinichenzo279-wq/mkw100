@@ -222,14 +222,21 @@ function Assert-NotRunning([string]$Stage, [string]$ExeName) {
     if ($running.Count -gt 0) { throw "Close $exe, then rerun the installer to finish staging." }
 }
 
-# Executable, runtime DLLs, DSP coefficients, position icons and the portable marker.
-function Copy-Runtime([string]$Stage, [string]$ExeName) {
-    Assert-NotRunning $Stage $ExeName
+# Executable, runtime DLLs, DSP coefficients, position icons and the portable marker. $ExeName is
+# the built file in native-build-win; $StageName is its name in the stage (default: the same).
+function Copy-Runtime([string]$Stage, [string]$ExeName, [string]$StageName = '') {
+    if (!$StageName) { $StageName = $ExeName }
+    Assert-NotRunning $Stage $StageName
     New-Item -ItemType Directory -Force $Stage | Out-Null
     # The install's Base DLLs (MSVC runtime and friends), then the DLLs this build linked against.
     Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'Base') -Filter '*.dll' -File | Copy-Item -Destination $Stage -Force
     Get-ChildItem -LiteralPath $native -Filter '*.dll' -File | Copy-Item -Destination $Stage -Force
-    Copy-Item -LiteralPath (Join-Path $native $ExeName) -Destination $Stage -Force
+    Copy-Item -LiteralPath (Join-Path $native $ExeName) -Destination (Join-Path $Stage $StageName) -Force
+    if ($StageName -ne $ExeName) {
+        # An earlier install named it after the build target; drop that copy so only the current one is left.
+        $old = Join-Path $Stage $ExeName
+        if (Test-Path -LiteralPath $old) { Assert-NotRunning $Stage $ExeName; Remove-Item -LiteralPath $old -Force }
+    }
     $dsp = Join-Path $InstallRoot 'Base\dsp_coef.bin'
     if (Test-Path -LiteralPath $dsp) { Copy-Item -LiteralPath $dsp -Destination $Stage -Force }
     $icons = Join-Path $native 'rank_icons'
@@ -301,14 +308,17 @@ function Mirror-Pack([string]$Pack, [string]$Stage) {
     return $dest
 }
 
-# A mod product: native-build-win\RetroRewind.exe (the mod target) plus its pack. One checkout
-# builds at most one mod product (Retro Rewind or Item Fever), so the other needs its own clone.
-function Install-ModProduct([string]$Name, [string]$Stage, [string]$Pack, [int]$Players, [string]$ConfigKey, [string]$ExtraPaths = '') {
-    Copy-Runtime $Stage 'RetroRewind.exe'
+# A mod product: native-build-win\RetroRewind.exe (the mod target, whatever the pack) plus its
+# pack. One checkout builds at most one mod product, so another needs its own clone. In the stage
+# the exe is named after the mod ($ExeName) and the window shows $Name (UserData\window-title.txt,
+# read by runtime/src/main.cpp); the runtime only uses the exe's folder, never its name.
+function Install-ModProduct([string]$Name, [string]$Stage, [string]$Pack, [int]$Players, [string]$ConfigKey, [string]$ExeName, [string]$ExtraPaths = '') {
+    Copy-Runtime $Stage 'RetroRewind.exe' $ExeName
     $mirror = Mirror-Pack $Pack $Stage
     $extra = if ($ConfigKey) { "$ConfigKey = `"$(TomlPath $mirror)`"" } else { '' }
     if ($ExtraPaths) { $extra = ($extra + "`n" + $ExtraPaths).Trim() }
     Write-DefaultConfig $Stage $Players $extra
+    [IO.File]::WriteAllText((Join-Path $Stage 'UserData\window-title.txt'), "MKW100 $Name", (New-Object Text.UTF8Encoding $false))
     Write-Host "$Name staged in $Stage (pack: $Pack)."
 }
 
@@ -323,7 +333,7 @@ if ($RetroRewind -and $ItemFeverItems) {
     # root (scripts/mkw100/stage_rr_item_fever.py), named in the first-run Config.toml.
     $stageRrIf = Join-Path $Repo 'play-rr-if'
     $ifRoot = Join-Path $stageRrIf 'ItemFeverItems'
-    Install-ModProduct -Name 'Retro Rewind + Item Fever items' -Stage $stageRrIf -Pack $RetroRewind -Players 100 `
+    Install-ModProduct -Name 'Retro Rewind + Item Fever items' -Stage $stageRrIf -Pack $RetroRewind -Players 100 -ExeName 'RetroRewindItemFever.exe' `
         -ConfigKey 'retro_rewind_root' -ExtraPaths "overlay_roots = [`"$(TomlPath $ifRoot)`"]"
     $python = Get-Command python.exe -ErrorAction SilentlyContinue
     if (!$python) { throw 'python.exe is needed to stage Item Fever''s files (scripts/mkw100/stage_rr_item_fever.py).' }
@@ -336,12 +346,12 @@ if ($RetroRewind -and $ItemFeverItems) {
     }
 } elseif ($RetroRewind) {
     # Retro Rewind is capped at 100 racers (runtime/src/hle/local_vs.cpp MaxRacers).
-    Install-ModProduct -Name 'Retro Rewind' -Stage (Join-Path $Repo 'play-rr') -Pack $RetroRewind -Players 100 -ConfigKey 'retro_rewind_root'
+    Install-ModProduct -Name 'Retro Rewind' -Stage (Join-Path $Repo 'play-rr') -Pack $RetroRewind -Players 100 -ConfigKey 'retro_rewind_root' -ExeName 'RetroRewind.exe'
 }
 
 if ($ItemFever) {
     $stageIf = Join-Path $Repo 'play-if'
-    Install-ModProduct -Name 'Item Fever' -Stage $stageIf -Pack $ItemFever -Players 100 -ConfigKey ''
+    Install-ModProduct -Name 'Item Fever' -Stage $stageIf -Pack $ItemFever -Players 100 -ConfigKey '' -ExeName 'ItemFever.exe'
     # The pack's XML sits beside the pack, as in the download (recomp.yml: ../riivolution/ItemFever.xml).
     New-Item -ItemType Directory -Force (Join-Path $stageIf 'riivolution') | Out-Null
     Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $ItemFever) 'riivolution\ItemFever.xml') `
@@ -352,7 +362,7 @@ if ($FormulaKart) {
     # The fkw\ folder mirrored like a pack (the build's overlay root is "fkw" beside the exe), and
     # the XML beside it as in the download (recomp.yml: ../riivolution/fkw.xml).
     $stageFkw = Join-Path $Repo 'play-fkw'
-    Install-ModProduct -Name 'Formula Kart Wii' -Stage $stageFkw -Pack (Join-Path $FormulaKart 'fkw') -Players 100 -ConfigKey ''
+    Install-ModProduct -Name 'Formula Kart Wii' -Stage $stageFkw -Pack (Join-Path $FormulaKart 'fkw') -Players 100 -ConfigKey '' -ExeName 'FormulaKartWii.exe'
     New-Item -ItemType Directory -Force (Join-Path $stageFkw 'riivolution') | Out-Null
     Copy-Item -LiteralPath (Join-Path $FormulaKart 'riivolution\fkw.xml') -Destination (Join-Path $stageFkw 'riivolution') -Force
 }
@@ -361,7 +371,7 @@ if ($SplitScreen8) {
     # The pack the build made in the checkout (Code.pul, the menu archives generated from your disc,
     # the XML), mirrored like a pack: the overlay root is "SplitScreen8" beside the exe.
     $stageSs8 = Join-Path $Repo 'play-ss8'
-    Install-ModProduct -Name 'MKWii 8P Splitscreen' -Stage $stageSs8 -Pack (Join-Path $Repo 'PulsarPacks\completed\SplitScreen8\SplitScreen8') -Players 12 -ConfigKey ''
+    Install-ModProduct -Name 'MKWii 8P Splitscreen' -Stage $stageSs8 -Pack (Join-Path $Repo 'PulsarPacks\completed\SplitScreen8\SplitScreen8') -Players 12 -ConfigKey '' -ExeName 'SplitScreen8.exe'
 }
 
 if ($InsaneKart) {
@@ -369,7 +379,7 @@ if ($InsaneKart) {
     # its save to IKWv3\save\IKWSave<n>, so that folder is a real copy here, not a link that would
     # write into the download.
     $stageIkw = Join-Path $Repo 'play-ikw'
-    Install-ModProduct -Name 'Insane Kart Wii' -Stage $stageIkw -Pack $InsaneKart -Players 100 -ConfigKey ''
+    Install-ModProduct -Name 'Insane Kart Wii' -Stage $stageIkw -Pack $InsaneKart -Players 100 -ConfigKey '' -ExeName 'InsaneKartWii.exe'
     $ikwSave = Join-Path $stageIkw 'IKWv3\save'
     $existing = Get-Item -LiteralPath $ikwSave -Force -ErrorAction SilentlyContinue
     if ($existing -and $existing.LinkType) {

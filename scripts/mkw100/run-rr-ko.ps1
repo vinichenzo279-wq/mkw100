@@ -20,7 +20,7 @@ $stage=if ($Stage) { $Stage } else { Join-Path $repo 'play-rr-ko' }
 $logs=Join-Path $repo 'build-logs/ko'
 New-Item -ItemType Directory -Force $logs | Out-Null
 $seed=if ($SeedNand) { $SeedNand } else { Join-Path $repo '../Work/OracleSeedNAND' }
-if (Get-Process WiiCompiled,RetroRewind -ErrorAction SilentlyContinue) { throw 'Another game/test is running.' }
+if (Get-Process WiiCompiled,RetroRewind,RetroRewindItemFever,ItemFever,FormulaKartWii,InsaneKartWii,SplitScreen8 -ErrorAction SilentlyContinue) { throw 'Another game/test is running.' }
 $config=Join-Path $stage 'UserData/Config.toml'
 $original=[IO.File]::ReadAllBytes($config)
 $nand=Join-Path $logs "nand-$Name"

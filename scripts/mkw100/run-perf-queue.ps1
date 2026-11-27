@@ -9,7 +9,7 @@ foreach ($c in $Cases) {
     $free=0
     while ($free -lt 4) {
         # No game/test and no compile/link (other sessions' builds skew the timings).
-        if (Get-Process WiiCompiled,RetroRewind,clang,clang++,ld.lld,ninja,cl,link,x86_64-w64-mingw32-clang++ -ErrorAction SilentlyContinue) { $free=0 } else { $free++ }
+        if (Get-Process WiiCompiled,RetroRewind,RetroRewindItemFever,ItemFever,FormulaKartWii,InsaneKartWii,SplitScreen8,clang,clang++,ld.lld,ninja,cl,link,x86_64-w64-mingw32-clang++ -ErrorAction SilentlyContinue) { $free=0 } else { $free++ }
         Start-Sleep -Seconds 5
     }
     "== $name"

@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][string]$Name, [string]$StageDir='MKW100-perf/play-p
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $stage=Join-Path $root $StageDir
-if (Get-Process WiiCompiled,RetroRewind -ErrorAction SilentlyContinue) { throw 'Another game/test is running.' }
+if (Get-Process WiiCompiled,RetroRewind,RetroRewindItemFever,ItemFever,FormulaKartWii,InsaneKartWii,SplitScreen8 -ErrorAction SilentlyContinue) { throw 'Another game/test is running.' }
 $config=Join-Path $stage 'UserData/Config.toml'
 $original=[IO.File]::ReadAllBytes($config)
 $nand=Join-Path $stage "perf-results/nand-$Name"
