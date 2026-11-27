@@ -158,8 +158,9 @@ public sealed class ArrayOverflowSites
         };
     }
 
-    // X-form indexed loads and stores: lbzx stbx lhzx lhax sthx lwzx stwx lfsx stfsx lfdx stfdx.
-    private static readonly HashSet<int> IndexedForms = [87, 215, 279, 343, 407, 23, 151, 535, 663, 599, 727];
+    // X-form indexed loads and stores: lbzx stbx lhzx lhax sthx lwzx stwx lfsx stfsx lfdx stfdx, and lbzux
+    // (indexb only: the index register takes the address, here the shadow's when past element 11).
+    private static readonly HashSet<int> IndexedForms = [87, 215, 279, 343, 407, 23, 151, 535, 663, 599, 727, 119];
     private static readonly HashSet<int> IndexedStores = [215, 407, 151, 663, 727];
 
     /// <summary>
@@ -180,6 +181,10 @@ public sealed class ArrayOverflowSites
         // rA = 0 reads as the value 0, not r0; rB is always a register.
         if (ra == 0 || ra == rb)
             fail("needs a base register distinct from the index");
+        // lbzux writes the address back to rA: only as indexb, where rA is the index and the table
+        // register (rB) is the one moved and put back.
+        if (xo == 119 && !tableInB)
+            fail("lbzux only as indexb (the table in rB)");
         // indexb: `op rS, offset, table` (the table register second; the address is the same sum).
         if (tableInB)
             (ra, rb) = (rb, ra);

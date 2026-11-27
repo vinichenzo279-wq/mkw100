@@ -60,6 +60,23 @@ NOT_RACER_SITES = {
     # 0x3f8e4's first loop (0x3f95c): tables at 0xb3f04 / 0xb3fb4 by the slot 0x3bb38 returns (0..23, the
     # registry of item objects), not by a racer.
     0x3fa08, 0x3fa0c,
+    # 0x34ba0 (Item Fever's race reset): its loops clear the Penguin Suit's u32[12] tables 0xb10d0 / 0xb1810
+    # through a byte offset stepped by 4 (`addi r3, r3, 4`, 12 times by ctr), not a racer number; the
+    # shadows start at the shared value (ReadyRacerTables).
+    0x34d74, 0x34dfc,
+    # 0x3219c (called by the Penguin Suit's pass 0x33ba8 with a racer in r3): r3 is reused as a byte offset
+    # in its 3x3 matrix loops (`li r3, 0` at 0x32658).
+    0x32660, 0x326fc,
+    # 0x33ba8 (the Penguin Suit's pass): a 3-float copy through byte offsets (r0 = r4 + 4); r0 only looks
+    # like a racer because the function compares it with 12 elsewhere (the racer count clamp, 0x33c00).
+    0x3449c, 0x344a0,
+}
+# `lbzux rD, rA, rB` (load, then rA = the address) on a [12] table, checked by hand: an index site like
+# lbzx (the translator moves the table register; the address written back is then the shadow's).
+UPDATE_INDEX_SITES = {
+    # 0x33ba8 (the Penguin Suit's pass): `lbzux r0, r3(racer), r0(0xb1140)`, r3 then stored through at
+    # 0x33df0 and read at 0x33e00.
+    0x33dcc,
 }
 # Item Fever functions whose parameter registers are not racer numbers, checked by hand (a caller's
 # racer only looks passed in because the register held it earlier in the caller).
@@ -70,6 +87,7 @@ NOT_RACER_PARAMS = {
     0x3bbb8: {3},  # an item object (0x3f8e4's first loop, its only caller), looked up in that registry
     0x3d3cc: {3},  # an ice block's slot (0..5, from 0xa2e64 or a slot loop), every caller
     0x3d7e8: set(range(3, 11)),  # the same slot, a stack buffer, a position and a Kart::Player (both callers)
+    0x32838: set(range(3, 11)),  # a setting read (0x1607c on the settings at 0xa5afc, r4 = 0): no parameters
 }
 # Racer-indexed accesses to game arrays MKW100 sizes for every racer, each checked by hand; they count
 # as a racer use that is safe past 12, like a call to a racer function (RACER_TAKERS).
@@ -97,6 +115,15 @@ GAME_ARRAY_SITES = {
     # 0x34780 (is a racer in a Penguin Suit, asked by the freeze): its Item::Player, below the count.
     0x34820,
     0x32f58,  # 0x32eec (the Penguin Suit taken off, called by 0x34780): the same Item::Player, below the count
+    # 0x33ba8 (the Penguin Suit's pass): the racer's Item::Player (r18 = racer * 0x248), each below the
+    # manager's count (0x33fb0, 0x34014).
+    0x33fd8, 0x34020,
+    # 0x32b14 / 0x32bc8 (a racer's effects paused / resumed): the effect manager's Effects::Player array
+    # (+0x68), below the manager's count (FORCE_RAISE 0x32b50 / 0x32bf8).
+    0x32b68, 0x32c10,
+    # 0x330a0 (a racer uses the Penguin Suit): Racedata's player entry (is the user a local player); its
+    # `mulli 0xF0` at 0x331e4 is a player-slot site. Kept at 12, racers 12+ never put the suit on.
+    0x331e8,
 }
 # [12] tables whose only references inside 12 elements are the table's own members (fields of element 0,
 # element 1 from a loop pointer), checked by hand; their end is the next relocation or table instead.
@@ -165,6 +192,13 @@ FORCE_RAISE = {
     # (as 0x5a510, GAME_ARRAY_SITES); `rlwinm 2, 22, 29` scales it, so the analysis does not see it.
     0x32b50: 'clamps a racer to the effect manager count (its Effects::Player array holds every racer)',
     0x32bf8: 'clamps a racer to the effect manager count (its Effects::Player array holds every racer)',
+}
+# Racer loops whose counter the analysis cannot see as a racer, checked by hand: function -> counter
+# register, treated as a racer from the function's start (as a racer parameter).
+RACER_LOOPS = {
+    # 0x33ba8 (the Penguin Suit's per-frame pass: timer, slot lock, item given back, freeze on contact):
+    # r17 runs 0 .. min(racer count, 12) (the clamp at 0x33c00) and indexes every per-racer table.
+    0x33ba8: {17},
 }
 RACERS = 255
 XLOAD = {23, 87, 279, 343, 535, 599}          # lwzx lbzx lhzx lhax lfsx lfdx
@@ -238,7 +272,7 @@ class Func:
 
     def __init__(self, blob, relocs, calls, start, end, seeds=()):
         self.start, self.end = start, end
-        self.seeds = set(seeds)  # parameter registers callers pass a racer in
+        self.seeds = set(seeds) | RACER_LOOPS.get(start, set())  # registers holding a racer at the start
         self.module_calls = collections.defaultdict(list)  # racer reg -> (callee, arg reg)
         self.accesses = []     # (site, kind, base reg, idx reg, table addr or None, stride, racer src or None)
         self.guards = []       # (site, reg)
@@ -356,6 +390,10 @@ class Func:
                             scaled[ra] = sc
                         if h is not None:
                             hi[ra] = h
+                elif xo == 119 and o in UPDATE_INDEX_SITES:  # lbzux: an lbzx, then rA = the address
+                    self._access(o, 87, rd, ra, rb, mod, racer, scaled, compared)
+                    kill(rd)
+                    kill(ra)
                 elif xo in XOTHER:
                     for reg in (ra, rb):
                         if reg in scaled:
