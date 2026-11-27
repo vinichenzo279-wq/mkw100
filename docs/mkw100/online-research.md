@@ -460,6 +460,34 @@ Then:
 7. **Time budget for the online UI:** reuse the stock online menus (wide-to-N SELECT, voting), or
    a simple MKW100 lobby page in the F10 overlay first?
 
+## 7. User answers and new facts (27.11.2026)
+
+- **CTGP's beta has 24-player rooms working online on a real Wii** (user). So a peer-to-peer
+  mesh of up to 24 can work in practice. Option (a) is more realistic up to 24 than rated above,
+  but it still can't reach 100. CTGP is closed source, and how it handled the send cadence,
+  packet sizes and the server side is unknown here.
+- **Lifting the caps when every client agrees:** yes, as long as all clients in a custom room run
+  the same MKW100 build. Nobody else ever sees the changed protocol. "Not enforcing" isn't enough
+  on its own, though:
+  - The arrays are 12 wide, so they have to grow.
+  - The round-robin send gate has to change, or more than 12 is laggy (section 1.3).
+- **No paid hosting.** The relay is small enough to run on a player's PC, or inside the host's
+  MKW100 exe. Reaching it needs port forwarding, or a free virtual LAN (Tailscale, ZeroTier) for
+  friends. Free cloud tiers (for example Oracle Cloud's always-free VMs) are a later option. None
+  of this was tried.
+- **Testing without 13 game instances:** add *synthetic clients*. A small program, or a mode of
+  the relay, that joins as N fake players and replays recorded kart states and inputs without
+  running the game, using a few MB each. Two real exes plus 11-98 synthetic players then cover
+  room sizes past 12 on one PC. A real-instance count test comes later, on more machines.
+- **CPU fill is optional.** The host fills the empty slots with CPUs (host-owned CPUs, option c′):
+  100 humans, 13-20 humans + bots, or 3 humans + 97 CPUs. With 97 CPUs on one host, that host
+  sends about 97 karts per tick to the relay (about 90 KB/s at 30 B × 30 Hz, an estimate).
+  Ownership can be split across humans if that turns out too much.
+- **Wiimmfi vs separate server:** separate, for the reasons in 2.3/2.4. The recompiled exe can't
+  run Wiimmfi's or WiiLink's login payload. MKW100 has no console signature. A >12 protocol must
+  never meet normal rooms. Mods that use Wiimmfi keep the stock 12-player protocol, so they don't
+  hit these problems.
+
 ## Not verified / gaps
 
 - The tockdom/mkwiiki protocol pages and Wiimmfi docs were not reachable (403). Section sizes come
