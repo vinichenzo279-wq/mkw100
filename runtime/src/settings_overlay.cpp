@@ -45,6 +45,11 @@
 #endif
 
 #include <dolphin/pad.h>
+// patches/aurora/0002-splitscreen8-ports.patch adds 8 assignable ports for the 8P Splitscreen
+// build. Against stock aurora (CI's aurora-main) only the 4 controller ports exist.
+#ifndef PAD_MAX_ASSIGNABLE_PORTS
+#define PAD_MAX_ASSIGNABLE_PORTS PAD_MAX_CONTROLLERS
+#endif
 
 extern "C" void PAD_HLE_SetRumbleEnabled(bool enabled);
 #include <dolphin/vi.h>
