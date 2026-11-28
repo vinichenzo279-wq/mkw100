@@ -22,7 +22,13 @@ param(
     [string]$SeedNand = '',
     [int]$TimeoutMinutes = 15,
     # Logs every pad read and every racer's state for the first N race frames (desync hunting).
-    [int]$TraceFrames = 0
+    [int]$TraceFrames = 0,
+    # Lighter runs for 3-4 clients on one PC: fewer laps, and 30 fps rendering (neither changes the
+    # race logic; all clients get the same settings).
+    [int]$Laps = 0,
+    [switch]$Render30,
+    # End the race at this race frame (MKW100_TEST_FINISH), for when a scripted driver gets stuck.
+    [int]$FinishAt = 0
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -37,6 +43,12 @@ if ($Players -lt $Clients) { throw '-Players must be at least -Clients' }
 $busy = Get-Process | Where-Object { $_.ProcessName -match '^(WiiCompiled|RetroRewind|ItemFever|FormulaKart|InsaneKart|SplitScreen8|MKW100)' }
 if ($busy) { throw ('A game is running (' + (($busy | ForEach-Object ProcessName) -join ', ') + '); not starting a test.') }
 
+# Sets key = value in [local_vs], replacing it if present.
+function Set-LocalVs([string]$Text, [string]$Key, [string]$Value) {
+    if ($Text -match "(?m)^$Key\s*=") { return [regex]::Replace($Text, "(?m)^$Key\s*=.*$", "$Key = $Value") }
+    return [regex]::Replace($Text, '(?m)^\[local_vs\]\s*$', "[local_vs]`n$Key = $Value")
+}
+
 $out = Join-Path $repo "build-logs/netplay/$Name"
 if (Test-Path $out) { throw "Use a new -Name; $out exists" }
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -44,6 +56,7 @@ $configText = [IO.File]::ReadAllText((Join-Path $Stage 'UserData/Config.toml'))
 
 $env:MKW100_NETPLAY_TRACE = if ($TraceFrames -gt 0) { '1' } else { $null }
 $env:MKW100_TEST_TRACE_FRAMES = if ($TraceFrames -gt 0) { "$TraceFrames" } else { $null }
+$env:MKW100_TEST_FINISH = if ($FinishAt -gt 0) { "$FinishAt" } else { $null }
 $processes = @()
 for ($slot = 0; $slot -lt $Clients; ++$slot) {
     $dir = Join-Path $out "c$slot"
@@ -63,6 +76,8 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
     $nand = Join-Path $dir 'UserData/NAND'
     Copy-Item -LiteralPath $SeedNand -Destination $nand -Recurse
     $text = [regex]::Replace($configText, '(?m)^nand_root\s*=.*$', ('nand_root = "' + $nand.Replace('\', '/') + '"'))
+    if ($Laps -gt 0) { $text = Set-LocalVs $text 'laps' "$Laps" }
+    if ($Render30) { $text = Set-LocalVs $text 'render_30fps' 'true' }
     [IO.File]::WriteAllText((Join-Path $dir 'UserData/Config.toml'), $text, [Text.UTF8Encoding]::new($false))
 
     $arguments = @('--race-auto', "--race-locals=$Clients", "--race-players=$Players", "--race=$Course", '--headless', '--lockstep',

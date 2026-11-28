@@ -76,6 +76,13 @@ refuses to start while a game is running.
 | 28.11.2026 | 2 clients, 12 racers (np2-12a) | same race on both, but player 2 never drove: the boot race bound a pad for player 1 only. Fixed: players 2-4 get GameCube pads on ports 2-4 (`BindExtraLocalPads`, ids 0x224/0x324/0x424) |
 | 28.11.2026 | 2 clients, 12 racers (np2-12b..f) | 4 of 5 the same race. Both failures (b, e) came from the 10 s peer timeout: one client stalled for over 10 s, its peer dropped it and fed neutral input, and the race split 2 frames later. Inputs were identical up to the drop (traces), so the simulation is deterministic. Fixed: 60 s timeout with a final socket read, a "still waiting" note every 5 s, and test clients get the stage's shader cache |
 | 28.11.2026 | 2 clients, 12 racers (np2-12g..i), 24 racers (np2-24a) | all passed. 12: result `79a6034d33dd8878` on every client and every run (also c, d, f). 24: `3706e075748b5b86`. Longest wait was the first frame (the peer still loading, 17 s); in-race stalls up to 3.9 s just paused both clients |
+| 28.11.2026 | 3 clients, 12 racers (np3-12a, b) | identical on all 3 at every checkpoint (to race frame 4,800 and 12,000), but neither finished: about 6-7 race frames/s, and in b a scripted driver stayed stuck, so "everyone finished" never came |
+| 28.11.2026 | 3 and 4 clients, 12 racers, 1 lap, 30 fps rendering, finish at race frame 4200 (np3-12c, np4-12a) | both passed: 3 clients `b552ae1d9b1d11a2`, 4 clients `80fba89d05d87795`. 11 min each. After the first frame (up to 24 s while the last client loaded) nobody waited on anybody |
+
+3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
+GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`
+keeps a run to about 11 minutes. Neither option changes the race logic, and every client uses the same
+settings.
 
 Diagnostics: `run-netplay.ps1 -TraceFrames N` sets `MKW100_NETPLAY_TRACE` (every pad read in the race,
 with the applied pads) and `MKW100_TEST_TRACE_FRAMES` (the race oracle prints every racer's state per
@@ -86,7 +93,7 @@ the same input reaches both clients.
 
 ## Next steps
 
-1. 3 and 4 clients on localhost (RAM: one headless client is about 2 GB).
+1. ~~3 and 4 clients on localhost~~ (done 28.11.2026).
 2. A playable test: 2 windowed clients, a real controller on one, each client showing only its
    own racer's screen.
 3. Countdown sync (start boosts), and a run-time desync check (exchange a state hash every
