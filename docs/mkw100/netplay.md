@@ -40,7 +40,7 @@ the transport, room setup and test harness built here.
 - **Seeds:** netplay forces the fixed race seeds `--race-cpu` / `--race-auto` use
   (`RacedataScenario::InitRNG` in `boot_race.cpp`).
 - **Peers:** a full mesh of up to 4 clients (slots 0-3 = `--race-locals` players). A peer that
-  sends nothing for 10 s (120 s on the first frame, while the others load) is dropped, and its
+  sends nothing for 60 s (120 s on the first frame, while the others load) is dropped, and its
   racer gets no input.
 
 Options: `--netplay-slot=N --netplay-port=P --netplay-peer=S@HOST:PORT ... [--netplay-delay=D]`,
@@ -73,3 +73,23 @@ refuses to start while a game is running.
 | Date | What | Result |
 |---|---|---|
 | 27.11.2026 | Code written | not built yet (the PC was busy) |
+| 28.11.2026 | 2 clients, 12 racers (np2-12a) | same race on both, but player 2 never drove: the boot race bound a pad for player 1 only. Fixed: players 2-4 get GameCube pads on ports 2-4 (`BindExtraLocalPads`, ids 0x224/0x324/0x424) |
+| 28.11.2026 | 2 clients, 12 racers (np2-12b..f) | 4 of 5 the same race. Both failures (b, e) came from the 10 s peer timeout: one client stalled for over 10 s, its peer dropped it and fed neutral input, and the race split 2 frames later. Inputs were identical up to the drop (traces), so the simulation is deterministic. Fixed: 60 s timeout with a final socket read, a "still waiting" note every 5 s, and test clients get the stage's shader cache |
+| 28.11.2026 | 2 clients, 12 racers (np2-12g..i), 24 racers (np2-24a) | all passed. 12: result `79a6034d33dd8878` on every client and every run (also c, d, f). 24: `3706e075748b5b86`. Longest wait was the first frame (the peer still loading, 17 s); in-race stalls up to 3.9 s just paused both clients |
+
+Diagnostics: `run-netplay.ps1 -TraceFrames N` sets `MKW100_NETPLAY_TRACE` (every pad read in the race,
+with the applied pads) and `MKW100_TEST_TRACE_FRAMES` (the race oracle prints every racer's state per
+frame). Diffing the two clients' traces finds the first frame where inputs or state differ.
+
+Racer 0's slow times (4-5 min) are the scripted driver getting stuck on course 0x08, not netplay:
+the same input reaches both clients.
+
+## Next steps
+
+1. 3 and 4 clients on localhost (RAM: one headless client is about 2 GB).
+2. A playable test: 2 windowed clients, a real controller on one, each client showing only its
+   own racer's screen.
+3. Countdown sync (start boosts), and a run-time desync check (exchange a state hash every
+   N frames).
+4. Past 4 humans: synthetic clients (input bots without the game) and a relay that forwards
+   inputs, then rooms and menus.

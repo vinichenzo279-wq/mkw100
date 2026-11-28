@@ -35,7 +35,9 @@
 #include <chrono>
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -65,7 +67,8 @@ constexpr uint32_t kNetplayMaxDelay = 60;
 constexpr int kNetplayResendMs = 8;
 // The first race frame waits for the slowest client to finish loading.
 constexpr int kNetplayFirstFrameTimeoutMs = 120000;
-constexpr int kNetplayTimeoutMs = 10000;
+// A client can stall for seconds (shader compiles, a busy PC); in lockstep that is only a pause.
+constexpr int kNetplayTimeoutMs = 60000;
 
 struct NetplayPeer {
     uint32_t slot = 0;
@@ -313,10 +316,18 @@ void NetplayResolve(uint32_t frame) {
     auto lastSend = start;
     NetplayReceiveAll();
     bool waited = false;
+    auto lastNote = start;
     while (!NetplayAllPeersHave(frame)) {
         waited = true;
         const auto now = std::chrono::steady_clock::now();
-        if (now - start > std::chrono::milliseconds(timeoutMs)) {
+        if (now - lastNote > std::chrono::seconds(5)) {
+            lastNote = now;
+            RT_LOGF("netplay", "race frame %u: still waiting for a peer (%lld s)\n", frame,
+                    (long long)std::chrono::duration_cast<std::chrono::seconds>(now - start).count());
+        }
+        // Dropping a peer desyncs the race for good, so it is the last resort: read once more first,
+        // in case this thread itself was the one held up (the datagrams are already queued).
+        if (now - start > std::chrono::milliseconds(timeoutMs) && (NetplayReceiveAll(), !NetplayAllPeersHave(frame))) {
             for (NetplayPeer& peer : g_netplayPeers) {
                 if (!peer.dropped && !NetplayHas(peer.slot, frame)) {
                     peer.dropped = true;
@@ -345,7 +356,11 @@ void NetplayResolve(uint32_t frame) {
     for (uint32_t slot = 0; slot < kNetplaySlots; ++slot) {
         g_netplayResolved[slot] = NetplayFromWire(NetplayNeutral());
     }
-    g_netplayResolved[g_netplaySlot] = NetplayFromWire(NetplayEntry(g_netplaySlot, frame).pad);
+    if (!NetplayHas(g_netplaySlot, frame)) {
+        RT_LOGF("netplay", "own input for race frame %u was never recorded; using neutral\n", frame);
+    } else {
+        g_netplayResolved[g_netplaySlot] = NetplayFromWire(NetplayEntry(g_netplaySlot, frame).pad);
+    }
     for (const NetplayPeer& peer : g_netplayPeers) {
         if (NetplayHas(peer.slot, frame)) {
             g_netplayResolved[peer.slot] = NetplayFromWire(NetplayEntry(peer.slot, frame).pad);
@@ -447,6 +462,19 @@ void Netplay::ExchangePads(PADStatus* statuses) {
     }
 
     const uint32_t frame = Memory::Read32(raceinfo + kNetplayRaceinfoFrames);
+    // Diagnostics: a race frame with no pad read, or a second read, breaks the lockstep unless every
+    // client does the same. MKW100_NETPLAY_TRACE=1 logs every read in the race.
+    static const bool trace = std::getenv("MKW100_NETPLAY_TRACE") != nullptr;
+    static uint32_t readsThisFrame = 0;
+    if (frame == g_netplayLastFrame) {
+        ++readsThisFrame;
+        if (readsThisFrame == 2) RT_LOGF("netplay", "race frame %u read more than once\n", frame);
+    } else {
+        if (g_netplayLastFrame != UINT32_MAX && frame != g_netplayLastFrame + 1) {
+            RT_LOGF("netplay", "race frame jumped from %u to %u: frames without a pad read\n", g_netplayLastFrame, frame);
+        }
+        readsThisFrame = 1;
+    }
     if (frame != g_netplayLastFrame) {
         // Own input for frame + delay, unless already recorded (a frame read twice).
         if (!NetplayHas(g_netplaySlot, frame + g_netplayDelay)) {
@@ -458,5 +486,11 @@ void Netplay::ExchangePads(PADStatus* statuses) {
     }
     for (uint32_t slot = 0; slot < kNetplaySlots; ++slot) {
         statuses[slot] = g_netplayResolved[slot];
+    }
+    if (trace) {
+        const auto threadId = std::hash<std::thread::id>{}(std::this_thread::get_id()) & 0xFFFF;
+        std::fprintf(stderr, "[netplay-trace] f%u read %u thread %04zx p0 %04x %d %d p1 %04x %d %d\n", frame, readsThisFrame,
+                     threadId, unsigned(statuses[0].button), int(statuses[0].stickX), int(statuses[0].stickY),
+                     unsigned(statuses[1].button), int(statuses[1].stickX), int(statuses[1].stickY));
     }
 }

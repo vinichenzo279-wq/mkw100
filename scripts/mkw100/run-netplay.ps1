@@ -20,7 +20,9 @@ param(
     # A play folder with the runtime DLLs and a Config.toml whose dvd_root points at the game files.
     [string]$Stage = '',
     [string]$SeedNand = '',
-    [int]$TimeoutMinutes = 15
+    [int]$TimeoutMinutes = 15,
+    # Logs every pad read and every racer's state for the first N race frames (desync hunting).
+    [int]$TraceFrames = 0
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -40,6 +42,8 @@ if (Test-Path $out) { throw "Use a new -Name; $out exists" }
 New-Item -ItemType Directory -Force $out | Out-Null
 $configText = [IO.File]::ReadAllText((Join-Path $Stage 'UserData/Config.toml'))
 
+$env:MKW100_NETPLAY_TRACE = if ($TraceFrames -gt 0) { '1' } else { $null }
+$env:MKW100_TEST_TRACE_FRAMES = if ($TraceFrames -gt 0) { "$TraceFrames" } else { $null }
 $processes = @()
 for ($slot = 0; $slot -lt $Clients; ++$slot) {
     $dir = Join-Path $out "c$slot"
@@ -53,6 +57,9 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
         if (Test-Path $source) { New-Item -ItemType Junction -Path (Join-Path $dir $folder) -Target $source | Out-Null }
     }
     Set-Content -LiteralPath (Join-Path $dir 'portable.txt') -Value '1' -Encoding ascii
+    # The stage's shader cache: a cold cache stalls a client for seconds, which stalls every client.
+    $cache = Join-Path $Stage 'UserData/Cache'
+    if (Test-Path $cache) { Copy-Item -LiteralPath $cache -Destination (Join-Path $dir 'UserData/Cache') -Recurse }
     $nand = Join-Path $dir 'UserData/NAND'
     Copy-Item -LiteralPath $SeedNand -Destination $nand -Recurse
     $text = [regex]::Replace($configText, '(?m)^nand_root\s*=.*$', ('nand_root = "' + $nand.Replace('\', '/') + '"'))

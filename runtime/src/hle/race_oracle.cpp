@@ -66,7 +66,11 @@ constexpr uint32_t kRacedataRaceScenarioPlayerCount = 0x20 + 0x4;
 constexpr uint32_t kCheckpointFrames = 600;
 // Diagnostic: print every racer's raw state for the first kTraceFrames race frames, to find
 // the first frame two runs disagree on. 0 in normal use.
-constexpr uint32_t kTraceFrames = 0;
+// MKW100_TEST_TRACE_FRAMES=<n> sets it for a run (netplay desync hunting).
+const uint32_t kTraceFrames = [] {
+    const char* text = std::getenv("MKW100_TEST_TRACE_FRAMES");
+    return text ? uint32_t(std::strtoul(text, nullptr, 0)) : 0u;
+}();
 // Diagnostic: sleep this long in every race frame to simulate a host too slow for 60 fps, the
 // situation 100 karts will create. At 40000 both hashes matched the baseline with and without
 // --lockstep (10.11.2026). 0 in normal use.
