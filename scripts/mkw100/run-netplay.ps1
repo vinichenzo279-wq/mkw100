@@ -28,7 +28,12 @@ param(
     [int]$Laps = 0,
     [switch]$Render30,
     # End the race at this race frame (MKW100_TEST_FINISH), for when a scripted driver gets stuck.
-    [int]$FinishAt = 0
+    [int]$FinishAt = 0,
+    # own: each client shows only its own racer (1-player screen); split: every human's screen.
+    [ValidateSet('own', 'split')][string]$View = 'own',
+    # Client 0 is you: a normal window, your controller (the stage's bindings), wall-clock speed.
+    # The other clients stay headless scripted drivers.
+    [switch]$Human
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -80,13 +85,22 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
     if ($Render30) { $text = Set-LocalVs $text 'render_30fps' 'true' }
     [IO.File]::WriteAllText((Join-Path $dir 'UserData/Config.toml'), $text, [Text.UTF8Encoding]::new($false))
 
+    $human = $Human -and $slot -eq 0
+    if ($human) {
+        # Your controller and key bindings from the stage.
+        Get-ChildItem -LiteralPath (Join-Path $Stage 'UserData') -File | Where-Object { $_.Name -ne 'Config.toml' } |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dir 'UserData') }
+        $arguments = @("--race-locals=$Clients", "--race-players=$Players", "--race=$Course",
+            "--netplay-slot=$slot", "--netplay-view=$View", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
+    } else {
     $arguments = @('--race-auto', "--race-locals=$Clients", "--race-players=$Players", "--race=$Course", '--headless', '--lockstep',
-        "--netplay-slot=$slot", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
+        "--netplay-slot=$slot", "--netplay-view=$View", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
+    }
     for ($peer = 0; $peer -lt $Clients; ++$peer) {
         if ($peer -ne $slot) { $arguments += "--netplay-peer=$peer@127.0.0.1:$($BasePort + $peer)" }
     }
     Set-Content -LiteralPath (Join-Path $out "c$slot.args.txt") -Value ($arguments -join ' ')
-    $processes += Start-Process (Join-Path $dir 'WiiCompiled.exe') -WorkingDirectory $dir -WindowStyle Hidden -ArgumentList $arguments `
+    $processes += Start-Process (Join-Path $dir 'WiiCompiled.exe') -WorkingDirectory $dir -WindowStyle $(if ($human) { 'Normal' } else { 'Hidden' }) -ArgumentList $arguments `
         -RedirectStandardOutput (Join-Path $out "c$slot.stdout.txt") -RedirectStandardError (Join-Path $out "c$slot.stderr.txt") -PassThru
 }
 

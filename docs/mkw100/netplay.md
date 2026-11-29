@@ -58,8 +58,14 @@ refuses to start while a game is running.
 
 ## Known limits (prototype)
 
-- **Split screen.** Every client draws all the human racers' screens, because the race is a
-  `--race-locals` split-screen race. A per-client single view is the next UI step.
+- **View.** By default (`--netplay-view=own`) the race runs in the 1-player section, and its one
+  screen shows this client's racer. `RacedataScenario::InitScreens` still makes every human a real
+  local racer with a controller, so they all take pad input; only the screen order
+  (`hudPlayerIds`, settings +0x1C) puts the own racer first. `--netplay-view=split` shows every
+  human's screen.
+- **A human client.** `run-netplay.ps1 -Human`: client 0 is a normal window with your controller,
+  at wall-clock speed, and the others are headless scripted drivers. Netplay counts as a scripted
+  race (`BootRace::Scripted`), so every client takes the same paths and prints the race oracle.
 - **GameCube pad input only.** Wii Remote and Classic Controller input are not exchanged yet.
 - **Boot race only.** There are no menus, room setup or track vote. All clients must use the same
   arguments, the same `Config.toml` `[local_vs]` settings and the same build.
@@ -78,6 +84,7 @@ refuses to start while a game is running.
 | 28.11.2026 | 2 clients, 12 racers (np2-12g..i), 24 racers (np2-24a) | all passed. 12: result `79a6034d33dd8878` on every client and every run (also c, d, f). 24: `3706e075748b5b86`. Longest wait was the first frame (the peer still loading, 17 s); in-race stalls up to 3.9 s just paused both clients |
 | 28.11.2026 | 3 clients, 12 racers (np3-12a, b) | identical on all 3 at every checkpoint (to race frame 4,800 and 12,000), but neither finished: about 6-7 race frames/s, and in b a scripted driver stayed stuck, so "everyone finished" never came |
 | 28.11.2026 | 3 and 4 clients, 12 racers, 1 lap, 30 fps rendering, finish at race frame 4200 (np3-12c, np4-12a) | both passed: 3 clients `b552ae1d9b1d11a2`, 4 clients `80fba89d05d87795`. 11 min each. After the first frame (up to 24 s while the last client loaded) nobody waited on anybody |
+| 29.11.2026 | Own view: each client shows only its racer (np2-own-a, b) | same race as split view (`79a6034d33dd8878`, the same times). In a, filling the unused screen entries with none (0xFF) made the HUD rank number and the race audio read racer 0xFF; b keeps every local racer listed with the own one first: no bad reads |
 
 3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
 GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`

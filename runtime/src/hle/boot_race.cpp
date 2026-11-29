@@ -127,7 +127,8 @@ bool g_autoDriven = false;
 uint32_t g_locals = 1;
 constexpr uint32_t kMaxLocals = 8;
 uint32_t RaceSection() {
-    const uint32_t extra = std::min<uint32_t>(g_locals, 4) - 1;
+    // Netplay's own view: one screen, whatever the number of humans (see InitScreens below).
+    const uint32_t extra = Netplay::OwnView() ? 0 : std::min<uint32_t>(g_locals, 4) - 1;
     return g_battle ? kSectionP1Battle + extra : g_gp ? kSectionP1Gp : g_teams ? kSectionP1TeamVs + extra : kSectionP1Vs + extra;
 }
 bool g_lockstep = false;
@@ -310,7 +311,9 @@ bool AutoDriven() {
 }
 
 bool Scripted() {
-    return g_cpuDriven || g_autoDriven;
+    // Netplay clients run the same instrumented paths (race oracle, test options) whether a human
+    // or the scripted driver plays, so every client takes the same branches.
+    return g_cpuDriven || g_autoDriven || Netplay::Active();
 }
 
 bool Lockstep() {
@@ -459,6 +462,21 @@ extern "C" void RacedataScenario_InitScreens_8052f4e8(CpuContext* ctx) {
             }
         }
         MKW_GUEST_NEXT(8052F4E8)(ctx);
+        if (g_course && Netplay::OwnView()) {
+            // Netplay, own view: the race runs in the 1-player section, and its one screen shows this
+            // client's racer. InitScreens gave every real local racer a local index and a controller
+            // (so all of them still take pad input) and listed them in hudPlayerIds[4] (settings +0x1C).
+            // The own racer goes first; the others keep their entries behind it. An entry of none
+            // (0xFF) is not an option: the HUD's rank number and the race audio still look up a racer
+            // for every local player's entry and read racer 0xFF out of bounds.
+            const uint32_t hud = scenario + kSettingsOffset + 0x1C;
+            std::array<uint8_t, 4> ids{};
+            for (uint32_t i = 0; i < 4; ++i) ids[i] = Memory::Read8(hud + i);
+            const uint8_t own = uint8_t(Netplay::LocalSlot());
+            const auto at = std::find(ids.begin(), ids.end(), own);
+            if (at != ids.end()) std::rotate(ids.begin(), at, at + 1);
+            for (uint32_t i = 0; i < 4; ++i) Memory::Write8(hud + i, ids[i]);
+        }
         if (g_course) {
             RT_LOGF("r27-input", "InitScreens: P1 channel=%u controllerType=%d\n",
                     unsigned(Memory::Read8(scenario + kPlayersOffset + kPlayerControllerChannelOffset)),

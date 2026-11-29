@@ -105,6 +105,7 @@ bool g_netplayRequested = false;
 uint32_t g_netplaySlot = 0;
 uint16_t g_netplayPort = 0;
 uint32_t g_netplayDelay = 3;
+bool g_netplayOwnView = true;
 std::vector<NetplayPeer> g_netplayPeers;
 
 NetplaySocket g_netplaySocket = kNetplayNoSocket;
@@ -396,6 +397,10 @@ bool Netplay::ParseArgument(std::string_view arg) {
         g_netplayDelay = NetplayParseNumber(arg.substr(16), kNetplayMaxDelay, "--netplay-delay");
         return true;
     }
+    if (arg == "--netplay-view=own" || arg == "--netplay-view=split") {
+        g_netplayOwnView = arg.ends_with("own");
+        return true;
+    }
     if (arg.starts_with("--netplay-peer=")) {
         // S@HOST:PORT
         const std::string_view text = arg.substr(15);
@@ -434,6 +439,10 @@ void Netplay::Validate() {
 
 bool Netplay::Active() {
     return g_netplayRequested;
+}
+
+bool Netplay::OwnView() {
+    return g_netplayRequested && g_netplayOwnView;
 }
 
 uint32_t Netplay::LocalSlot() {
