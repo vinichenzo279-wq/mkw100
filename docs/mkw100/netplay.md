@@ -24,7 +24,26 @@ the slowest PC sets the pace. That is fine for a few humans on LAN or nearby, bu
 humans worldwide. That case is still the relay design in `online-research.md`, which can reuse
 the transport, room setup and test harness built here.
 
-## How it works (`runtime/src/hle/netplay.cpp`)
+## Protocol 2: any number of humans (since 30.11.2026)
+
+- **Racers:** human h drives racer h. Racer 0 is the race's one real local racer on every client;
+  every other human is a CPU-type racer. So every client has the same racer types, whatever its own
+  slot, and the CPUs (rubber-banding against the human) behave the same everywhere. The screen
+  (`hudPlayerIds[0]`) shows the client's own racer.
+- **What travels:** a racer's `Input::State` (20 bytes: driving buttons, stick, quantised stick,
+  motion flick), read from holder 0 right after `Input::Manager::Update` (0x805238F0) read this
+  client's controller. Any controller type works the same.
+- **Applying it:** after `Input::Manager::Update`, holder 0 gets slot 0's state, and every other
+  human's holder (`RaceinfoPlayer + 0x48`) gets one frame of its owner's state (previous <- current,
+  so new presses register). From the countdown on, `KartAIController::IsCPU` reports those racers as
+  not CPU, so the AI leaves them alone, and `ControllerHolder::Update` (0x80521198) skips the AI's
+  update of their holders. `Kart::Link::IsCPU` stays CPU (effects, sound).
+- **Slots and addresses:** up to 255 slots; `--netplay-peer=A-B@HOST:PORT` serves a range of slots
+  from one address (`scripts/mkw100/netplay_hub.py` for fake humans now, a relay later).
+- **Open:** whether CPU-only behaviour still reaches remote humans through other CPU checks (CPU
+  speed boosts, item rules) is not checked. Wii Remote input is untested.
+
+## How it worked before (protocol 1, up to 4 humans)
 
 - **Hook:** `PADRead` (`runtime/src/hle/input/pad.cpp`), after every local input source.
   `statuses[0]` is this client's own input (host pad, or `--race-auto`'s scripted driver, which
@@ -94,6 +113,8 @@ refuses to start while a game is running.
 | 30.11.2026 | Fixes, 2 bots (np2-pause-a) | Start stripped from netplay input in the race scene (no pausing, as online). Loopback-only socket when every peer is on 127.x: no firewall prompt. Same race as before (`8de75a5fb9a1b788`) |
 | 30.11.2026 | 2 clients, 100 racers (np2-100a) | passed: `93d5c44dd656c3a5`, finished at race frame 6944, 4 min, longest in-race wait 113 ms. The 98 CPUs cost no network traffic |
 | 30.11.2026 | Playable, 100 racers (play-100a): you + 1 bot | passed: you drove the whole race (2nd of 100, 1:36.183), same race on both (`0add080fdc48e964`). Your window: 4,168 of 6,973 race frames took more than one refresh (both games simulate all 100 racers on one PC) |
+| 30.11.2026 | Humans past 4 (protocol 2, below): 2 clients + 6 fake humans (ns8-12f) | same race on both; the weaving fakes drive by their own input (none finished by race frame 6000, the CPUs did). Getting there: native hooks on vtable-only functions never fire (moved to Input::Manager::Update and ControllerHolder::Update); MEM2 addresses were rejected by a MEM1-only check; Kart::Link::IsCPU false crashed Effects::Player; KartAIController::IsCPU false during setup overflowed AI::Manager's human list |
+| 30.11.2026 | 100 humans: 2 clients + 98 fake humans, 100 racers (ns100-a) | passed: same race on both (`7c8c1c41bff101ae`), 6000 race frames in 1.9 min, longest wait 1.0 s |
 
 3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
 GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`
