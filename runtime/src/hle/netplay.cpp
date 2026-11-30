@@ -211,14 +211,7 @@ void NetplayStart() {
 #else
     fcntl(g_netplaySocket, F_SETFL, fcntl(g_netplaySocket, F_GETFL, 0) | O_NONBLOCK);
 #endif
-    sockaddr_in local{};
-    local.sin_family = AF_INET;
-    local.sin_addr.s_addr = htonl(INADDR_ANY);
-    local.sin_port = htons(g_netplayPort);
-    if (bind(g_netplaySocket, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0) {
-        NetplayCloseSocket();
-        throw std::runtime_error("netplay: cannot bind UDP port " + std::to_string(g_netplayPort));
-    }
+    bool allLoopback = true;
     for (NetplayPeer& peer : g_netplayPeers) {
         addrinfo hints{};
         hints.ai_family = AF_INET;
@@ -230,6 +223,17 @@ void NetplayStart() {
         peer.address = *reinterpret_cast<sockaddr_in*>(result->ai_addr);
         peer.address.sin_port = htons(peer.port);
         freeaddrinfo(result);
+        allLoopback = allLoopback && (ntohl(peer.address.sin_addr.s_addr) >> 24) == 127;
+    }
+    // Every peer on this PC: listen on loopback only. Windows Firewall asks about programs that listen
+    // on the network, and a test run is a new program path each time.
+    sockaddr_in local{};
+    local.sin_family = AF_INET;
+    local.sin_addr.s_addr = htonl(allLoopback ? INADDR_LOOPBACK : INADDR_ANY);
+    local.sin_port = htons(g_netplayPort);
+    if (bind(g_netplaySocket, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0) {
+        NetplayCloseSocket();
+        throw std::runtime_error("netplay: cannot bind UDP port " + std::to_string(g_netplayPort));
     }
     RT_LOGF("netplay", "slot %u on UDP port %u, %zu peer(s), input delay %u race frames\n", g_netplaySlot,
             unsigned(g_netplayPort), g_netplayPeers.size(), g_netplayDelay);
@@ -492,9 +496,12 @@ uint32_t Netplay::LocalSlot() {
 void Netplay::ExchangePads(PADStatus* statuses) {
     if (!g_netplayRequested) return;
     if (!g_netplayStarted) NetplayStart();
-    const PADStatus own = statuses[0];
+    PADStatus own = statuses[0];
 
     const uint32_t raceinfo = Memory::Read32(kNetplayRaceinfoGlobal);
+    // No pausing in a netplay race, as online: a pause is an input, so it would pause every client,
+    // and while paused the race frame stands still, so the frozen inputs could never unpause it.
+    if (NetplayGuestRam(raceinfo)) own.button &= ~PAD_BUTTON_START;
     const bool racing = NetplayGuestRam(raceinfo) && Memory::Read32(raceinfo + kNetplayRaceinfoStage) == kNetplayStageRace;
     if (!g_netplayBarrierPassed && NetplayGuestRam(raceinfo) && Memory::Read32(raceinfo + kNetplayRaceinfoStage) >= 1) {
         NetplayStartBarrier();
