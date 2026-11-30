@@ -35,7 +35,10 @@ the transport, room setup and test harness built here.
     resends every 8 ms while waiting.
   - It blocks until every peer's pad for F has arrived.
   - The first `delay` frames are neutral on every client.
-- **Outside the race** (loading, countdown, results) nothing is exchanged. Remote slots read as
+- **Start barrier:** at the first countdown frame every client waits until all peers are in the
+  race scene (a ready datagram, or any race datagram), so no countdown runs while a client is still
+  loading.
+- **Outside the race** (loading, countdown, results) inputs are not exchanged. Remote slots read as
   connected and idle. So there is no start boost yet.
 - **Seeds:** netplay forces the fixed race seeds `--race-cpu` / `--race-auto` use
   (`RacedataScenario::InitRNG` in `boot_race.cpp`).
@@ -85,6 +88,8 @@ refuses to start while a game is running.
 | 28.11.2026 | 3 clients, 12 racers (np3-12a, b) | identical on all 3 at every checkpoint (to race frame 4,800 and 12,000), but neither finished: about 6-7 race frames/s, and in b a scripted driver stayed stuck, so "everyone finished" never came |
 | 28.11.2026 | 3 and 4 clients, 12 racers, 1 lap, 30 fps rendering, finish at race frame 4200 (np3-12c, np4-12a) | both passed: 3 clients `b552ae1d9b1d11a2`, 4 clients `80fba89d05d87795`. 11 min each. After the first frame (up to 24 s while the last client loaded) nobody waited on anybody |
 | 29.11.2026 | Own view: each client shows only its racer (np2-own-a, b) | same race as split view (`79a6034d33dd8878`, the same times). In a, filling the unused screen entries with none (0xFF) made the HUD rank number and the race audio read racer 0xFF; b keeps every local racer listed with the own one first: no bad reads |
+| 30.11.2026 | Playable test (play-1): your window + 1 headless bot | same race on both until you closed it, but Mario ignored your keyboard: 0x8061B5A4 binds every SectionPad slot from the address it is called on (holder i = slot i), and called on slot 1's address it bound player 1 to port 2. So player 1 got player 2's input in every netplay run so far (the bots steered from the wrong kart, hence the stuck 4:34 times). Also: your window was still compiling shaders when its countdown ran |
+| 30.11.2026 | Fixes, 2 bots (np2-pads-a) | ids for ports 2-4 first, then one bind from the SectionPad itself: player 1 on port 1 (`actual=0x124`). Start barrier at the first countdown frame. Same race on both (`8de75a5fb9a1b788`), bots 2:02 and 1:44 |
 
 3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
 GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`

@@ -114,6 +114,9 @@ std::array<std::array<NetplayRingEntry, kNetplayRing>, kNetplaySlots> g_netplayP
 uint32_t g_netplayFirstFrame = UINT32_MAX;  // first race frame this client processed
 uint32_t g_netplayLastFrame = UINT32_MAX;   // last race frame resolved
 std::array<PADStatus, kNetplaySlots> g_netplayResolved{};
+// Start barrier: a peer is ready once it reached the countdown (a ready datagram) or sent race input.
+std::array<bool, kNetplaySlots> g_netplayReady{};
+bool g_netplayBarrierPassed = false;
 uint64_t g_netplayWaits = 0, g_netplayWaitUs = 0, g_netplayMaxWaitUs = 0, g_netplayFrames = 0;
 
 NetplayWirePad NetplayNeutral() {
@@ -272,10 +275,18 @@ void NetplayReceiveAll() {
         NetplayHeader header{};
         std::memcpy(&header, buffer.data(), sizeof(header));
         if (header.magic != kNetplayMagic || header.version != kNetplayVersion || header.slot >= kNetplaySlots ||
-            header.slot == g_netplaySlot || header.count == 0 || header.count > kNetplaySendWindow ||
+            header.slot == g_netplaySlot) {
+            continue;
+        }
+        if (header.count == 0 && size_t(received) == sizeof(header)) {  // ready datagram
+            g_netplayReady[header.slot] = true;
+            continue;
+        }
+        if (header.count == 0 || header.count > kNetplaySendWindow ||
             size_t(received) != sizeof(header) + header.count * sizeof(NetplayWirePad) || header.newest + 1 < header.count) {
             continue;
         }
+        g_netplayReady[header.slot] = true;
         const uint32_t first = header.newest + 1 - header.count;
         for (uint32_t i = 0; i < header.count; ++i) {
             NetplayWirePad pad{};
@@ -291,6 +302,35 @@ void NetplayWaitReadable(int timeoutMs) {
     FD_SET(g_netplaySocket, &readable);
     timeval timeout{0, timeoutMs * 1000};
     select(int(g_netplaySocket + 1), &readable, nullptr, nullptr, &timeout);
+}
+
+// Start barrier, at the first countdown frame: every client holds there until all of them are in
+// the race scene, so nobody's countdown runs while another client is still loading or compiling
+// shaders. Peers already past it count as ready through their race datagrams.
+void NetplayStartBarrier() {
+    g_netplayBarrierPassed = true;
+    RT_LOGF("netplay", "countdown reached; waiting for every peer to load\n");
+    const NetplayHeader ready{kNetplayMagic, kNetplayVersion, uint8_t(g_netplaySlot), 0, 0};
+    const auto start = std::chrono::steady_clock::now();
+    for (;;) {
+        NetplayReceiveAll();
+        bool all = true;
+        for (const NetplayPeer& peer : g_netplayPeers) all = all && g_netplayReady[peer.slot];
+        // Announce before checking, so the last peer to arrive still tells the waiting ones (and a
+        // lost announcement is covered by our race datagrams, which count as ready too).
+        for (const NetplayPeer& peer : g_netplayPeers) {
+            sendto(g_netplaySocket, reinterpret_cast<const char*>(&ready), int(sizeof(ready)), 0,
+                   reinterpret_cast<const sockaddr*>(&peer.address), sizeof(peer.address));
+        }
+        if (all) break;
+        if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(kNetplayFirstFrameTimeoutMs)) {
+            RT_LOGF("netplay", "a peer never reached the countdown; starting anyway\n");
+            break;
+        }
+        NetplayWaitReadable(8);
+    }
+    const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    RT_LOGF("netplay", "every peer is ready after %lld ms; countdown starts\n", (long long)waited.count());
 }
 
 bool NetplayAllPeersHave(uint32_t frame) {
@@ -456,6 +496,9 @@ void Netplay::ExchangePads(PADStatus* statuses) {
 
     const uint32_t raceinfo = Memory::Read32(kNetplayRaceinfoGlobal);
     const bool racing = NetplayGuestRam(raceinfo) && Memory::Read32(raceinfo + kNetplayRaceinfoStage) == kNetplayStageRace;
+    if (!g_netplayBarrierPassed && NetplayGuestRam(raceinfo) && Memory::Read32(raceinfo + kNetplayRaceinfoStage) >= 1) {
+        NetplayStartBarrier();
+    }
     if (!racing) {
         // Not synchronised: own input on own slot, the rest connected and idle. Keep answering
         // peers that are still finishing their race frames.

@@ -333,9 +333,11 @@ uint32_t Section() {
 // ArgumentParser::parse, picks the boot section in SectionMgr::Init.
 // Netplay and --race-auto with --race-locals: players 2-4 get GameCube pads on ports 2-4, like
 // player 1 on port 1. A controller id is 0x?24: GameCube (0x20 | 0x04) on channel ? - 1. SectionPad
-// keeps one 16-byte slot per player (SectionPad::SetID 0x8061B490 writes slot*16 + 4), and
-// 0x8061B5A4 binds the slot it is called on to InputManager's holder for that channel.
-// Without it those players have no controller and their inputs never reach a kart.
+// keeps one 16-byte slot per player (SectionPad::SetID 0x8061B490 writes slot*16 + 4).
+// 0x8061B5A4 then binds every slot, from the SectionPad it is called on: InputManager holder i gets
+// slot i's controller. So it must be called on the SectionPad itself, once all ids are set: called on
+// slot 1's address it bound holder 0 (player 1) to port 2, and player 1 drove with player 2's input.
+// Without the ids those players have no controller and their inputs never reach a kart.
 static bool ExtraLocalPadsWanted() {
     return g_locals > 1 && (g_autoDriven || Netplay::Active());
 }
@@ -348,22 +350,11 @@ static void BindExtraLocalPads(CpuContext* ctx, uint32_t sectionMgr) {
         ctx->gpr[4] = slot;
         ctx->gpr[5] = kFirstGcnControllerId + slot * 0x100;
         MKW_GUEST_FUNC(8061B490)(ctx);
-        ctx->gpr[3] = sectionPad + slot * 16;
-        MKW_GUEST_FUNC(8061B5A4)(ctx);
         RT_LOGF("boot-race", "local player %u: GameCube pad on port %u (id 0x%X)\n", slot + 1, slot + 1,
                 Memory::Read32(sectionPad + slot * 16 + 4));
     }
-}
-
-static void RebindExtraLocalPads(CpuContext* ctx, uint32_t sectionMgr) {
-    if (!ExtraLocalPadsWanted()) return;
-    const uint32_t sectionPad = sectionMgr + kSectionPadOffset;
-    for (uint32_t slot = 1; slot < std::min<uint32_t>(g_locals, 4); ++slot) {
-        if (Memory::Read32(sectionPad + slot * 16 + 4) == kFirstGcnControllerId + slot * 0x100) {
-            ctx->gpr[3] = sectionPad + slot * 16;
-            MKW_GUEST_FUNC(8061B5A4)(ctx);
-        }
-    }
+    ctx->gpr[3] = sectionPad;
+    MKW_GUEST_FUNC(8061B5A4)(ctx);
 }
 
 extern "C" void ArgumentParser_Parse_805b9344(CpuContext* ctx) {
@@ -457,7 +448,6 @@ extern "C" void RacedataScenario_InitScreens_8052f4e8(CpuContext* ctx) {
                 const CpuContext saved = *ctx;
                 ctx->gpr[3] = sectionMgr + kSectionPadOffset;
                 MKW_GUEST_FUNC(8061B5A4)(ctx);
-                RebindExtraLocalPads(ctx, sectionMgr);
                 *ctx = saved;
             }
         }
