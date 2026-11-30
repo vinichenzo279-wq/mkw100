@@ -33,7 +33,10 @@ param(
     [ValidateSet('own', 'split')][string]$View = 'own',
     # Client 0 is you: a normal window, your controller (the stage's bindings), wall-clock speed.
     # The other clients stay headless scripted drivers.
-    [switch]$Human
+    [switch]$Human,
+    # Racer choices, the same on every client: 'N:CHAR:VEHICLE' game ids, e.g. '0:0x16:0x17' (Funky Kong
+    # on the Flame Runner for racer 0, the -Human player).
+    [string[]]$Racer = @()
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -96,6 +99,7 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
     $arguments = @('--race-auto', "--race-locals=$Clients", "--race-players=$Players", "--race=$Course", '--headless', '--lockstep',
         "--netplay-slot=$slot", "--netplay-view=$View", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
     }
+    foreach ($choice in $Racer) { $arguments += "--race-player=$choice" }
     for ($peer = 0; $peer -lt $Clients; ++$peer) {
         if ($peer -ne $slot) { $arguments += "--netplay-peer=$peer@127.0.0.1:$($BasePort + $peer)" }
     }

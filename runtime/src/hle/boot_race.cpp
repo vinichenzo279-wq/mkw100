@@ -95,6 +95,9 @@ constexpr std::array<std::array<uint32_t, 12>, 3> kDiverseVehicles{{
     {{0x02, 0x05, 0x08, 0x0B, 0x0E, 0x11, 0x14, 0x17, 0x1A, 0x1D, 0x20, 0x23}},
 }};
 bool g_diverseRoster = false;
+// --race-player=N:CHAR:VEHICLE (repeatable): racer N drives this character and vehicle (game ids,
+// e.g. 0:0x16:0x17 is Funky Kong on the Flame Runner). Netplay clients must all get the same ones.
+std::array<std::optional<Racer>, kPlayerCount> g_racerOverrides{};
 Racer SelectDiverseRacer(uint32_t index) {
     const auto& racer = kDiverseCharacters[index % kDiverseCharacters.size()];
     // Advances the kart/bike every three racers; repeated characters in a
@@ -179,7 +182,8 @@ void SetUpMenuScenario(uint32_t course) {
     // Players 12+ live in the overflow slots (guest_abi/player_slots.h); the roster repeats.
     for (uint32_t i = 0; i < std::max(g_players, kPlayerCount); ++i) {
         const uint32_t player = PlayerSlots::PlayerAddress(racedata, scenario, i);
-        const Racer racer = g_diverseRoster ? SelectDiverseRacer(i) : kRacers[i % kRacers.size()];
+        Racer racer = g_diverseRoster ? SelectDiverseRacer(i) : kRacers[i % kRacers.size()];
+        if (i < kPlayerCount && g_racerOverrides[i]) racer = *g_racerOverrides[i];
         Memory::Write32(player + kPlayerKartOffset, racer.kart);
         Memory::Write32(player + kPlayerCharacterOffset, racer.character);
         Memory::Write32(player + kPlayerTypeOffset,
@@ -268,6 +272,30 @@ bool ParseArgument(std::string_view arg) {
     }
     if (arg == "--heap-check") {
         g_heapCheck = true;
+        return true;
+    }
+    if (arg.starts_with("--race-player=")) {
+        // N:CHAR:VEHICLE, each decimal or 0x hex.
+        std::string_view rest = arg.substr(sizeof("--race-player=") - 1);
+        uint32_t values[3]{};
+        for (uint32_t k = 0; k < 3; ++k) {
+            const size_t colon = rest.find(':');
+            std::string_view field = rest.substr(0, colon);
+            int base = 10;
+            if (field.starts_with("0x") || field.starts_with("0X")) {
+                field.remove_prefix(2);
+                base = 16;
+            }
+            const auto [end, ec] = std::from_chars(field.data(), field.data() + field.size(), values[k], base);
+            if (field.empty() || ec != std::errc{} || end != field.data() + field.size() || (k < 2) == (colon == std::string_view::npos)) {
+                throw std::invalid_argument("--race-player expects N:CHARACTER:VEHICLE, e.g. 0:0x16:0x17");
+            }
+            rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
+        }
+        if (values[0] >= kPlayerCount || values[1] > 0x2F || values[2] > 0x23) {
+            throw std::invalid_argument("--race-player: racer 0-11, character 0-0x2F, vehicle 0-0x23");
+        }
+        g_racerOverrides[values[0]] = Racer{values[1], values[2]};
         return true;
     }
     if (arg == "--race-auto") {
