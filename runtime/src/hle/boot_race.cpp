@@ -481,19 +481,10 @@ extern "C" void RacedataScenario_InitScreens_8052f4e8(CpuContext* ctx) {
         }
         MKW_GUEST_NEXT(8052F4E8)(ctx);
         if (g_course && Netplay::OwnView()) {
-            // Netplay, own view: the race runs in the 1-player section, and its one screen shows this
-            // client's racer. InitScreens gave every real local racer a local index and a controller
-            // (so all of them still take pad input) and listed them in hudPlayerIds[4] (settings +0x1C).
-            // The own racer goes first; the others keep their entries behind it. An entry of none
-            // (0xFF) is not an option: the HUD's rank number and the race audio still look up a racer
-            // for every local player's entry and read racer 0xFF out of bounds.
-            const uint32_t hud = scenario + kSettingsOffset + 0x1C;
-            std::array<uint8_t, 4> ids{};
-            for (uint32_t i = 0; i < 4; ++i) ids[i] = Memory::Read8(hud + i);
-            const uint8_t own = uint8_t(Netplay::LocalSlot());
-            const auto at = std::find(ids.begin(), ids.end(), own);
-            if (at != ids.end()) std::rotate(ids.begin(), at, at + 1);
-            for (uint32_t i = 0; i < 4; ++i) Memory::Write8(hud + i, ids[i]);
+            // Netplay: the race's one screen (the 1-player section) shows this client's racer. Racer 0
+            // is the only real local racer; the other humans are CPU-type racers driven by their
+            // owners' inputs (hle/netplay.cpp), so screen 0 may follow a CPU-type racer.
+            Memory::Write8(scenario + kSettingsOffset + 0x1C, uint8_t(Netplay::LocalSlot()));
         }
         if (g_course) {
             RT_LOGF("r27-input", "InitScreens: P1 channel=%u controllerType=%d\n",
@@ -519,9 +510,19 @@ REGISTER_NATIVE_WRAPPER_AS(0x8052F4E8, RacedataScenario_InitScreens_8052f4e8, "R
 
 // KartAIController::IsCPU
 extern "C" void KartAIController_IsCPU_8072624c(CpuContext* ctx) {
+    const uint32_t controller = ctx->gpr[3];
     MKW_GUEST_FUNC(8072624C)(ctx);
     if (g_cpuDriven) {
         ctx->gpr[3] = 1;
+    } else if (Netplay::Active() && ctx->gpr[3] != 0 && Netplay::RaceSceneRunning()) {
+        // Netplay: a remote human's racer is CPU-type but driven by its owner's input, not the AI.
+        // Only once the race runs (countdown on): during race setup AI::Manager registers every
+        // non-CPU racer as a human, and its human list overflowed with 7 of them.
+        const uint32_t result = ctx->gpr[3];
+        ctx->gpr[3] = controller;
+        MKW_GUEST_FUNC(80590A5C)(ctx);  // Kart::Link::GetPlayerIdx
+        const uint32_t racer = ctx->gpr[3] & 0xFF;
+        ctx->gpr[3] = Netplay::IsRemoteHuman(racer) ? 0 : result;
     }
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8072624C, KartAIController_IsCPU_8072624c, "KartAIController_IsCPU_8072624c");
@@ -532,6 +533,9 @@ extern "C" void KartLink_IsCPU_80590664(CpuContext* ctx) {
     if (g_cpuDriven) {
         ctx->gpr[3] = ctx->gpr[0] & 3;
     }
+    // Not changed for netplay's remote humans: effects, sound and the like keep their CPU paths
+    // (reporting them as not CPU here crashed Effects::Player::UpdateNonItemEffects on a null
+    // per-player object a CPU racer never gets).
 }
 REGISTER_NATIVE_FUNCTION_AS(0x80590664, KartLink_IsCPU_80590664, "KartLink_IsCPU_80590664");
 

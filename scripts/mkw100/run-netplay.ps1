@@ -30,13 +30,15 @@ param(
     # End the race at this race frame (MKW100_TEST_FINISH), for when a scripted driver gets stuck.
     [int]$FinishAt = 0,
     # own: each client shows only its own racer (1-player screen); split: every human's screen.
-    [ValidateSet('own', 'split')][string]$View = 'own',
+    [ValidateSet('own')][string]$View = 'own',
     # Client 0 is you: a normal window, your controller (the stage's bindings), wall-clock speed.
     # The other clients stay headless scripted drivers.
     [switch]$Human,
     # Racer choices, the same on every client: 'N:CHAR:VEHICLE' game ids, e.g. '0:0x16:0x17' (Funky Kong
     # on the Flame Runner for racer 0, the -Human player).
-    [string[]]$Racer = @()
+    [string[]]$Racer = @(),
+    # Fake humans in slots Clients..Clients+Fakes-1, served by scripts/mkw100/netplay_hub.py (no game).
+    [ValidateRange(0, 250)][int]$Fakes = 0
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -47,7 +49,8 @@ if (!$SeedNand) { $SeedNand = Join-Path $root 'Work/OracleSeedNAND' }
 foreach ($path in @($Exe, $Stage, $SeedNand, (Join-Path $Stage 'UserData/Config.toml'))) {
     if (!(Test-Path -LiteralPath $path)) { throw "Missing: $path" }
 }
-if ($Players -lt $Clients) { throw '-Players must be at least -Clients' }
+if ($Players -lt $Clients + $Fakes) { throw '-Players must be at least -Clients + -Fakes' }
+$hubPort = $BasePort + 200
 $busy = Get-Process | Where-Object { $_.ProcessName -match '^(WiiCompiled|RetroRewind|ItemFever|FormulaKart|InsaneKart|SplitScreen8|MKW100)' }
 if ($busy) { throw ('A game is running (' + (($busy | ForEach-Object ProcessName) -join ', ') + '); not starting a test.') }
 
@@ -66,6 +69,13 @@ $env:MKW100_NETPLAY_TRACE = if ($TraceFrames -gt 0) { '1' } else { $null }
 $env:MKW100_TEST_TRACE_FRAMES = if ($TraceFrames -gt 0) { "$TraceFrames" } else { $null }
 $env:MKW100_TEST_FINISH = if ($FinishAt -gt 0) { "$FinishAt" } else { $null }
 $processes = @()
+$hub = $null
+if ($Fakes -gt 0) {
+    $hubArgs = @('-I', (Join-Path $PSScriptRoot 'netplay_hub.py'), '--port', "$hubPort", '--slots', "$Clients-$($Clients + $Fakes - 1)")
+    for ($slot = 0; $slot -lt $Clients; ++$slot) { $hubArgs += @('--peer', "127.0.0.1:$($BasePort + $slot)") }
+    $hub = Start-Process python -ArgumentList $hubArgs -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput (Join-Path $out 'hub.stdout.txt') -RedirectStandardError (Join-Path $out 'hub.stderr.txt')
+}
 for ($slot = 0; $slot -lt $Clients; ++$slot) {
     $dir = Join-Path $out "c$slot"
     New-Item -ItemType Directory -Force (Join-Path $dir 'UserData') | Out-Null
@@ -93,13 +103,14 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
         # Your controller and key bindings from the stage.
         Get-ChildItem -LiteralPath (Join-Path $Stage 'UserData') -File | Where-Object { $_.Name -ne 'Config.toml' } |
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dir 'UserData') }
-        $arguments = @("--race-locals=$Clients", "--race-players=$Players", "--race=$Course",
+        $arguments = @("--race-players=$Players", "--race=$Course",
             "--netplay-slot=$slot", "--netplay-view=$View", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
     } else {
-    $arguments = @('--race-auto', "--race-locals=$Clients", "--race-players=$Players", "--race=$Course", '--headless', '--lockstep',
+    $arguments = @('--race-auto', "--race-players=$Players", "--race=$Course", '--headless', '--lockstep',
         "--netplay-slot=$slot", "--netplay-view=$View", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
     }
     foreach ($choice in $Racer) { $arguments += "--race-player=$choice" }
+    if ($Fakes -gt 0) { $arguments += "--netplay-peer=$Clients-$($Clients + $Fakes - 1)@127.0.0.1:$hubPort" }
     for ($peer = 0; $peer -lt $Clients; ++$peer) {
         if ($peer -ne $slot) { $arguments += "--netplay-peer=$peer@127.0.0.1:$($BasePort + $peer)" }
     }
@@ -114,10 +125,12 @@ foreach ($p in $processes) {
     $left = [int][Math]::Max(1, ($deadline - [DateTime]::Now).TotalMilliseconds)
     if (!$p.WaitForExit($left)) {
         $processes | Where-Object { !$_.HasExited } | ForEach-Object { $_.Kill() }
+        if ($hub -and !$hub.HasExited) { $hub.Kill() }
         throw "Timed out after $TimeoutMinutes min; logs in $out"
     }
 }
 
+if ($hub -and !$hub.HasExited) { $hub.Kill() }
 $results = @()
 for ($slot = 0; $slot -lt $Clients; ++$slot) {
     $log = [IO.File]::ReadAllText((Join-Path $out "c$slot.stdout.txt")) + "`n" + [IO.File]::ReadAllText((Join-Path $out "c$slot.stderr.txt"))

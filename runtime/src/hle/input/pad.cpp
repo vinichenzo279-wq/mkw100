@@ -162,9 +162,9 @@ extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
         if (changed) { ++transitions; prevButtons = s.button; prevError = s.err; }
     }
 
-    // Netplay: during the race every slot gets the input all clients agreed on for this race frame
-    // (blocks until the peers' inputs arrive). Does nothing without --netplay-* options.
-    Netplay::ExchangePads(statuses);
+    // Netplay: no pausing in the race (the inputs themselves are exchanged in hle/netplay.cpp, after
+    // the game turned them into driving input).
+    Netplay::FilterPads(statuses);
 
     try {
         for (uint32_t i = 0; i < PAD_CHANMAX; ++i) {

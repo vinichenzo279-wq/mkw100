@@ -6,17 +6,22 @@
 #include <dolphin/pad.h>
 
 // mkw100 netplay prototype (docs/mkw100/online-research.md, docs/mkw100/netplay.md): input
-// lockstep between several MKW100 processes. Every client runs the same boot race with the same
-// fixed seeds and simulates every racer. A client owns one local racer (its slot) and sends only
-// that racer's GameCube pad state per race frame. All clients feed the same pad states into the
-// same race frame, so CPUs need no network traffic at all.
+// lockstep between MKW100 processes. Every client runs the same boot race with the same fixed
+// seeds and simulates every racer. Human h drives racer h (slot h). Each client sends only its own
+// racer's driving input (the game's Input::State, after the controller is read) per race frame,
+// and every client applies all humans' inputs on the same race frame, so CPUs need no traffic.
 //
-//   --netplay-slot=N             this client's racer (0..3, a --race-locals player)
-//   --netplay-port=P             local UDP port
-//   --netplay-peer=S@HOST:PORT   another client and its slot (repeat per client)
-//   --netplay-delay=D            input delay in race frames (default 3)
-//   --netplay-view=own|split     own (default): one screen with this client's racer; split: every
-//                                human's screen, as a --race-locals race
+// Racer 0 is the race's one real local racer on every client; every other human is a CPU-type racer
+// whose AI input is replaced by the human's (Input::AIControllerHolder::CopyCPUInputs). So every
+// client's race has exactly the same racer types, whatever its own slot. The screen shows the
+// client's own racer.
+//
+//   --netplay-slot=N                 this client's racer (0..254)
+//   --netplay-port=P                 local UDP port
+//   --netplay-peer=S@HOST:PORT       another client and its slot (repeat per client)
+//   --netplay-peer=A-B@HOST:PORT     slots A..B, all served from one address (a hub of fake
+//                                    players for tests, or a relay)
+//   --netplay-delay=D                input delay in race frames (default 3)
 namespace Netplay {
 // False when `arg` is not a netplay option; throws on a malformed one.
 bool ParseArgument(std::string_view arg);
@@ -24,10 +29,12 @@ bool ParseArgument(std::string_view arg);
 void Validate();
 bool Active();
 uint32_t LocalSlot();
-// Netplay with --netplay-view=own (the default): the race shows only this client's racer.
+// Netplay: the race shows only this client's racer (the 1-player section, own racer on screen 0).
 bool OwnView();
-// PADRead, game thread: `statuses[0]` holds this client's own input (host pad or --race-auto).
-// During the race this blocks until every peer's input for the current race frame has arrived,
-// then writes every slot's agreed input into `statuses`.
-void ExchangePads(PADStatus* statuses);
+// Racer `racer` is a human playing on another client's input (a CPU-type racer, not CPU-controlled).
+bool IsRemoteHuman(uint32_t racer);
+// The race scene is set up and running (Raceinfo stage 1 countdown or later).
+bool RaceSceneRunning();
+// PADRead, game thread: removes Start during the race (no pausing in a netplay race).
+void FilterPads(PADStatus* statuses);
 } // namespace Netplay
