@@ -92,6 +92,7 @@ refuses to start while a game is running.
 | 30.11.2026 | Fixes, 2 bots (np2-pads-a) | ids for ports 2-4 first, then one bind from the SectionPad itself: player 1 on port 1 (`actual=0x124`). Start barrier at the first countdown frame. Same race on both (`8de75a5fb9a1b788`), bots 2:02 and 1:44 |
 | 30.11.2026 | Playable test (play-2): you on the keyboard + 1 bot | you drove Mario, both clients identical. A pause softlocked both: the pause press is a synced input, so both paused, and the paused race frame stood still, so the frozen inputs could never unpause. Windows Firewall asked for every run (a new exe path each run, listening on every interface) |
 | 30.11.2026 | Fixes, 2 bots (np2-pause-a) | Start stripped from netplay input in the race scene (no pausing, as online). Loopback-only socket when every peer is on 127.x: no firewall prompt. Same race as before (`8de75a5fb9a1b788`) |
+| 30.11.2026 | 2 clients, 100 racers (np2-100a) | passed: `93d5c44dd656c3a5`, finished at race frame 6944, 4 min, longest in-race wait 113 ms. The 98 CPUs cost no network traffic |
 
 3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
 GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`
