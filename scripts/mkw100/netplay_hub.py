@@ -27,6 +27,8 @@ RECORD = struct.Struct("<BBHI")  # slot, count, reserved, newest
 WINDOW = 16
 NO_FRAME = 0xFFFFFFFF
 INPUT, READY, JOIN, WELCOME, REFUSE, BUNDLE = 1, 2, 3, 4, 5, 6
+START, START_ACK = 12, 13
+NO_CHOICE = 0xFF  # the fakes race the host's roster
 
 
 PRESS_ITEM = False  # --press-item: also tap the item button (0x0004) at race frames 150-151 of every 300
@@ -83,8 +85,9 @@ def main() -> int:
 
     token = 0
     if args.join:
-        # Join for every fake slot at once; build 0 marks a test tool (no exe or settings check).
-        body = struct.pack("<QQ", 0, 0) + b"netplay_hub.py".ljust(480, b"\0")
+        # Join for every fake slot at once; build 0 marks a test tool (no exe or pack check). JoinBody:
+        # build, pack, name, character, vehicle, reserved.
+        body = struct.pack("<QQ16sBBH", 0, 0, b"fake human", NO_CHOICE, NO_CHOICE, 0)
         join = HEADER.pack(MAGIC, VERSION, JOIN, first, len(slots), 0, NO_FRAME, 0) + body
         deadline = time.monotonic() + 120.0
         while not token:
@@ -189,6 +192,9 @@ def main() -> int:
                 last_traffic = time.monotonic()
                 if kind == READY and not args.join:
                     send_ready()
+                elif kind == START and args.join:
+                    # The host started the race: acknowledge, or the relay keeps sending it.
+                    sock.sendto(HEADER.pack(MAGIC, VERSION, START_ACK, first, 0, 0, NO_FRAME, token), relay)
                 elif kind == INPUT and count > 0:
                     take(sender, count, frame, data[HEADER.size:])
                 elif kind == BUNDLE:

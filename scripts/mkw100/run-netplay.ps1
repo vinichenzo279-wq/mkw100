@@ -128,18 +128,26 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
         # Your controller and key bindings from the stage.
         Get-ChildItem -LiteralPath (Join-Path $Stage 'UserData') -File | Where-Object { $_.Name -ne 'Config.toml' } |
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dir 'UserData') }
-        $arguments = @("--race-players=$Players", "--race=$Course", "--netplay-view=$View")
+        $arguments = @("--netplay-view=$View")
     } else {
-        $arguments = @('--race-auto', "--race-players=$Players", "--race=$Course", '--headless', '--lockstep', "--netplay-view=$View")
+        $arguments = @('--race-auto', '--headless', '--lockstep', "--netplay-view=$View")
     }
-    foreach ($choice in $Racer) { $arguments += "--race-player=$choice" }
-    $arguments += $Extra
+    # The race: every client's own in direct play; through a host only the host's, which it sends to
+    # the others at the start (a joiner passes no race options, only its own racer).
+    if (!$Relay -or $slot -eq 0) {
+        $arguments += @("--race-players=$Players", "--race=$Course")
+        foreach ($choice in $Racer) { $arguments += "--race-player=$choice" }
+        $arguments += $Extra
+    }
     if ($Relay -and $slot -eq 0) {
         $arguments += @("--netplay-host=127.0.0.1:$BasePort", "--netplay-humans=$($Clients + $Fakes)", '--netplay-slot=0',
-            "--netplay-delay=$Delay")
+            "--netplay-delay=$Delay", '--netplay-name=host')
     } elseif ($Relay) {
         # The slot asked for (the scripted driver's input depends on it); the delay comes from the host.
-        $arguments += @("--netplay-join=127.0.0.1:$BasePort", "--netplay-slot=$slot")
+        $arguments += @("--netplay-join=127.0.0.1:$BasePort", "--netplay-slot=$slot", "--netplay-name=client$slot")
+        foreach ($choice in $Racer) {
+            if ($choice -match "^$slot`:(.+)$") { $arguments += "--netplay-racer=$($Matches[1])" }
+        }
     } else {
         $arguments += @("--netplay-slot=$slot", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
         if ($Fakes -gt 0) { $arguments += "--netplay-peer=$Clients-$($Clients + $Fakes - 1)@127.0.0.1:$hubPort" }

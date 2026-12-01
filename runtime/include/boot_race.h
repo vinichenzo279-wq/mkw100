@@ -1,7 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 // `--race[=<course id>]`: boot straight into a 1P VS race instead of the title screen.
 // `--race-cpu`: the same, with the local racer driven by the CPU.
@@ -10,6 +14,14 @@ namespace BootRace {
 // False when `arg` is not a boot-race option; throws on a malformed one.
 bool ParseArgument(std::string_view arg);
 bool Requested();
+// Netplay (a host sends its race to everyone): the race's options as arguments ParseArgument takes
+// (course, racers, mode, laps, CPU tier, racer choices), and back to the defaults before a joiner
+// parses the host's. Who drives (--race-auto, --race-cpu) and --lockstep stay.
+std::vector<std::string> SetupArguments();
+void ResetSetup();
+// Racer `racer` drives this character and vehicle (a human's own choice), or the override, if any.
+void SetRacer(uint32_t racer, uint32_t character, uint32_t vehicle);
+std::optional<std::pair<uint32_t, uint32_t>> RacerFor(uint32_t racer);
 // `--race-cpu`: every racer is CPU driven with fixed RNG seeds, so the race is repeatable.
 bool CpuDriven();
 // `--race-auto`: player 0 stays a real local racer, driven by a scripted GameCube pad

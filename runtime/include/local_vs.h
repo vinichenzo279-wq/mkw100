@@ -41,6 +41,11 @@ void KoKeep(const std::vector<uint32_t>& kept);
 // [local_vs] laps (F10): laps for offline GP and VS races, 1..9; 0 keeps the game's 3 (race_laps.cpp).
 int Laps();
 void SetBootLaps(int laps);  // --race-laps, for this run only
+// The run's --race-laps (0: none) and --race-very-hard / --race-impossible tier (0: none), and back to
+// none (netplay applies the host's instead).
+int BootLaps();
+int BootCpuTier();
+void ResetBootOptions();
 // Expanded (13+) offline VS balancing, F10 and Config.toml [local_vs] scoring / item_distribution.
 enum class Scoring : uint32_t { ClassicSpread, ClassicTop12, Linear };
 enum class ItemDistribution : uint32_t { Even, Generous, Tight, ClassicTop11 };

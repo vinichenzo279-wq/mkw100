@@ -16,9 +16,12 @@
 #include <cstdlib>
 #include <charconv>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -97,8 +100,9 @@ constexpr std::array<std::array<uint32_t, 12>, 3> kDiverseVehicles{{
 }};
 bool g_diverseRoster = false;
 // --race-player=N:CHAR:VEHICLE (repeatable): racer N drives this character and vehicle (game ids,
-// e.g. 0:0x16:0x17 is Funky Kong on the Flame Runner). Netplay clients must all get the same ones.
-std::array<std::optional<Racer>, kPlayerCount> g_racerOverrides{};
+// e.g. 0:0x16:0x17 is Funky Kong on the Flame Runner). Netplay clients all get the host's, and each
+// human's own choice for its racer (BootRace::SetRacer).
+std::vector<std::optional<Racer>> g_racerOverrides(PlayerSlots::kMaxPlayers);
 Racer SelectDiverseRacer(uint32_t index) {
     const auto& racer = kDiverseCharacters[index % kDiverseCharacters.size()];
     // Advances the kart/bike every three racers; repeated characters in a
@@ -184,7 +188,7 @@ void SetUpMenuScenario(uint32_t course) {
     for (uint32_t i = 0; i < std::max(g_players, kPlayerCount); ++i) {
         const uint32_t player = PlayerSlots::PlayerAddress(racedata, scenario, i);
         Racer racer = g_diverseRoster ? SelectDiverseRacer(i) : kRacers[i % kRacers.size()];
-        if (i < kPlayerCount && g_racerOverrides[i]) racer = *g_racerOverrides[i];
+        if (i < g_racerOverrides.size() && g_racerOverrides[i]) racer = *g_racerOverrides[i];
         Memory::Write32(player + kPlayerKartOffset, racer.kart);
         Memory::Write32(player + kPlayerCharacterOffset, racer.character);
         Memory::Write32(player + kPlayerTypeOffset,
@@ -294,8 +298,8 @@ bool ParseArgument(std::string_view arg) {
             }
             rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
         }
-        if (values[0] >= kPlayerCount || values[1] > 0x2F || values[2] > 0x23) {
-            throw std::invalid_argument("--race-player: racer 0-11, character 0-0x2F, vehicle 0-0x23");
+        if (values[0] >= PlayerSlots::kMaxPlayers || values[1] > 0x2F || values[2] > 0x23) {
+            throw std::invalid_argument("--race-player: racer 0-254, character 0-0x2F, vehicle 0-0x23");
         }
         g_racerOverrides[values[0]] = Racer{values[1], values[2]};
         return true;
@@ -330,6 +334,50 @@ bool ParseArgument(std::string_view arg) {
 
 bool Requested() {
     return g_course.has_value();
+}
+
+std::vector<std::string> SetupArguments() {
+    std::vector<std::string> args;
+    char text[48];
+    std::snprintf(text, sizeof(text), "--race=0x%02X", unsigned(g_course.value_or(kLuigiCircuit)));
+    args.emplace_back(text);
+    args.push_back("--race-players=" + std::to_string(g_players));
+    if (g_diverseRoster) args.emplace_back("--race-roster=diverse");
+    if (g_mirror) args.emplace_back("--race-mirror");
+    if (g_teams) args.emplace_back("--race-teams");
+    if (g_gp) args.emplace_back("--race-gp");
+    if (g_battle) args.emplace_back(g_battleType ? "--race-battle=coin" : "--race-battle");
+    if (LocalVs::BootLaps()) args.push_back("--race-laps=" + std::to_string(LocalVs::BootLaps()));
+    if (LocalVs::BootCpuTier() == 1) args.emplace_back("--race-very-hard");
+    if (LocalVs::BootCpuTier() == 2) args.emplace_back("--race-impossible");
+    for (uint32_t racer = 0; racer < g_racerOverrides.size(); ++racer) {
+        if (!g_racerOverrides[racer]) continue;
+        std::snprintf(text, sizeof(text), "--race-player=%u:0x%02X:0x%02X", racer, unsigned(g_racerOverrides[racer]->character),
+                      unsigned(g_racerOverrides[racer]->kart));
+        args.emplace_back(text);
+    }
+    return args;
+}
+
+void ResetSetup() {
+    g_players = kPlayerCount;
+    std::fill(g_racerOverrides.begin(), g_racerOverrides.end(), std::nullopt);
+    g_diverseRoster = false;
+    g_mirror = false;
+    g_teams = false;
+    g_gp = false;
+    g_battle = false;
+    g_battleType = 0;
+    LocalVs::ResetBootOptions();
+}
+
+void SetRacer(uint32_t racer, uint32_t character, uint32_t vehicle) {
+    if (racer < g_racerOverrides.size()) g_racerOverrides[racer] = Racer{character, vehicle};
+}
+
+std::optional<std::pair<uint32_t, uint32_t>> RacerFor(uint32_t racer) {
+    if (racer >= g_racerOverrides.size() || !g_racerOverrides[racer]) return std::nullopt;
+    return std::make_pair(g_racerOverrides[racer]->character, g_racerOverrides[racer]->kart);
 }
 
 bool CpuDriven() {

@@ -77,23 +77,32 @@ One player hosts, the others join the host by address. Every client sends only t
 only the host needs a UDP port the others can reach. Tested on one PC only so far (several
 processes, with a simulated internet link); nobody has joined from another PC yet.
 
-**Host** (its own game is slot 0; `--netplay-humans` counts everyone, the host included):
+**Host** (its own game is slot 0; it starts the race once `--netplay-humans` are in the room, the
+host included):
 
-    WiiCompiled.exe --race=0x08 --race-players=24 --race-player=0:0x16:0x17 --netplay-host=7100 --netplay-humans=2 --netplay-delay=4
+    WiiCompiled.exe --race=0x08 --race-players=24 --netplay-racer=0x16:0x17 --netplay-host=7100 --netplay-humans=2 --netplay-delay=4
 
-**Join** (the same `--race...` options; it gets the first free slot and the host's input delay):
+**Join** (no race options: the host sends its race; it gets the first free slot and the host's input
+delay):
 
-    WiiCompiled.exe --race=0x08 --race-players=24 --race-player=0:0x16:0x17 --netplay-join=HOST:7100
+    WiiCompiled.exe --netplay-join=HOST:7100 --netplay-racer=0x0A:0x10 --netplay-name=Sam
 
-- **Joining:** the joining game asks the host for a slot before it starts (`Netplay::Validate`, no
-  window yet), and keeps asking for up to 2 minutes, so it can be started before the host. The host
-  refuses a game whose exe differs from its own (a hash of the exe file), whose race settings differ
-  (the pack, the `--race...` options and the `[local_vs]` settings that change the race; frame rate
-  and HUD settings may differ), when the room is full, or once the race has started. The refusal
-  names the differing settings, and the joining game stops with that message.
+- **The room (since 01.12.2026):** the joining game asks the host for a slot before it starts
+  (`Netplay::Validate`, no window yet), and keeps asking for up to 2 minutes, so it can be started
+  before the host. It sends its name (`--netplay-name`) and racer (`--netplay-racer=CHAR:VEHICLE`;
+  else the host's `--race-player` for that slot, else the host's roster). The host refuses a game
+  whose exe differs from its own (a hash of the exe file) or that runs another pack, when the room is
+  full, or once the race has started; the joining game stops with that message. Until the start,
+  every game gets the room (each member's slot, name and racer) when it changes and every second,
+  and logs it.
+- **The start:** once `--netplay-humans` are in, the host's game sends its race: its boot-race
+  options (course, racers, CPU tier, mode, laps, `--race-player` for CPUs) and the `[local_vs]`
+  settings that change the race (laps, items, CPU difficulty, teams, ...; not frame rate or HUD).
+  The relay adds every human's racer and sends it to everyone until each one acknowledges it. A
+  joining game drops its own race options for the host's (its Config.toml keeps its own settings:
+  the host's are applied in memory only).
 - **The race:** the same lockstep race as before. The host waits at the countdown until everyone
-  has loaded, as before. Slot h drives racer h; the racer choices come from the `--race-player`
-  options, which every client must pass alike (one list for everyone: no room or menu yet). The
+  has loaded, as before. Slot h drives racer h, with its own racer. The
   relay lives in the host's game, so the host leaving ends the race for everyone; when a headless
   test race ends, the host's game waits (up to 20 s) until every client has every input to the last
   race frame before it exits.
@@ -197,9 +206,10 @@ refuses to start while a game is running.
   at wall-clock speed, and the others are headless scripted drivers. Netplay counts as a scripted
   race (`BootRace::Scripted`), so every client takes the same paths and prints the race oracle.
 - **GameCube pad input only.** Wii Remote and Classic Controller input are not exchanged yet.
-- **Boot race only.** There are no menus, room setup or track vote. All clients must use the same
-  `--race...` options, the same `[local_vs]` race settings and the same build. Through a host this is
-  checked when joining (and the joiner refused), but not sent: each player passes the options.
+- **Boot race only.** There is no in-game menu or track vote yet: the room is on the command line.
+  Through a host, the host's race and every player's racer are sent at the start; directly, all
+  clients must use the same `--race...` options and `[local_vs]` race settings. Always the same
+  build.
 - **Desync check at run time only through a host.** Directly, a desync is only found afterwards, by
   comparing logs.
 - **No countdown sync**, so no start boosts.
@@ -239,6 +249,9 @@ refuses to start while a game is running.
 | 01.12.2026 | Final build (relay-d) | passed, same race. The start barrier sends 19 datagrams/s instead of about 4,800 (every Ready was answered at once) |
 | 01.12.2026 | Refusal: host with 12 racers, joiner with 13 | the host refuses ("the race settings differ"), and the joining game stops with that message, exit 1. The runtime then crashes in its error path, as it does after any startup error (a bad `--race` too) |
 | 01.12.2026 | 100 humans through a host (relay-100): 2 clients + 98 mirrored fakes, 1 lap | passed: same race on both (`b01d4c1ca551786d`, frame 5078), races agree at every check. Per game client and race frame 341 B up, about 2,880 B down |
+| 01.12.2026 | The room (lobby-a): the joiner gets no race options, only `--netplay-join`; 2 clients + 6 fakes, 12 racers | passed: the joiner sees the room (8 members with names), gets the host's race at the start, and the race is the same as before (`2652a4555bd5254b`) |
+| 01.12.2026 | Own racers and a host-only option (lobby-b): host Funky Kong / Flame Runner, client 1 `--netplay-racer=0x0A:0x10`, `--race-very-hard` on the host only | passed: both games log the same race (`--race-very-hard --race-player=0:0x16:0x17 --race-player=1:0x0A:0x10`), same result on both (`ab891c3857f7fa8d`), races agree |
+| 01.12.2026 | 100 humans through the room (lobby-100) | passed: the room (100 members, 2 datagrams) and the start (100 racers) arrive; same race as relay-100 (`b01d4c1ca551786d`) |
 
 3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
 GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`
@@ -267,9 +280,11 @@ the same input reaches both clients.
 2. ~~A playable test~~ (done 30.11.2026 and 01.12.2026).
 3. ~~Past 4 humans~~ (protocol 2, 30.11.2026), ~~a host relay for other PCs and a run-time desync
    check~~ (01.12.2026, one PC only).
-4. The in-game online menu: a room the host opens and others join, the host's race settings and
-   track sent to everyone, each player's own character and kart, then the race. This replaces the
-   command-line options and the settings check.
+4. The in-game online menu. Done: the room, the host's race sent to everyone, each player's own
+   racer (command line, 01.12.2026). Next: the game's online button opens a Host / Join panel, the
+   host picks the track and starts, every game starts the race from the menu
+   (`SectionMgr::SetNextSection`, already wrapped in `race_oracle.cpp`), and back to the room after
+   the race.
 5. A real test across PCs (a tester is available once the menu exists): the desync check shows
    whether different CPUs keep the same race.
 6. Countdown sync (start boosts), Wii Remote input.

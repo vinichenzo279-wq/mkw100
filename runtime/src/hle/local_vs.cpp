@@ -239,6 +239,12 @@ uint32_t LocalPlayers() {
 }
 int Laps() { return local_vs_detail::bootLaps.load() ? local_vs_detail::bootLaps.load() : local_vs_detail::laps.load(); }
 void SetBootLaps(int n) { local_vs_detail::bootLaps = std::clamp(n, 1, 99); }
+int BootLaps() { return local_vs_detail::bootLaps.load(); }
+int BootCpuTier() { return local_vs_detail::bootTier.load(); }
+void ResetBootOptions() {
+    local_vs_detail::bootLaps = 0;
+    local_vs_detail::bootTier = 0;
+}
 int DesiredCount() { return std::min(local_vs_detail::desiredCount.load(), MaxRacers()); }
 void SetDesiredCount(int count) {
     count = std::clamp(count, 1, MaxRacers());

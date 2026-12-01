@@ -10,11 +10,11 @@ namespace NetplayRelay {
 struct Options {
     std::string bindHost;  // "0.0.0.0": every network; "127.0.0.1": this PC only
     uint16_t port = 0;
-    uint32_t humans = 0;   // slots 0..humans-1
+    uint32_t humans = 0;   // the room's capacity (0: up to 255 humans)
     uint32_t delay = 0;    // input delay handed to joiners that don't set their own
     uint64_t build = 0;    // the host's exe hash; joiners must match
-    uint64_t settingsHash = 0;
-    std::string settings;  // the host's race settings, as text, for refusal messages
+    uint64_t pack = 0;     // hash of the host's pack name; joiners must match
+    std::string packName;
 };
 // Binds the port and starts the relay thread. Throws when the port can't be bound.
 void Start(const Options& options);

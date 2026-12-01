@@ -57,6 +57,10 @@ enum class Kind : uint8_t {
     Desync = 8,    // relay -> clients: DesyncBody
     ReadySet = 9,  // relay -> client: bitmap (32 bytes) of the humans at the start barrier
     Ping = 10,     // client -> relay before the race: keeps the path (and a NAT mapping) open
+    Room = 11,     // relay -> clients, before the start: slot = capacity (0: open), newest = members,
+                   // ack = index of the first entry, count entries of RoomEntry
+    Start = 12,    // host's game -> relay -> clients: StartBody; the relay fills in every human's choice
+    StartAck = 13, // client -> relay: Start arrived
 };
 
 struct Header {
@@ -71,18 +75,40 @@ struct Header {
 };
 static_assert(sizeof(Header) == 20);
 
-constexpr size_t kSettingsText = 480;
+constexpr uint8_t kNoChoice = 0xFF;  // a racer choice left to the host's race (its roster)
+constexpr size_t kNameBytes = 16;
 struct JoinBody {
-    uint64_t build;         // hash of the game's exe; 0: a test tool, not checked
-    uint64_t settingsHash;  // hash of the race settings (settings below); 0 with build 0
-    char settings[kSettingsText];  // the same, as text (cut at kSettingsText - 1), for the refusal message
+    uint64_t build;  // hash of the game's exe; 0: a test tool (netplay_hub.py), not checked
+    uint64_t pack;   // hash of the pack's name (base game, Retro Rewind, ...)
+    char name[kNameBytes];  // shown in the room, NUL-terminated
+    uint8_t character;      // the player's racer (game ids), kNoChoice for the host's roster
+    uint8_t vehicle;
+    uint16_t reserved;
 };
 struct WelcomeBody {
-    uint16_t humans;  // slots 0..humans-1 are humans
-    uint8_t delay;    // the host's input delay
+    uint16_t capacity;  // the most humans the host takes (0: up to 255)
+    uint8_t delay;      // the host's input delay
     uint8_t reserved;
     uint32_t reserved2;
     uint64_t build;
+};
+struct RoomEntry {
+    uint8_t slot;
+    uint8_t character;
+    uint8_t vehicle;
+    uint8_t tool;  // a test tool's fake human
+    char name[kNameBytes];
+};
+static_assert(sizeof(RoomEntry) == 20);
+// Start: StartBody, then textLength bytes of text (the race: one boot-race argument per line, then
+// "local_vs:KEY=VALUE" lines), then humans pairs of (character, vehicle).
+constexpr size_t kStartTextMax = 640;
+struct StartBody {
+    uint16_t humans;  // slots 0..humans-1
+    uint8_t delay;
+    uint8_t reserved;
+    uint16_t textLength;
+    uint16_t reserved2;
 };
 struct Record {
     uint8_t slot;

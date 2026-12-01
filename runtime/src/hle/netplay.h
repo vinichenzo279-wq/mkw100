@@ -16,12 +16,17 @@
 // client's race has exactly the same racer types, whatever its own slot. The screen shows the
 // client's own racer.
 //
-// Through a host (other PCs; netplay_relay.cpp): only the host needs a reachable UDP port.
+// Through a host (other PCs; netplay_relay.cpp): only the host needs a reachable UDP port. The host's
+// race (its --race... options and [local_vs] race settings) goes to everyone at the start, so a
+// joiner needs no race options.
 //   --netplay-host=[ADDRESS:]PORT    host on this UDP port (ADDRESS 127.0.0.1: this PC only); the
 //                                    host's own game is slot 0
-//   --netplay-humans=N               with --netplay-host: humans in the race, the host included
+//   --netplay-humans=N               with --netplay-host: start once N humans are in the room
 //   --netplay-join=HOST:PORT         join a host; it gives this client the first free slot
 //   --netplay-slot=N                 ask for this slot (tests)
+//   --netplay-racer=CHAR:VEHICLE     this human's racer (game ids, e.g. 0x16:0x17); else the
+//                                    host's --race-player for the slot, else the host's roster
+//   --netplay-name=NAME              shown in the room (15 characters)
 // Direct (every client lists every other; tests on one PC):
 //   --netplay-slot=N                 this client's racer (0..254)
 //   --netplay-port=P                 local UDP port (optional through a host)
