@@ -63,6 +63,10 @@ the transport, room setup and test harness built here.
   its vtable slot at a native function at 0x819FF200 (`Netplay_CanRaceEnd`: every human finished).
 - **Controller:** a missing controller reads as connected and idle in netplay, so the race does not
   stop on "connect a controller" (the playable test after the CPU fixes hung there).
+- **Waiting keeps the window alive:** while netplay waits on peers (start barrier, a late input)
+  it lets the window take its messages every 50 ms (`SDL_PumpEvents`, events handled at the next
+  frame), so Windows does not mark it "Not responding". A wait never desyncs: lockstep holds every
+  client until the slow one catches up; only 60 s of silence drops a peer.
 - **Open:** Wii Remote input is untested. Other CPU checks read the racer type inline (about 50
   sites, mostly results, HUD and online game modes); none found so far changes the driving.
 
@@ -143,6 +147,8 @@ refuses to start while a game is running.
 | 01.12.2026 | Playable, 100 racers (play-cpub-a): you on Funky Kong / Flame Runner + 1 bot + 10 fakes + 88 CPUs | inputs felt normal (about 50% game speed at 30 fps on this PC). The weaving fakes stuck in a wall at once, so no contact with them. The race waited on "connect a controller" until your pad was connected. After you closed it the bot raced on alone (the stuck fakes never finish) |
 | 01.12.2026 | Fakes copy the bot (`-Mirror`), 12 racers, 1 lap (mirror-a) | the fakes drove the course, but the clients left the race at different frames: client 1 at its own racer's finish (`CanRaceEnd` asks about this client's racers), client 0 waited for it. Fixed: shared race end, below |
 | 01.12.2026 | Shared race end (mirror-b) | passed: both clients end at race frame 3806, 30 s after the leader, same result (`2652a4555bd5254b`). The fakes were still racing then (places 7-12) |
+| 01.12.2026 | Playable, 24 racers (play-mirror-a): you + 1 bot + 14 mirrored fakes + 8 CPUs, controller off at the start | same race on both (`57756db553944637`), you 2nd in 1:31.654, race ended 30 s after the leader. Bumping the fakes works. The window froze for a while: it waited 16 s at the start barrier for the headless client to load (the window's thread blocked), and your controller, switched on then, was picked up after it; connecting it cost up to 0.9 s (client 1's longest wait). Also seen: a Thunder Cloud in 2nd of 24 that did not pass to a CPU (racers 16-23), a >12 item issue outside netplay, own task |
+| 01.12.2026 | Window messages during waits (pump-a) | same race as mirror-b (`2652a4555bd5254b`) |
 
 3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
 GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`

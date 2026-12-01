@@ -38,6 +38,8 @@
 #include "memory.h"
 #include "runtime_log.h"
 
+#include <SDL3/SDL_events.h>
+
 #include <array>
 #include <charconv>
 #include <chrono>
@@ -322,6 +324,15 @@ void NetplayWaitReadable(int timeoutMs) {
     FD_SET(g_netplaySocket, &readable);
     timeval timeout{0, timeoutMs * 1000};
     select(int(g_netplaySocket + 1), &readable, nullptr, nullptr, &timeout);
+    // Waiting on peers blocks the game thread, which is also the window's: let the window take its
+    // messages so Windows does not mark it "Not responding" (play-mirror-a: 16 s at the start
+    // barrier). Only queued; the game handles the events at its next frame as usual.
+    static auto lastPump = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (now - lastPump > std::chrono::milliseconds(50)) {
+        lastPump = now;
+        SDL_PumpEvents();
+    }
 }
 
 // Start barrier, at the first countdown frame: every client holds there until all humans are in
