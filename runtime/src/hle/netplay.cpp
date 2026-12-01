@@ -544,7 +544,53 @@ void NetplayProbe(CpuContext* ctx, uint32_t frame) {
     }
 }
 
+// The race's end. GMDataVS::CanRaceEnd (0x80536054) asks whether this client's local racers are done,
+// and every client has different ones on screen, so clients left the race at different race frames
+// (mirror-a: client 1 at its own racer's finish, while client 0 raced on and waited for it).
+// CanRaceEnd is only reached through the game mode's vtable, which the native table does not see, so
+// in netplay its vtable slot points at kNetplayCanRaceEnd instead: the race may end once every
+// human has finished. LocalVs::PollFinishNow ends it for everyone 30 s after the leader or at 5:00,
+// as online. Every client sees the same race, so every client ends it at the same race frame.
+constexpr uint32_t kNetplayCanRaceEnd = 0x819FF200;  // a free native address (insane_kart_sd.cpp uses 0x819FF1xx)
+constexpr uint32_t kNetplayVsCanRaceEnd = 0x80536054;
+
+void NetplayPatchRaceEnd(uint32_t raceinfo) {
+    static uint32_t patched = 0;
+    if (raceinfo == patched) return;
+    // The game mode object: the Raceinfo field whose vtable holds CanRaceEnd.
+    for (uint32_t field = 0; field < 0x60; field += 4) {
+        const uint32_t object = Memory::Read32(raceinfo + field);
+        if (!NetplayGuestRam(object)) continue;
+        const uint32_t vtable = Memory::Read32(object);
+        if (!NetplayGuestRam(vtable)) continue;
+        for (uint32_t slot = 0; slot < 0x40; slot += 4) {
+            const uint32_t entry = Memory::Read32(vtable + slot);
+            if (entry == kNetplayCanRaceEnd) { patched = raceinfo; return; }  // the same vtable, done before
+            if (entry != kNetplayVsCanRaceEnd) continue;
+            Memory::Write32(vtable + slot, kNetplayCanRaceEnd);
+            RT_LOGF("netplay", "race end: GMDataVS::CanRaceEnd (vtable 0x%08X +0x%X) waits for every human\n", vtable, slot);
+            patched = raceinfo;
+            return;
+        }
+    }
+}
+
 } // namespace
+
+extern "C" void Netplay_CanRaceEnd(CpuContext* ctx) {
+    const uint32_t raceinfo = NetplayRaceinfo();
+    uint32_t done = 1;
+    if (raceinfo) {
+        const uint32_t players = Memory::Read32(raceinfo + kNetplayRaceinfoPlayers);
+        for (uint32_t slot = 0; slot < g_netplayHumans && done; ++slot) {
+            if (!g_netplayHuman[slot]) continue;
+            const uint32_t player = NetplayGuestRam(players) ? Memory::Read32(players + slot * 4) : 0;
+            if (NetplayGuestRam(player) && !(Memory::Read32(player + 0x38) & 2)) done = 0;  // still racing
+        }
+    }
+    ctx->gpr[3] = done;
+}
+REGISTER_NATIVE_FUNCTION_AS(0x819FF200, Netplay_CanRaceEnd, "Netplay_CanRaceEnd");
 
 // Input::Manager::Update (0x805238F0): once per frame, after it read the controllers into the real
 // controller holders. (RealControllerHolder::Update itself is reached only through a vtable the
@@ -557,6 +603,7 @@ extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
     const uint32_t holder = manager + kNetplayRealHolders;  // holder 0, racer 0's
     if (!g_netplayStarted) NetplayStart();
     const uint32_t raceinfo = NetplayRaceinfo();
+    if (raceinfo) NetplayPatchRaceEnd(raceinfo);
     if (!g_netplayBarrierPassed && raceinfo && Memory::Read32(raceinfo + kNetplayRaceinfoStage) >= 1) {
         NetplayStartBarrier();
     }
@@ -702,6 +749,14 @@ bool Netplay::OwnView() {
 
 void Netplay::FilterPads(PADStatus* statuses) {
     if (!g_netplayRequested) return;
+    // A missing controller reads as connected and idle: the game would otherwise stop the race on
+    // "connect a controller", which stops every client's race (online the race goes on).
+    for (uint32_t port = 0; port < PAD_CHANMAX; ++port) {
+        if (statuses[port].err != PAD_ERR_NONE) {
+            statuses[port] = PADStatus{};
+            statuses[port].err = PAD_ERR_NONE;
+        }
+    }
     // No pausing in a netplay race, as online: a pause would stop every client's race frame, and the
     // frozen inputs could never unpause it.
     if (NetplayRaceinfo()) {

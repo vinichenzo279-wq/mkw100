@@ -54,6 +54,15 @@ the transport, room setup and test harness built here.
   - `MKW100_NETPLAY_CPU_PATHS=1` turns this off, for before/after tests.
 - **Slots and addresses:** up to 255 slots; `--netplay-peer=A-B@HOST:PORT` serves a range of slots
   from one address (`scripts/mkw100/netplay_hub.py` for fake humans now, a relay later).
+- **Race end (01.12.2026), as online:** the race ends for everyone at the same race frame, when
+  every human has finished, 30 s after the leader finished, or 5:00 after the start, whichever
+  comes first. The rest finish in their current places (`LocalVs::PollFinishNow`). The game's own
+  `GMDataVS::CanRaceEnd` (0x80536054) asks whether this client's local racers are done, which
+  differs per client: in mirror-a client 1 left at its own racer's finish while client 0 raced on
+  and waited for it. That function is only reached through the game mode's vtable, so netplay points
+  its vtable slot at a native function at 0x819FF200 (`Netplay_CanRaceEnd`: every human finished).
+- **Controller:** a missing controller reads as connected and idle in netplay, so the race does not
+  stop on "connect a controller" (the playable test after the CPU fixes hung there).
 - **Open:** Wii Remote input is untested. Other CPU checks read the racer type inline (about 50
   sites, mostly results, HUD and online game modes); none found so far changes the driving.
 
@@ -131,6 +140,9 @@ refuses to start while a game is running.
 | 30.11.2026 | 100 humans: 2 clients + 98 fake humans, 100 racers (ns100-a) | passed: same race on both (`7c8c1c41bff101ae`), 6000 race frames in 1.9 min, longest wait 1.0 s |
 | 01.12.2026 | CPU paths for remote humans: 2 clients + 4 fakes + 2 CPUs, all Funky Kong / Flame Runner, Very Hard, a mushroom for every empty-handed racer every 300 frames, the fakes tap item 150 frames later (`-Probe -GiveItem 4`; cpub-before with `MKW100_NETPLAY_CPU_PATHS=1`, cpub-fixed) | both same race on both clients. Before: remote humans' item human flag 0 (CPU odds); fixed: 1. Speed limit 84 for every human, 120 for the Very Hard CPUs, in both. Remote humans used their mushrooms only on their tap (the one early use per round is client 1's own scripted driver) |
 | 01.12.2026 | Same with 98 fakes, 100 racers (cpub-100) | passed: same race on both (`95a7dcdb2c91e069`); 11 of 99 remote humans got a mushroom per round (the item's object capacity), all used on the tap |
+| 01.12.2026 | Playable, 100 racers (play-cpub-a): you on Funky Kong / Flame Runner + 1 bot + 10 fakes + 88 CPUs | inputs felt normal (about 50% game speed at 30 fps on this PC). The weaving fakes stuck in a wall at once, so no contact with them. The race waited on "connect a controller" until your pad was connected. After you closed it the bot raced on alone (the stuck fakes never finish) |
+| 01.12.2026 | Fakes copy the bot (`-Mirror`), 12 racers, 1 lap (mirror-a) | the fakes drove the course, but the clients left the race at different frames: client 1 at its own racer's finish (`CanRaceEnd` asks about this client's racers), client 0 waited for it. Fixed: shared race end, below |
+| 01.12.2026 | Shared race end (mirror-b) | passed: both clients end at race frame 3806, 30 s after the leader, same result (`2652a4555bd5254b`). The fakes were still racing then (places 7-12) |
 
 3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
 GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`
@@ -143,7 +155,9 @@ frame). Diffing the two clients' traces finds the first frame where inputs or st
 `-Probe` (`MKW100_NETPLAY_PROBE`) logs every 300 race frames each racer's item human flag, held item
 and Kart::Move speed fields; `-GiveItem <ItemId>` (`MKW100_NETPLAY_GIVE_ITEM`) also hands every
 empty-handed racer that item, makes the fakes tap item, and logs who used it. The probe lines are
-part of the race and are compared like the oracle. `-Extra` passes more game arguments
+part of the race and are compared like the oracle. `-Mirror`: the fakes copy the last client's
+input (its scripted driver) frame by frame instead of weaving, so they drive the course from their
+own grid spots (slower than the driver: they bump walls it misses). `-Extra` passes more game arguments
 (`--race-very-hard`).
 
 Racer 0's slow times (4-5 min) are the scripted driver getting stuck on course 0x08, not netplay:

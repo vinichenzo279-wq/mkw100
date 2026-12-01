@@ -42,6 +42,8 @@ param(
     # Test probe (netplay.cpp NetplayProbe): log item flags, held items and kart speeds every 300 race
     # frames; -GiveItem <ItemId> also hands every empty-handed racer that item and the fakes tap item.
     [switch]$Probe,
+    # The fakes copy the last client's input (a scripted driver) instead of weaving: they drive the course.
+    [switch]$Mirror,
     [int]$GiveItem = -1,
     # Extra game arguments for every client (e.g. --race-very-hard).
     [string[]]$Extra = @()
@@ -82,6 +84,7 @@ if ($Fakes -gt 0) {
     $hubArgs = @('-I', (Join-Path $PSScriptRoot 'netplay_hub.py'), '--port', "$hubPort", '--slots', "$Clients-$($Clients + $Fakes - 1)")
     for ($slot = 0; $slot -lt $Clients; ++$slot) { $hubArgs += @('--peer', "127.0.0.1:$($BasePort + $slot)") }
     if ($GiveItem -ge 0) { $hubArgs += '--press-item' }
+    if ($Mirror) { $hubArgs += @('--mirror', "$($Clients - 1)") }
     $hub = Start-Process python -ArgumentList $hubArgs -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $out 'hub.stdout.txt') -RedirectStandardError (Join-Path $out 'hub.stderr.txt')
 }
