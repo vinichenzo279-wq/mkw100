@@ -5,6 +5,11 @@
 // motion flick) per race frame, exactly as the game holds it in guest memory, so no controller type
 // matters. Frames are race frames (Raceinfo +0x20) while the race runs (stage 2).
 //
+// Where it goes: through a host (--netplay-host / --netplay-join, as across PCs), every client sends
+// only to the host's relay (netplay_relay.cpp), which passes each human's input on to the others and
+// compares the clients' race hashes; directly (--netplay-peer, tests on one PC), to every other client.
+// The wire format is netplay_protocol.h.
+//
 // Where it hooks:
 // - after Input::Manager::Update (0x805238F0) filled holder 0, the local racer's: after the game read this
 //   client's controller, its fresh state is recorded for frame F + delay and sent (last kSendWindow
@@ -16,51 +21,44 @@
 //   into that holder each frame, and ControllerHolder::Update (0x80521198) skips the AI's update.
 // Every client does the same with the same states on the same frame, so the race stays identical.
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netdb.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
+#include "netplay_protocol.h"
 
 #include "netplay.h"
+#include "netplay_relay.h"
+#include "race_oracle.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "memory.h"
+#include "runtime_config.h"
 #include "runtime_log.h"
+#include "runtime_product.h"
 
 #include <SDL3/SDL_events.h>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 namespace {
 
-#ifdef _WIN32
-using NetplaySocket = SOCKET;
-constexpr NetplaySocket kNetplayNoSocket = INVALID_SOCKET;
-#else
-using NetplaySocket = int;
-constexpr NetplaySocket kNetplayNoSocket = -1;
-#endif
+using NetplaySocket = NetplayWire::Socket;
+constexpr NetplaySocket kNetplayNoSocket = NetplayWire::kNoSocket;
+using NetplayKind = NetplayWire::Kind;
+using NetplayHeader = NetplayWire::Header;
 
 constexpr uint32_t kNetplayRaceinfoGlobal = 0x809BD730;  // Raceinfo*: RaceinfoPlayer** at +0xC
 constexpr uint32_t kNetplayRaceinfoPlayers = 0xC;
@@ -76,16 +74,21 @@ constexpr uint32_t kNetplayHolderState = 0x28 + 4;
 constexpr uint32_t kNetplayHolderPrevState = 0x28 + 0x18 + 4;
 constexpr uint32_t kNetplayStateBytes = 0x14;
 
-constexpr uint32_t kNetplayMagic = 0x504E4B4Du;  // "MKNP" little-endian
-constexpr uint8_t kNetplayVersion = 2;
-constexpr uint32_t kNetplaySlots = 255;
-constexpr uint32_t kNetplayRing = 512;       // frames kept per slot
-constexpr uint32_t kNetplaySendWindow = 16;  // frames per datagram
+static_assert(kNetplayStateBytes == NetplayWire::kStateBytes);
+constexpr uint32_t kNetplaySlots = NetplayWire::kSlots;
+constexpr uint32_t kNetplayRing = 512;  // frames kept per slot
+constexpr uint32_t kNetplaySendWindow = NetplayWire::kSendWindow;
 constexpr uint32_t kNetplayMaxDelay = 60;
 constexpr int kNetplayResendMs = 8;
+// Through a host, over the internet: every input datagram carries the last 16 frames anyway, and an
+// 8 ms resend while waiting cost about 2 KB per race frame upstream (relay-lag-c).
+constexpr int kNetplayRelayResendMs = 30;
 constexpr int kNetplayFirstFrameTimeoutMs = 120000;
 // A client can stall for seconds (shader compiles, a busy PC); in lockstep that is only a pause.
 constexpr int kNetplayTimeoutMs = 60000;
+// Joining a host: how long to keep asking (the host may still be starting its game).
+constexpr int kNetplayJoinTimeoutMs = 120000;
+constexpr uint32_t kNetplayCheckFrames = 120;  // race frames between desync checks
 
 using NetplayState = std::array<uint8_t, kNetplayStateBytes>;  // guest byte order, as in memory
 
@@ -96,15 +99,6 @@ struct NetplayPeer {
     sockaddr_in address{};
 };
 
-struct NetplayHeader {
-    uint32_t magic;
-    uint8_t version;
-    uint8_t slot;
-    uint16_t count;   // 0: a ready datagram
-    uint32_t newest;  // race frame of the last state in the datagram
-};
-static_assert(sizeof(NetplayHeader) == 12);
-
 struct NetplayRingEntry {
     uint32_t frame = UINT32_MAX;
     NetplayState state{};
@@ -112,9 +106,21 @@ struct NetplayRingEntry {
 
 bool g_netplayRequested = false;
 uint32_t g_netplaySlot = 0;
+bool g_netplaySlotGiven = false;
 uint16_t g_netplayPort = 0;
 uint32_t g_netplayDelay = 3;
+bool g_netplayDelayGiven = false;
 std::vector<NetplayPeer> g_netplayPeers;
+// Playing through a host's relay (--netplay-host / --netplay-join): the one peer is the relay.
+bool g_netplayRelay = false;
+bool g_netplayHosting = false;
+std::string g_netplayHostBind = "0.0.0.0";
+uint16_t g_netplayHostPort = 0;
+uint32_t g_netplayHumansWanted = 0;  // --netplay-humans (the host's room size)
+std::string g_netplayJoinHost;
+uint16_t g_netplayJoinPort = 0;
+uint32_t g_netplayToken = 0;
+uint32_t g_netplayComplete = UINT32_MAX;  // every human's state is known up to this race frame
 std::array<bool, kNetplaySlots> g_netplayHuman{};    // slot is a human (own or a peer's)
 std::array<bool, kNetplaySlots> g_netplayDropped{};  // gave up on this human (no input from it)
 uint32_t g_netplayHumans = 0;                        // highest human slot + 1
@@ -188,77 +194,57 @@ bool NetplayGuestRam(uint32_t address) {
 }
 
 void NetplayCloseSocket() {
-    if (g_netplaySocket == kNetplayNoSocket) return;
-#ifdef _WIN32
-    closesocket(g_netplaySocket);
-#else
-    close(g_netplaySocket);
-#endif
+    NetplayWire::Close(g_netplaySocket);
     g_netplaySocket = kNetplayNoSocket;
+}
+
+// The client's socket. Loopback only when every peer is on this PC: Windows Firewall asks about
+// programs that listen on the network, and a test run is a new program path each time.
+void NetplayOpenSocket(bool loopback) {
+    g_netplaySocket = NetplayWire::OpenUdp(loopback ? INADDR_LOOPBACK : INADDR_ANY, g_netplayPort);
+    if (g_netplaySocket == kNetplayNoSocket) {
+        throw std::runtime_error(g_netplayPort ? "netplay: cannot bind UDP port " + std::to_string(g_netplayPort)
+                                               : std::string("netplay: cannot open a UDP socket"));
+    }
+}
+
+uint32_t NetplayHumanCount() {
+    uint32_t humans = 0;
+    for (uint32_t slot = 0; slot < g_netplayHumans; ++slot) humans += g_netplayHuman[slot] ? 1 : 0;
+    return humans;
 }
 
 void NetplayStart() {
     g_netplayStarted = true;
     g_netplayStates.assign(g_netplayHumans, {});
-#ifdef _WIN32
-    WSADATA data{};
-    if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
-        throw std::runtime_error("netplay: WSAStartup failed");
+    if (g_netplayRelay) {  // the socket is open since the join (Netplay::Validate)
+        RT_LOGF("netplay", "slot %u through the host at %s:%u: %u humans (racers 0-%u), input delay %u race frames\n",
+                g_netplaySlot, g_netplayJoinHost.c_str(), unsigned(g_netplayJoinPort), NetplayHumanCount(), g_netplayHumans - 1,
+                g_netplayDelay);
+        return;
     }
-#endif
-    g_netplaySocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (g_netplaySocket == kNetplayNoSocket) {
-        throw std::runtime_error("netplay: cannot create a UDP socket");
-    }
-#ifdef _WIN32
-    // A datagram to a peer that isn't up yet makes Windows report WSAECONNRESET on the next
-    // recvfrom; switch that off (SIO_UDP_CONNRESET).
-    BOOL off = FALSE;
-    DWORD returned = 0;
-    WSAIoctl(g_netplaySocket, _WSAIOW(IOC_VENDOR, 12), &off, sizeof(off), nullptr, 0, &returned, nullptr, nullptr);
-    u_long nonBlocking = 1;
-    ioctlsocket(g_netplaySocket, FIONBIO, &nonBlocking);
-    // Many slots arrive in bursts (a hub sends one datagram per slot).
-    int bufferBytes = 4 << 20;
-    setsockopt(g_netplaySocket, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&bufferBytes), sizeof(bufferBytes));
-#else
-    fcntl(g_netplaySocket, F_SETFL, fcntl(g_netplaySocket, F_GETFL, 0) | O_NONBLOCK);
-#endif
     bool allLoopback = true;
     for (NetplayPeer& peer : g_netplayPeers) {
-        addrinfo hints{};
-        hints.ai_family = AF_INET;
-        hints.ai_socktype = SOCK_DGRAM;
-        addrinfo* result = nullptr;
-        if (getaddrinfo(peer.host.c_str(), nullptr, &hints, &result) != 0 || !result) {
+        if (!NetplayWire::Resolve(peer.host, peer.port, peer.address)) {
             throw std::runtime_error("netplay: cannot resolve " + peer.host);
         }
-        peer.address = *reinterpret_cast<sockaddr_in*>(result->ai_addr);
-        peer.address.sin_port = htons(peer.port);
-        freeaddrinfo(result);
-        allLoopback = allLoopback && (ntohl(peer.address.sin_addr.s_addr) >> 24) == 127;
+        allLoopback = allLoopback && NetplayWire::IsLoopback(peer.address);
     }
-    // Every peer on this PC: listen on loopback only. Windows Firewall asks about programs that listen
-    // on the network, and a test run is a new program path each time.
-    sockaddr_in local{};
-    local.sin_family = AF_INET;
-    local.sin_addr.s_addr = htonl(allLoopback ? INADDR_LOOPBACK : INADDR_ANY);
-    local.sin_port = htons(g_netplayPort);
-    if (bind(g_netplaySocket, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0) {
-        NetplayCloseSocket();
-        throw std::runtime_error("netplay: cannot bind UDP port " + std::to_string(g_netplayPort));
-    }
-    uint32_t humans = 0;
-    for (uint32_t slot = 0; slot < g_netplayHumans; ++slot) humans += g_netplayHuman[slot] ? 1 : 0;
+    NetplayOpenSocket(allLoopback);
     RT_LOGF("netplay", "slot %u on UDP port %u: %u humans (racers 0-%u), %zu peer address(es), input delay %u race frames\n",
-            g_netplaySlot, unsigned(g_netplayPort), humans, g_netplayHumans - 1, g_netplayPeers.size(), g_netplayDelay);
+            g_netplaySlot, unsigned(g_netplayPort), NetplayHumanCount(), g_netplayHumans - 1, g_netplayPeers.size(), g_netplayDelay);
 }
 
 void NetplaySendTo(const void* data, int length) {
     for (const NetplayPeer& peer : g_netplayPeers) {
-        sendto(g_netplaySocket, reinterpret_cast<const char*>(data), length, 0,
-               reinterpret_cast<const sockaddr*>(&peer.address), sizeof(peer.address));
+        NetplayWire::SendTo(g_netplaySocket, data, size_t(length), peer.address);
     }
+}
+
+// Every datagram this client sends carries how far it knows every human's input (the relay resends
+// what comes after) and, through a host, its token.
+NetplayHeader NetplayMakeHeader(NetplayKind kind, uint32_t count = 0, uint32_t newest = 0) {
+    return NetplayWire::MakeHeader(kind, g_netplaySlot, count, newest, g_netplayComplete, g_netplayToken);
 }
 
 void NetplaySend(uint32_t newest) {
@@ -275,55 +261,97 @@ void NetplaySend(uint32_t newest) {
         states[count++] = NetplayEntry(g_netplaySlot, frame).state;
     }
     if (count == 0) return;
-    const NetplayHeader header{kNetplayMagic, kNetplayVersion, uint8_t(g_netplaySlot), uint16_t(count), newest};
+    const NetplayHeader header = NetplayMakeHeader(NetplayKind::Input, count, newest);
     std::memcpy(buffer.data(), &header, sizeof(header));
     std::memcpy(buffer.data() + sizeof(header), states.data(), count * kNetplayStateBytes);
     NetplaySendTo(buffer.data(), int(sizeof(header) + count * kNetplayStateBytes));
 }
 
-void NetplayReceiveAll() {
-    std::array<uint8_t, 2048> buffer{};
+// Moves g_netplayComplete on over the race frames for which every human's state is known.
+void NetplayAdvanceComplete() {
+    if (g_netplayFirstFrame == UINT32_MAX) return;
+    if (g_netplayComplete == UINT32_MAX) g_netplayComplete = g_netplayFirstFrame - 1;
     for (;;) {
-        sockaddr_in from{};
-#ifdef _WIN32
-        int fromLength = sizeof(from);
-#else
-        socklen_t fromLength = sizeof(from);
-#endif
-        const int received = int(recvfrom(g_netplaySocket, reinterpret_cast<char*>(buffer.data()), int(buffer.size()), 0,
-                                          reinterpret_cast<sockaddr*>(&from), &fromLength));
-        if (received <= 0) return;
-        if (size_t(received) < sizeof(NetplayHeader)) continue;
-        NetplayHeader header{};
-        std::memcpy(&header, buffer.data(), sizeof(header));
-        if (header.magic != kNetplayMagic || header.version != kNetplayVersion || header.slot >= g_netplayHumans ||
-            !g_netplayHuman[header.slot] || header.slot == g_netplaySlot) {
-            continue;
+        const uint32_t next = g_netplayComplete + 1;
+        for (uint32_t slot = 0; slot < g_netplayHumans; ++slot) {
+            if (g_netplayHuman[slot] && !g_netplayDropped[slot] && !NetplayHas(slot, next)) return;
         }
-        if (header.count == 0 && size_t(received) == sizeof(header)) {  // ready datagram
-            g_netplayReady[header.slot] = true;
-            continue;
-        }
-        if (header.count == 0 || header.count > kNetplaySendWindow ||
-            size_t(received) != sizeof(header) + header.count * kNetplayStateBytes || header.newest + 1 < header.count) {
-            continue;
-        }
-        g_netplayReady[header.slot] = true;
-        const uint32_t first = header.newest + 1 - header.count;
-        for (uint32_t i = 0; i < header.count; ++i) {
-            NetplayState state{};
-            std::memcpy(state.data(), buffer.data() + sizeof(header) + i * kNetplayStateBytes, kNetplayStateBytes);
-            NetplayStore(header.slot, first + i, state);
-        }
+        g_netplayComplete = next;
     }
 }
 
+// Another human's states for race frames newest-count+1..newest.
+void NetplayStoreRun(uint32_t slot, uint32_t newest, uint32_t count, const uint8_t* states) {
+    if (slot >= g_netplayHumans || !g_netplayHuman[slot] || slot == g_netplaySlot) return;
+    g_netplayReady[slot] = true;  // racing, so past the start barrier
+    const uint32_t first = newest + 1 - count;
+    for (uint32_t i = 0; i < count; ++i) {
+        NetplayState state{};
+        std::memcpy(state.data(), states + i * kNetplayStateBytes, kNetplayStateBytes);
+        NetplayStore(slot, first + i, state);
+    }
+}
+
+void NetplayReceiveAll() {
+    std::array<uint8_t, 2048> buffer{};
+    sockaddr_in from{};
+    bool stored = false;
+    for (int received; (received = NetplayWire::Receive(g_netplaySocket, buffer.data(), buffer.size(), from)) > 0;) {
+        NetplayHeader header{};
+        if (!NetplayWire::ParseHeader(buffer.data(), size_t(received), header)) continue;
+        const uint8_t* body = buffer.data() + sizeof(header);
+        const size_t bodySize = size_t(received) - sizeof(header);
+        switch (header.kind) {
+        case NetplayKind::Input:  // direct play: one peer's states
+            if (header.count == 0 || header.count > kNetplaySendWindow || bodySize != header.count * kNetplayStateBytes ||
+                header.newest + 1 < header.count) {
+                break;
+            }
+            NetplayStoreRun(header.slot, header.newest, header.count, body);
+            stored = true;
+            break;
+        case NetplayKind::Ready:  // direct play
+            if (header.slot < g_netplayHumans && g_netplayHuman[header.slot]) g_netplayReady[header.slot] = true;
+            break;
+        case NetplayKind::Bundle: {  // through a host: runs of several humans' states
+            size_t at = 0;
+            for (uint32_t i = 0; i < header.count && at + sizeof(NetplayWire::Record) <= bodySize; ++i) {
+                NetplayWire::Record record{};
+                std::memcpy(&record, body + at, sizeof(record));
+                at += sizeof(record);
+                const size_t bytes = size_t(record.count) * kNetplayStateBytes;
+                if (record.count == 0 || at + bytes > bodySize || record.newest + 1 < record.count) break;
+                NetplayStoreRun(record.slot, record.newest, record.count, body + at);
+                at += bytes;
+                stored = true;
+            }
+            break;
+        }
+        case NetplayKind::ReadySet:  // through a host: who is at the start barrier
+            if (bodySize >= 32) {
+                for (uint32_t slot = 0; slot < g_netplayHumans; ++slot) {
+                    if ((body[slot / 8] >> (slot % 8)) & 1) g_netplayReady[slot] = true;
+                }
+            }
+            break;
+        case NetplayKind::Desync:
+            if (bodySize >= sizeof(NetplayWire::DesyncBody)) {
+                NetplayWire::DesyncBody desync{};
+                std::memcpy(&desync, body, sizeof(desync));
+                RT_LOGF("netplay", "DESYNC at race frame %u: slot %u's race (%016llx) differs from slot %u's (%016llx)\n", desync.frame,
+                        unsigned(desync.slot), (unsigned long long)desync.hash, unsigned(desync.reference),
+                        (unsigned long long)desync.referenceHash);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    if (stored) NetplayAdvanceComplete();
+}
+
 void NetplayWaitReadable(int timeoutMs) {
-    fd_set readable;
-    FD_ZERO(&readable);
-    FD_SET(g_netplaySocket, &readable);
-    timeval timeout{0, timeoutMs * 1000};
-    select(int(g_netplaySocket + 1), &readable, nullptr, nullptr, &timeout);
+    NetplayWire::WaitReadable(g_netplaySocket, timeoutMs);
     // Waiting on peers blocks the game thread, which is also the window's: let the window take its
     // messages so Windows does not mark it "Not responding" (play-mirror-a: 16 s at the start
     // barrier). Only queued; the game handles the events at its next frame as usual.
@@ -335,19 +363,49 @@ void NetplayWaitReadable(int timeoutMs) {
     }
 }
 
+// Through a host, before the race: a ping every second keeps the path open while the game loads (a
+// NAT mapping can expire after half a minute without traffic).
+void NetplayPing() {
+    static auto last = std::chrono::steady_clock::time_point{};
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last < std::chrono::seconds(1)) return;
+    last = now;
+    const NetplayHeader ping = NetplayMakeHeader(NetplayKind::Ping);
+    NetplaySendTo(&ping, int(sizeof(ping)));
+    NetplayReceiveAll();
+}
+
+// Through a host: the race oracle's trajectory hash every kNetplayCheckFrames race frames; the relay
+// compares every human's and reports the first difference.
+void NetplaySendCheck(uint32_t frame) {
+    std::array<uint8_t, sizeof(NetplayHeader) + sizeof(NetplayWire::CheckBody)> datagram{};
+    const NetplayHeader header = NetplayMakeHeader(NetplayKind::Check, 0, frame);
+    const NetplayWire::CheckBody body{RaceOracle::Trajectory()};
+    std::memcpy(datagram.data(), &header, sizeof(header));
+    std::memcpy(datagram.data() + sizeof(header), &body, sizeof(body));
+    NetplaySendTo(datagram.data(), int(datagram.size()));
+}
+
 // Start barrier, at the first countdown frame: every client holds there until all humans are in
 // the race scene, so no countdown runs while a client is still loading or compiling shaders. Peers
 // already past it count as ready through their race datagrams.
 void NetplayStartBarrier() {
     g_netplayBarrierPassed = true;
     RT_LOGF("netplay", "countdown reached; waiting for every human to load\n");
-    const NetplayHeader ready{kNetplayMagic, kNetplayVersion, uint8_t(g_netplaySlot), 0, 0};
+    const NetplayHeader ready = NetplayMakeHeader(NetplayKind::Ready);
     const auto start = std::chrono::steady_clock::now();
+    // Through a host every Ready is answered at once, so without a pause the two would ping-pong as
+    // fast as the round trip (about 4,800 datagrams/s on one PC, relay-c).
+    const auto every = std::chrono::milliseconds(g_netplayRelay ? 50 : kNetplayResendMs);
+    auto lastReady = start - every;
     for (;;) {
         NetplayReceiveAll();
         // Announce before checking, so the last one to arrive still tells the waiting ones (and a
         // lost announcement is covered by the race datagrams, which count as ready too).
-        NetplaySendTo(&ready, int(sizeof(ready)));
+        if (std::chrono::steady_clock::now() - lastReady >= every) {
+            NetplaySendTo(&ready, int(sizeof(ready)));
+            lastReady = std::chrono::steady_clock::now();
+        }
         bool all = true;
         for (uint32_t slot = 0; slot < g_netplayHumans; ++slot) {
             if (g_netplayHuman[slot] && slot != g_netplaySlot && !g_netplayReady[slot]) all = false;
@@ -382,6 +440,7 @@ void NetplayResolve(uint32_t frame) {
             NetplayStore(g_netplaySlot, f, NetplayNeutral());
         }
     }
+    NetplayAdvanceComplete();
     const auto start = std::chrono::steady_clock::now();
     const int timeoutMs = g_netplayFrames == 0 ? kNetplayFirstFrameTimeoutMs : kNetplayTimeoutMs;
     NetplaySend(frame + g_netplayDelay);
@@ -408,7 +467,7 @@ void NetplayResolve(uint32_t frame) {
             }
             break;
         }
-        if (now - lastSend > std::chrono::milliseconds(kNetplayResendMs)) {
+        if (now - lastSend > std::chrono::milliseconds(g_netplayRelay ? kNetplayRelayResendMs : kNetplayResendMs)) {
             NetplaySend(frame + g_netplayDelay);
             lastSend = now;
         }
@@ -586,6 +645,176 @@ void NetplayPatchRaceEnd(uint32_t raceinfo) {
     }
 }
 
+// The race settings every client must share: the pack, the boot race's options (--race...,
+// --race-auto aside: it only says who drives) and the [local_vs] settings that change the race,
+// not frame rate or HUD ones.
+std::string NetplaySettingsText(int argc, char** argv) {
+    std::vector<std::string> race;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg.starts_with("--race") && arg != "--race-auto") race.emplace_back(arg);
+    }
+    std::sort(race.begin(), race.end());
+    std::string text(RuntimeProduct::Active().displayName);
+    for (const std::string& arg : race) text += " " + arg;
+    const auto& c = RuntimeConfigFile::Get();
+    const auto add = [&text](const char* key, const auto& value) {
+        text += std::string(" ") + key + "=";
+        using T = std::decay_t<decltype(*value)>;
+        if (!value) text += "-";
+        else if constexpr (std::is_same_v<T, std::string>) text += *value;
+        else if constexpr (std::is_same_v<T, bool>) text += *value ? "1" : "0";
+        else text += std::to_string(*value);
+    };
+    add("laps", c.localVsLaps);
+    add("cpu_difficulty", c.localVsCpuDifficulty);
+    add("very_hard_boost", c.localVsVeryHardBoost);
+    add("impossible_boost", c.localVsImpossibleBoost);
+    add("impossible_cpus", c.localVsImpossibleCpus);
+    add("lap_ko_per_lap", c.localVsLapKoPerLap);
+    add("item_distribution", c.localVsItemDistribution);
+    add("item_cycler", c.localVsItemCycler);
+    add("instant_boxes", c.localVsInstantBoxes);
+    add("diversity", c.localVsDiversity);
+    add("unlocks", c.localVsUnlocks);
+    add("scoring", c.localVsScoring);
+    add("teams", c.localVsTeams);
+    add("team_size", c.localVsTeamSize);
+    add("team_scoring", c.localVsTeamScoring);
+    add("team_hits", c.localVsTeamHits);
+    add("team_custom", c.localVsTeamCustom);
+    add("team_sizes", c.localVsTeamSizes);
+    add("battle_red", c.localVsBattleRed);
+    add("battle_team", c.localVsBattleTeam);
+    return text;
+}
+
+// A hash of this game's exe: clients with different builds can't share a race. 1 when the exe can't
+// be read (never 0, which marks a test tool).
+uint64_t NetplayBuildHash() {
+#ifdef _WIN32
+    std::wstring path(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
+    if (length == 0 || length >= path.size()) return 1;
+    path.resize(length);
+    std::ifstream file(std::filesystem::path(path), std::ios::binary);
+#else
+    std::ifstream file("/proc/self/exe", std::ios::binary);
+#endif
+    if (!file) return 1;
+    uint64_t hash = 0xCBF29CE484222325ull;
+    std::vector<char> chunk(1 << 20);
+    uint64_t total = 0;
+    for (;;) {
+        file.read(chunk.data(), std::streamsize(chunk.size()));
+        const size_t got = size_t(file.gcount());
+        if (got == 0) break;
+        total += got;
+        // 8 bytes at a time: about 0.1 s for an 80 MB exe.
+        size_t i = 0;
+        for (; i + 8 <= got; i += 8) {
+            uint64_t word = 0;
+            std::memcpy(&word, chunk.data() + i, 8);
+            hash = (hash ^ word) * 0x100000001B3ull;
+        }
+        hash = NetplayWire::Fnv1a(chunk.data() + i, got - i, hash);
+    }
+    hash = (hash ^ total) * 0x100000001B3ull;
+    return hash ? hash : 1;
+}
+
+// --netplay-host / --netplay-join: asks the host's relay for a slot. Runs in Netplay::Validate, before
+// the game starts, so the slot and the humans are known when the race is set up.
+void NetplayJoin(int argc, char** argv) {
+    if (!g_netplayPeers.empty()) {
+        throw std::invalid_argument("--netplay-peer is for direct play; with --netplay-host or --netplay-join the host passes inputs on");
+    }
+    if (g_netplayHosting && !g_netplayJoinHost.empty()) {
+        throw std::invalid_argument("use --netplay-host or --netplay-join, not both");
+    }
+    const std::string settings = NetplaySettingsText(argc, argv);
+    const uint64_t settingsHash = NetplayWire::Fnv1a(settings.data(), settings.size());
+    const uint64_t build = NetplayBuildHash();
+    if (g_netplayHosting) {
+        if (g_netplayHumansWanted < 2) {
+            throw std::invalid_argument("--netplay-host needs --netplay-humans=N (2 to 255): the humans in the race, you included");
+        }
+        NetplayRelay::Start({g_netplayHostBind, g_netplayHostPort, g_netplayHumansWanted, g_netplayDelay, build, settingsHash, settings});
+        g_netplayJoinHost = g_netplayHostBind == "0.0.0.0" ? "127.0.0.1" : g_netplayHostBind;
+        g_netplayJoinPort = g_netplayHostPort;
+    }
+    NetplayPeer relay;
+    relay.first = 0;
+    relay.last = kNetplaySlots - 1;
+    relay.host = g_netplayJoinHost;
+    relay.port = g_netplayJoinPort;
+    if (!NetplayWire::Resolve(relay.host, relay.port, relay.address)) {
+        throw std::runtime_error("netplay: cannot resolve " + relay.host);
+    }
+    NetplayOpenSocket(NetplayWire::IsLoopback(relay.address));
+    g_netplayPeers.push_back(relay);
+    g_netplayRelay = true;
+
+    // The host's own game takes slot 0 unless told otherwise; a joiner takes the first free one.
+    const uint32_t wanted = g_netplaySlotGiven || g_netplayHosting ? g_netplaySlot : NetplayWire::kAnySlot;
+    std::array<uint8_t, sizeof(NetplayHeader) + sizeof(NetplayWire::JoinBody)> join{};
+    const NetplayHeader header = NetplayWire::MakeHeader(NetplayKind::Join, wanted, 1);
+    NetplayWire::JoinBody body{};
+    body.build = build;
+    body.settingsHash = settingsHash;
+    std::memcpy(body.settings, settings.data(), std::min(settings.size(), sizeof(body.settings) - 1));
+    std::memcpy(join.data(), &header, sizeof(header));
+    std::memcpy(join.data() + sizeof(header), &body, sizeof(body));
+    RT_LOGF("netplay", "joining the host at %s:%u (race settings: %s)\n", relay.host.c_str(), unsigned(relay.port), settings.c_str());
+
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    auto lastSend = start - std::chrono::seconds(1);
+    auto lastNote = start;
+    std::array<uint8_t, 2048> buffer{};
+    for (;;) {
+        const auto now = Clock::now();
+        if (now - start > std::chrono::milliseconds(kNetplayJoinTimeoutMs)) {
+            throw std::runtime_error("netplay: no answer from the host at " + relay.host + ":" + std::to_string(relay.port) +
+                                     " (is its game running, and is its UDP port reachable?)");
+        }
+        if (now - lastSend >= std::chrono::milliseconds(250)) {  // Join until answered: datagrams get lost
+            NetplaySendTo(join.data(), int(join.size()));
+            lastSend = now;
+        }
+        if (now - lastNote > std::chrono::seconds(5)) {
+            lastNote = now;
+            RT_LOGF("netplay", "still waiting for the host at %s:%u (%lld s)\n", relay.host.c_str(), unsigned(relay.port),
+                    (long long)std::chrono::duration_cast<std::chrono::seconds>(now - start).count());
+        }
+        NetplayWire::WaitReadable(g_netplaySocket, 50);
+        sockaddr_in from{};
+        for (int received; (received = NetplayWire::Receive(g_netplaySocket, buffer.data(), buffer.size(), from)) > 0;) {
+            NetplayHeader reply{};
+            if (!NetplayWire::ParseHeader(buffer.data(), size_t(received), reply)) continue;
+            if (reply.kind == NetplayKind::Refuse) {
+                const std::string reason(reinterpret_cast<const char*>(buffer.data()) + sizeof(reply), size_t(received) - sizeof(reply));
+                RT_LOGF("netplay", "the host refused: %s\n", reason.c_str());
+                throw std::runtime_error("netplay: the host refused: " + reason);
+            }
+            if (reply.kind != NetplayKind::Welcome || size_t(received) < sizeof(reply) + sizeof(NetplayWire::WelcomeBody)) continue;
+            NetplayWire::WelcomeBody welcome{};
+            std::memcpy(&welcome, buffer.data() + sizeof(reply), sizeof(welcome));
+            if (welcome.humans < 2 || welcome.humans > kNetplaySlots || reply.slot >= welcome.humans || reply.token == 0) {
+                throw std::runtime_error("netplay: the host sent a bad welcome");
+            }
+            g_netplaySlot = reply.slot;
+            g_netplayToken = reply.token;
+            for (uint32_t slot = 0; slot < welcome.humans; ++slot) g_netplayHuman[slot] = true;
+            g_netplayHumans = welcome.humans;
+            if (!g_netplayDelayGiven) g_netplayDelay = std::min<uint32_t>(welcome.delay, kNetplayMaxDelay);
+            RT_LOGF("netplay", "joined as slot %u of %u humans after %lld ms, input delay %u\n", g_netplaySlot, g_netplayHumans,
+                    (long long)std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count(), g_netplayDelay);
+            return;
+        }
+    }
+}
+
 } // namespace
 
 extern "C" void Netplay_CanRaceEnd(CpuContext* ctx) {
@@ -615,6 +844,7 @@ extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
     if (!g_netplayStarted) NetplayStart();
     const uint32_t raceinfo = NetplayRaceinfo();
     if (raceinfo) NetplayPatchRaceEnd(raceinfo);
+    if (g_netplayRelay && !g_netplayBarrierPassed) NetplayPing();
     if (!g_netplayBarrierPassed && raceinfo && Memory::Read32(raceinfo + kNetplayRaceinfoStage) >= 1) {
         NetplayStartBarrier();
     }
@@ -637,6 +867,7 @@ extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
             NetplayStore(g_netplaySlot, frame + g_netplayDelay, NetplayReadState(holder));
         }
         NetplayResolve(frame);
+        if (g_netplayRelay && frame % kNetplayCheckFrames == 0) NetplaySendCheck(frame);
     }
     // Holder 0 is racer 0's, the one real local racer on every client.
     const NetplayState state = NetplayStateFor(0);
@@ -678,6 +909,27 @@ REGISTER_NATIVE_WRAPPER_AS(0x80521198, Netplay_HolderUpdate_80521198, "Netplay_H
 bool Netplay::ParseArgument(std::string_view arg) {
     if (arg.starts_with("--netplay-slot=")) {
         g_netplaySlot = NetplayParseNumber(arg.substr(15), kNetplaySlots - 1, "--netplay-slot");
+        g_netplaySlotGiven = true;
+        g_netplayRequested = true;
+        return true;
+    }
+    if (arg.starts_with("--netplay-host=")) {
+        // [ADDRESS:]PORT; the address defaults to every network (0.0.0.0).
+        if (!NetplayWire::ParseHostPort(arg.substr(15), g_netplayHostBind, g_netplayHostPort)) {
+            throw std::invalid_argument("--netplay-host expects PORT or ADDRESS:PORT");
+        }
+        g_netplayHosting = true;
+        g_netplayRequested = true;
+        return true;
+    }
+    if (arg.starts_with("--netplay-humans=")) {
+        g_netplayHumansWanted = NetplayParseNumber(arg.substr(17), kNetplaySlots, "--netplay-humans");
+        return true;
+    }
+    if (arg.starts_with("--netplay-join=")) {
+        if (!NetplayWire::ParseHostPort(arg.substr(15), g_netplayJoinHost, g_netplayJoinPort) || g_netplayJoinHost.empty()) {
+            throw std::invalid_argument("--netplay-join expects HOST:PORT");
+        }
         g_netplayRequested = true;
         return true;
     }
@@ -688,6 +940,7 @@ bool Netplay::ParseArgument(std::string_view arg) {
     }
     if (arg.starts_with("--netplay-delay=")) {
         g_netplayDelay = NetplayParseNumber(arg.substr(16), kNetplayMaxDelay, "--netplay-delay");
+        g_netplayDelayGiven = true;
         return true;
     }
     if (arg.starts_with("--netplay-peer=")) {
@@ -715,10 +968,14 @@ bool Netplay::ParseArgument(std::string_view arg) {
     return false;
 }
 
-void Netplay::Validate() {
+void Netplay::Validate(int argc, char** argv) {
     if (!g_netplayRequested) return;
+    if (g_netplayHosting || !g_netplayJoinHost.empty()) {
+        NetplayJoin(argc, argv);
+        return;
+    }
     if (g_netplayPort == 0 || g_netplayPeers.empty()) {
-        throw std::invalid_argument("netplay needs --netplay-port and at least one --netplay-peer");
+        throw std::invalid_argument("netplay needs --netplay-host, --netplay-join, or --netplay-port with at least one --netplay-peer");
     }
     g_netplayHuman[g_netplaySlot] = true;
     for (const NetplayPeer& peer : g_netplayPeers) {
@@ -756,6 +1013,22 @@ bool Netplay::RaceSceneRunning() {
 
 bool Netplay::OwnView() {
     return g_netplayRequested;
+}
+
+void Netplay::LetPeersFinish() {
+    if (!g_netplayHosting || !g_netplayStarted || g_netplayLastFrame == UINT32_MAX) return;
+    const auto start = std::chrono::steady_clock::now();
+    while (NetplayRelay::ClientsKnowUpTo() < g_netplayLastFrame) {
+        if (std::chrono::steady_clock::now() - start > std::chrono::seconds(20)) {
+            RT_LOGF("netplay", "a client still lacks inputs up to race frame %u after 20 s; closing the host anyway\n",
+                    g_netplayLastFrame);
+            return;
+        }
+        NetplayReceiveAll();
+        NetplayWaitReadable(20);
+    }
+    RT_LOGF("netplay", "every client has the race up to frame %u after %lld ms; the host can close\n", g_netplayLastFrame,
+            (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
 }
 
 void Netplay::FilterPads(PADStatus* statuses) {

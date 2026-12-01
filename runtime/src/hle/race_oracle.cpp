@@ -25,6 +25,8 @@
 #include "hle/insane_kart.h"
 #include "hle/rr_item_fever.h"
 #include "hle/thunder_cloud.h"
+#include "hle/race_oracle.h"
+#include "hle/netplay.h"
 
 #include <algorithm>
 #include <atomic>
@@ -170,6 +172,7 @@ void Finish(uint32_t raceinfo, uint32_t playerCount) {
                 static_cast<unsigned long long>(g_trajectory));
     std::fflush(stdout);
     std::fflush(stderr);
+    Netplay::LetPeersFinish();  // a netplay host: its relay exits with it
     if (SeriesLimit() != 0) {
         ++g_seriesRaces;
         std::printf("[race-oracle] series race %u done\n", g_seriesRaces);
@@ -197,6 +200,10 @@ void Finish(uint32_t raceinfo, uint32_t playerCount) {
 }
 
 } // namespace
+
+uint64_t RaceOracle::Trajectory() {
+    return g_trajectory;
+}
 
 // Raceinfo::Update
 extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {

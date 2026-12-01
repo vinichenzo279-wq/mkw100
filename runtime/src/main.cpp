@@ -1372,7 +1372,7 @@ int RuntimeMain(int argc, char** argv) {
                                             "'; the game runtime only accepts --race[=<course id>], --race-cpu, --race-auto, --race-teams, --race-players=N, --lockstep, --heap-check, --netplay-* and --headless, use Config.toml through the installed host.");
             }
         }
-        Netplay::Validate();
+        Netplay::Validate(argc, argv);
         if (Netplay::Active() && !BootRace::Requested()) {
             throw std::invalid_argument("--netplay-* needs a boot race (--race, --race-auto) for now");
         }

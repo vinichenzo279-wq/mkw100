@@ -46,7 +46,14 @@ param(
     [switch]$Mirror,
     [int]$GiveItem = -1,
     # Extra game arguments for every client (e.g. --race-very-hard).
-    [string[]]$Extra = @()
+    [string[]]$Extra = @(),
+    # Through a host, as across PCs: client 0 hosts (--netplay-host on -BasePort, its own game slot 0),
+    # the others and the hub join it (--netplay-join). Without it every client lists every other.
+    [switch]$Relay,
+    # With -Relay: the host's relay delays every datagram to and from the other clients by -Lag ms
+    # each way and drops -Loss percent, like an internet link (MKW100_NETPLAY_RELAY_LAG / _LOSS).
+    [ValidateRange(0, 1000)][int]$Lag = 0,
+    [ValidateRange(0, 50)][int]$Loss = 0
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -80,9 +87,15 @@ $env:MKW100_NETPLAY_PROBE = if ($Probe) { '1' } else { $null }
 $env:MKW100_NETPLAY_GIVE_ITEM = if ($GiveItem -ge 0) { "$GiveItem" } else { $null }
 $processes = @()
 $hub = $null
+if (($Lag -gt 0 -or $Loss -gt 0) -and !$Relay) { throw '-Lag and -Loss need -Relay' }
 if ($Fakes -gt 0) {
-    $hubArgs = @('-I', (Join-Path $PSScriptRoot 'netplay_hub.py'), '--port', "$hubPort", '--slots', "$Clients-$($Clients + $Fakes - 1)")
-    for ($slot = 0; $slot -lt $Clients; ++$slot) { $hubArgs += @('--peer', "127.0.0.1:$($BasePort + $slot)") }
+    $hubArgs = @('-I', (Join-Path $PSScriptRoot 'netplay_hub.py'), '--slots', "$Clients-$($Clients + $Fakes - 1)")
+    if ($Relay) {
+        $hubArgs += @('--join', "127.0.0.1:$BasePort")
+    } else {
+        $hubArgs += @('--port', "$hubPort")
+        for ($slot = 0; $slot -lt $Clients; ++$slot) { $hubArgs += @('--peer', "127.0.0.1:$($BasePort + $slot)") }
+    }
     if ($GiveItem -ge 0) { $hubArgs += '--press-item' }
     if ($Mirror) { $hubArgs += @('--mirror', "$($Clients - 1)") }
     $hub = Start-Process python -ArgumentList $hubArgs -WindowStyle Hidden -PassThru `
@@ -115,22 +128,34 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
         # Your controller and key bindings from the stage.
         Get-ChildItem -LiteralPath (Join-Path $Stage 'UserData') -File | Where-Object { $_.Name -ne 'Config.toml' } |
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dir 'UserData') }
-        $arguments = @("--race-players=$Players", "--race=$Course",
-            "--netplay-slot=$slot", "--netplay-view=$View", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
+        $arguments = @("--race-players=$Players", "--race=$Course", "--netplay-view=$View")
     } else {
-    $arguments = @('--race-auto', "--race-players=$Players", "--race=$Course", '--headless', '--lockstep',
-        "--netplay-slot=$slot", "--netplay-view=$View", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
+        $arguments = @('--race-auto', "--race-players=$Players", "--race=$Course", '--headless', '--lockstep', "--netplay-view=$View")
     }
     foreach ($choice in $Racer) { $arguments += "--race-player=$choice" }
     $arguments += $Extra
-    if ($Fakes -gt 0) { $arguments += "--netplay-peer=$Clients-$($Clients + $Fakes - 1)@127.0.0.1:$hubPort" }
-    for ($peer = 0; $peer -lt $Clients; ++$peer) {
-        if ($peer -ne $slot) { $arguments += "--netplay-peer=$peer@127.0.0.1:$($BasePort + $peer)" }
+    if ($Relay -and $slot -eq 0) {
+        $arguments += @("--netplay-host=127.0.0.1:$BasePort", "--netplay-humans=$($Clients + $Fakes)", '--netplay-slot=0',
+            "--netplay-delay=$Delay")
+    } elseif ($Relay) {
+        # The slot asked for (the scripted driver's input depends on it); the delay comes from the host.
+        $arguments += @("--netplay-join=127.0.0.1:$BasePort", "--netplay-slot=$slot")
+    } else {
+        $arguments += @("--netplay-slot=$slot", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
+        if ($Fakes -gt 0) { $arguments += "--netplay-peer=$Clients-$($Clients + $Fakes - 1)@127.0.0.1:$hubPort" }
+        for ($peer = 0; $peer -lt $Clients; ++$peer) {
+            if ($peer -ne $slot) { $arguments += "--netplay-peer=$peer@127.0.0.1:$($BasePort + $peer)" }
+        }
     }
     Set-Content -LiteralPath (Join-Path $out "c$slot.args.txt") -Value ($arguments -join ' ')
+    # The test link applies in the host's relay, so only client 0 gets it.
+    $env:MKW100_NETPLAY_RELAY_LAG = if ($slot -eq 0 -and $Lag -gt 0) { "$Lag" } else { $null }
+    $env:MKW100_NETPLAY_RELAY_LOSS = if ($slot -eq 0 -and $Loss -gt 0) { "$Loss" } else { $null }
     $processes += Start-Process (Join-Path $dir 'WiiCompiled.exe') -WorkingDirectory $dir -WindowStyle $(if ($human) { 'Normal' } else { 'Hidden' }) -ArgumentList $arguments `
         -RedirectStandardOutput (Join-Path $out "c$slot.stdout.txt") -RedirectStandardError (Join-Path $out "c$slot.stderr.txt") -PassThru
 }
+$env:MKW100_NETPLAY_RELAY_LAG = $null
+$env:MKW100_NETPLAY_RELAY_LOSS = $null
 
 $deadline = [DateTime]::Now.AddMinutes($TimeoutMinutes)
 foreach ($p in $processes) { $null = $p.Handle }
@@ -158,8 +183,13 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
     Set-Content -LiteralPath (Join-Path $out "c$slot.oracle.txt") -Value $oracle
     Write-Host "client $slot exit $code, $($oracle.Count) oracle lines"
     $netplay | Select-Object -Last 3 | ForEach-Object { Write-Host "  $_" }
+    if ($slot -eq 0 -and $Relay) {
+        $log -split "`n" | Where-Object { $_ -match '\[netplay-relay\] (in |race frame|DESYNC|refused)' } | Select-Object -Last 4 |
+            ForEach-Object { Write-Host "  $($_.Trim())" }
+    }
     if ($code -ne 0 -or $log -match 'unmapped|\[race-oracle\] FAIL') { throw "Client $slot failed (exit $code); logs in $out" }
     if ($log -match 'timed out at race frame') { throw "Client $slot lost a peer; logs in $out" }
+    if ($log -match '\] DESYNC') { throw "Client $slot reported a desync at run time; logs in $out" }
     $results += ,$oracle
 }
 $reference = $results[0] -join "`n"

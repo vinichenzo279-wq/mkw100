@@ -53,7 +53,8 @@ the transport, room setup and test harness built here.
     the local and the remote humans' 84. The AI does not use a remote human's items either.
   - `MKW100_NETPLAY_CPU_PATHS=1` turns this off, for before/after tests.
 - **Slots and addresses:** up to 255 slots; `--netplay-peer=A-B@HOST:PORT` serves a range of slots
-  from one address (`scripts/mkw100/netplay_hub.py` for fake humans now, a relay later).
+  from one address (`scripts/mkw100/netplay_hub.py`'s fake humans). Through a host (below), the
+  host's relay serves every other slot.
 - **Race end (01.12.2026), as online:** the race ends for everyone at the same race frame, when
   every human has finished, 30 s after the leader finished, or 5:00 after the start, whichever
   comes first. The rest finish in their current places (`LocalVs::PollFinishNow`). The game's own
@@ -69,6 +70,86 @@ the transport, room setup and test harness built here.
   client until the slow one catches up; only 60 s of silence drops a peer.
 - **Open:** Wii Remote input is untested. Other CPU checks read the racer type inline (about 50
   sites, mostly results, HUD and online game modes); none found so far changes the driving.
+
+## Playing across PCs: through a host (since 01.12.2026)
+
+One player hosts, the others join the host by address. Every client sends only to the host, so
+only the host needs a UDP port the others can reach. Tested on one PC only so far (several
+processes, with a simulated internet link); nobody has joined from another PC yet.
+
+**Host** (its own game is slot 0; `--netplay-humans` counts everyone, the host included):
+
+    WiiCompiled.exe --race=0x08 --race-players=24 --race-player=0:0x16:0x17 --netplay-host=7100 --netplay-humans=2 --netplay-delay=4
+
+**Join** (the same `--race...` options; it gets the first free slot and the host's input delay):
+
+    WiiCompiled.exe --race=0x08 --race-players=24 --race-player=0:0x16:0x17 --netplay-join=HOST:7100
+
+- **Joining:** the joining game asks the host for a slot before it starts (`Netplay::Validate`, no
+  window yet), and keeps asking for up to 2 minutes, so it can be started before the host. The host
+  refuses a game whose exe differs from its own (a hash of the exe file), whose race settings differ
+  (the pack, the `--race...` options and the `[local_vs]` settings that change the race; frame rate
+  and HUD settings may differ), when the room is full, or once the race has started. The refusal
+  names the differing settings, and the joining game stops with that message.
+- **The race:** the same lockstep race as before. The host waits at the countdown until everyone
+  has loaded, as before. Slot h drives racer h; the racer choices come from the `--race-player`
+  options, which every client must pass alike (one list for everyone: no room or menu yet). The
+  relay lives in the host's game, so the host leaving ends the race for everyone; when a headless
+  test race ends, the host's game waits (up to 20 s) until every client has every input to the last
+  race frame before it exits.
+- **Forwarding (`netplay_relay.cpp`, a thread in the host's game):** each human's input for a race
+  frame goes to every other client once, packed with the other humans' new frames into one datagram
+  (at most 1200 bytes) every 3 ms. Each client says in every datagram up to which race frame it
+  knows every human's input; when that stands still for 40 ms, the host sends it the next 8 frames
+  again, which covers lost datagrams. While a client waits for a frame, it resends its own input
+  every 30 ms (8 ms in direct play). A client whose address changes (a NAT mapping that expired
+  while it loaded) is recognised by the token the host gave it, and pings the host every second
+  while it loads.
+- **Desync check:** every client sends the race oracle's trajectory hash (every racer's place,
+  lap, progress and state flags, folded in every race frame) every 120 race frames. The host
+  compares them, logs `DESYNC at race frame F` for the first difference per human and tells every
+  client, and logs every 1200 race frames that the races agree. Two different PCs (different CPUs)
+  have never shared a race, so this is the first thing to watch in a real test.
+
+**Reaching the host:** any of these, all free:
+- **A virtual LAN** (Tailscale, ZeroTier): everyone installs it and joins the host's network; `HOST`
+  is the host's address in it. Nothing to set up on a router.
+- **Port forwarding:** the host forwards UDP port 7100 on its router to its PC; `HOST` is its public
+  IP address.
+- **One network** (LAN): `HOST` is the host PC's local address.
+
+Windows Firewall asks whether the game may use the network the first time it hosts (and perhaps
+when it joins). The host must allow it for the network the others come from. A joining game only
+gets answers to datagrams it sent itself, which a firewall normally lets through either way. Not
+tried yet.
+
+**Input delay:** a race frame can only run once every human's input for it has arrived, so each
+frame waits for the slowest round trip to the host minus `delay` race frames (16.7 ms each). Rule
+of thumb: delay = ping in ms / 16.7 + 1, so 3 on a LAN, 4-5 at 50 ms, 7 at 100 ms. A higher delay
+makes the race smoother and the controls later.
+
+**Bandwidth** (the relay logs its traffic every 10 s: `[netplay-relay] race N frames/s; in ... out ...`):
+
+Each player sends one datagram per race frame with its last 16 frames of input (340 bytes). It
+receives about 29 bytes per other human per race frame, plus a few datagram headers. Measured per
+race frame and game client: 340 B up and 231 B down with 7 other humans (relay-d), 340 B up and
+2,880 B down with 99 (relay-100). At 60 race frames/s, plus 28 bytes of UDP/IP per datagram:
+
+| Humans | Each player receives | Each player sends | The host sends in all |
+|---|---|---|---|
+| 2 | about 5 KB/s | about 22 KB/s | about 5 KB/s |
+| 12 | about 25-35 KB/s | about 22 KB/s | about 0.3-0.4 MB/s (3 Mbit/s) |
+| 24 | about 45-60 KB/s | about 22 KB/s | about 1.1-1.4 MB/s (10 Mbit/s) |
+| 100 | about 175 KB/s (from the measured 2,880 B per race frame) | about 22 KB/s | about 17 MB/s (140 Mbit/s) |
+
+So a player's PC can host about 12-24 humans on a usual home upload. 100 humans need a server
+with a fast upload. Most frames repeat the last input, so sending only the changes would cut this
+several times (not done yet).
+
+**Test on one PC:** `run-netplay.ps1 -Relay` makes client 0 the host and the others (and the fake
+humans' hub) join it. `-Lag <ms>` and `-Loss <percent>` make the host's relay hold back and drop
+datagrams to and from every other client (`MKW100_NETPLAY_RELAY_LAG` / `_LOSS`), like an internet
+link.
 
 ## How it worked before (protocol 1, up to 4 humans)
 
@@ -117,11 +198,13 @@ refuses to start while a game is running.
   race (`BootRace::Scripted`), so every client takes the same paths and prints the race oracle.
 - **GameCube pad input only.** Wii Remote and Classic Controller input are not exchanged yet.
 - **Boot race only.** There are no menus, room setup or track vote. All clients must use the same
-  arguments, the same `Config.toml` `[local_vs]` settings and the same build.
-- **No desync check at run time.** Desync is only found afterwards, by comparing logs.
+  `--race...` options, the same `[local_vs]` race settings and the same build. Through a host this is
+  checked when joining (and the joiner refused), but not sent: each player passes the options.
+- **Desync check at run time only through a host.** Directly, a desync is only found afterwards, by
+  comparing logs.
 - **No countdown sync**, so no start boosts.
-- **Determinism between different PCs is not tested.** Same exe, but different CPUs. Two
-  processes on one PC is the first test.
+- **Determinism between different PCs is not tested.** Same exe, but different CPUs. The host's
+  desync check reports the first race frame where they part.
 
 ## Status
 
@@ -149,6 +232,13 @@ refuses to start while a game is running.
 | 01.12.2026 | Shared race end (mirror-b) | passed: both clients end at race frame 3806, 30 s after the leader, same result (`2652a4555bd5254b`). The fakes were still racing then (places 7-12) |
 | 01.12.2026 | Playable, 24 racers (play-mirror-a): you + 1 bot + 14 mirrored fakes + 8 CPUs, controller off at the start | same race on both (`57756db553944637`), you 2nd in 1:31.654, race ended 30 s after the leader. Bumping the fakes works. The window froze for a while: it waited 16 s at the start barrier for the headless client to load (the window's thread blocked), and your controller, switched on then, was picked up after it; connecting it cost up to 0.9 s (client 1's longest wait). Also seen: a Thunder Cloud in 2nd of 24 that did not pass to a CPU (racers 16-23), a >12 item issue outside netplay, own task |
 | 01.12.2026 | Window messages during waits (pump-a) | same race as mirror-b (`2652a4555bd5254b`) |
+| 01.12.2026 | Through a host (relay-a): client 0 hosts, client 1 and the hub join; 2 clients + 6 mirrored fakes, 12 racers, 1 lap | passed: the same race as direct play (`2652a4555bd5254b`, also mesh-relaybuild on this build), and the run-time check says the 2 races agree |
+| 01.12.2026 | Simulated internet (relay-lag-a): 50 ms each way, 5% loss, delay 7 | the host's game finished first and exited, and the relay with it, so client 1 never got its last frames (dropped 2 fakes after 60 s). Fixed: the host waits (up to 20 s) until every client has every input to the last race frame |
+| 01.12.2026 | Same, delay 3 (relay-lag-b) | the same race on both clients, but not the race without lag: the hub sent a fake's frame as neutral when the copied frame had not arrived yet. Fixed in the hub (a test tool) |
+| 01.12.2026 | Same (relay-lag-c, relay-lag-e) | passed: the same race as without lag (`2652a4555bd5254b`), races agree. Headless it ran about 16 race frames/s: delay 3 covers 50 ms of round trip, not 100. Clients resend their input every 30 ms through a host (8 ms cost about 2 KB per race frame upstream) |
+| 01.12.2026 | Final build (relay-d) | passed, same race. The start barrier sends 19 datagrams/s instead of about 4,800 (every Ready was answered at once) |
+| 01.12.2026 | Refusal: host with 12 racers, joiner with 13 | the host refuses ("the race settings differ"), and the joining game stops with that message, exit 1. The runtime then crashes in its error path, as it does after any startup error (a bad `--race` too) |
+| 01.12.2026 | 100 humans through a host (relay-100): 2 clients + 98 mirrored fakes, 1 lap | passed: same race on both (`b01d4c1ca551786d`, frame 5078), races agree at every check. Per game client and race frame 341 B up, about 2,880 B down |
 
 3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
 GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`
@@ -163,7 +253,9 @@ and Kart::Move speed fields; `-GiveItem <ItemId>` (`MKW100_NETPLAY_GIVE_ITEM`) a
 empty-handed racer that item, makes the fakes tap item, and logs who used it. The probe lines are
 part of the race and are compared like the oracle. `-Mirror`: the fakes copy the last client's
 input (its scripted driver) frame by frame instead of weaving, so they drive the course from their
-own grid spots (slower than the driver: they bump walls it misses). `-Extra` passes more game arguments
+own grid spots (slower than the driver: they bump walls it misses). A fake frame goes out only once
+the copied frame has arrived, so lag and loss can't change the fakes' input (relay-lag-b: frames
+sent as neutral before the copy arrived made a different race, the same on both clients). `-Extra` passes more game arguments
 (`--race-very-hard`).
 
 Racer 0's slow times (4-5 min) are the scripted driver getting stuck on course 0x08, not netplay:
@@ -172,9 +264,22 @@ the same input reaches both clients.
 ## Next steps
 
 1. ~~3 and 4 clients on localhost~~ (done 28.11.2026).
-2. A playable test: 2 windowed clients, a real controller on one, each client showing only its
-   own racer's screen.
-3. Countdown sync (start boosts), and a run-time desync check (exchange a state hash every
-   N frames).
-4. Past 4 humans: synthetic clients (input bots without the game) and a relay that forwards
-   inputs, then rooms and menus.
+2. ~~A playable test~~ (done 30.11.2026 and 01.12.2026).
+3. ~~Past 4 humans~~ (protocol 2, 30.11.2026), ~~a host relay for other PCs and a run-time desync
+   check~~ (01.12.2026, one PC only).
+4. The in-game online menu: a room the host opens and others join, the host's race settings and
+   track sent to everyone, each player's own character and kart, then the race. This replaces the
+   command-line options and the settings check.
+5. A real test across PCs (a tester is available once the menu exists): the desync check shows
+   whether different CPUs keep the same race.
+6. Countdown sync (start boosts), Wii Remote input.
+
+Related work: MKW-Server (github.com/mkw-server: an MKW-SP fork for Wii and Dolphin, a Go relay
+`mkw-server`, and a wfc-server fork; GPL-3.0 / AGPL-3.0; work in progress as of 15.11.2026). It moves
+stock online play from peer-to-peer to a server that rebroadcasts the game's own race packets, so it
+keeps the game's state sync and its 12-player room. Its client patches DWC/GT2 inside the game, needs
+a WFC login, and is a PowerPC payload, none of which MKW100's recompiled exe can load (see
+`online-research.md`). Worth reading if MKW100 moves to state sync for 100 humans worldwide: its
+design docs on a server-led countdown start (`RaceManager::m_canCountdownStart`,
+`MiscPacketHandler::updateAsRacer`), a match-making replacement for DWC, and server-side item
+decisions. Its README says it does not merge code written by an agent.
