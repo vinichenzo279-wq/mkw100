@@ -38,6 +38,9 @@ struct RuntimeUserConfig {
     std::optional<bool> localVsThirtyFps;
     std::optional<bool> localVsAdaptiveFps;
     std::optional<bool> localVsInstantBoxes;
+    std::optional<std::string> localVsCpuSkins;          // base game: "off", "retro_rewind", "character_expansion"
+    std::optional<std::string> skinsRetroRewind;         // [paths] a Retro Rewind Character (or RetroRewind6) folder
+    std::optional<std::string> skinsCharacterExpansion;  // [paths] the same from Character Expansion
     std::optional<uint32_t> localVsLaps;                 // 0: the game's 3, else 1..9
     std::optional<uint32_t> localVsCpuDifficulty;        // 0: the rules page, 1..5 Easy..Impossible
     std::optional<uint32_t> localVsVeryHardBoost;        // CPU speed added above Hard (40)
@@ -480,6 +483,9 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsThirtyFps = FindConfigValue<bool>(document, "local_vs", "render_30fps");
     config.localVsAdaptiveFps = FindConfigValue<bool>(document, "local_vs", "adaptive_30fps");
     config.localVsInstantBoxes = FindConfigValue<bool>(document, "local_vs", "instant_boxes");
+    config.localVsCpuSkins = FindConfigValue<std::string>(document, "local_vs", "cpu_skins");
+    config.skinsRetroRewind = FindConfigValue<std::string>(document, "paths", "skins_retro_rewind");
+    config.skinsCharacterExpansion = FindConfigValue<std::string>(document, "paths", "skins_character_expansion");
     config.localVsLaps = FindConfigUint(document, "local_vs", "laps");
     config.localVsCpuDifficulty = FindConfigUint(document, "local_vs", "cpu_difficulty");
     config.localVsVeryHardBoost = FindConfigUint(document, "local_vs", "very_hard_boost");
