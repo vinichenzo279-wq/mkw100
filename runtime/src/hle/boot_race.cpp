@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <charconv>
 #include <cstdint>
 #include <optional>
@@ -527,17 +528,42 @@ extern "C" void KartAIController_IsCPU_8072624c(CpuContext* ctx) {
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8072624C, KartAIController_IsCPU_8072624c, "KartAIController_IsCPU_8072624c");
 
+// MKW100_NETPLAY_CPU_PATHS=1 (tests): netplay's remote humans keep the CPU answers below, for a
+// before/after comparison in one build.
+static bool NetplayHumanPaths() {
+    static const bool cpuPaths = std::getenv("MKW100_NETPLAY_CPU_PATHS") != nullptr;
+    return Netplay::Active() && !cpuPaths;
+}
+
 // Kart::Link::IsCPU; bit 0 marks a CPU racer, bit 1 the local one.
 extern "C" void KartLink_IsCPU_80590664(CpuContext* ctx) {
+    const uint32_t link = ctx->gpr[3];
+    const uint32_t caller = ctx->lr;
     MKW_GUEST_FUNC(80590664)(ctx);
     if (g_cpuDriven) {
         ctx->gpr[3] = ctx->gpr[0] & 3;
+    } else if (NetplayHumanPaths() && ctx->gpr[3] != 0 && caller >= 0x80570000u && caller < 0x805A0000u) {
+        // Netplay: a remote human's kart simulation takes the human paths, as a real online
+        // racer's does (Kart::Move 0x8057A8B4: a CPU's boost speed factor jumps to its target where a
+        // human's ramps up; 0x8057B9BC, 0x80587D68, Kart::Status 0x805959D4, 0x80597A88). Only for
+        // these Kart callers: effects (Effects::Player::__ct allocates by the racer's raw type) keep
+        // the CPU answer; reporting not CPU there crashed UpdateNonItemEffects on a null object.
+        const uint32_t racer = Memory::Read8(Memory::Read32(Memory::Read32(link)) + 0x10);
+        if (Netplay::IsRemoteHuman(racer)) ctx->gpr[3] = 0;
     }
-    // Not changed for netplay's remote humans: effects, sound and the like keep their CPU paths
-    // (reporting them as not CPU here crashed Effects::Player::UpdateNonItemEffects on a null
-    // per-player object a CPU racer never gets).
 }
 REGISTER_NATIVE_FUNCTION_AS(0x80590664, KartLink_IsCPU_80590664, "KartLink_IsCPU_80590664");
+
+// DriverMgr::IsPlayerComputer (0x807BD5BC; despite the name true for a human: the racer's type is
+// not CPU, ghost-less none or online-remote). Item::Player::Init stores it as the item player's human
+// flag (+0x19), which picks the human item odds in ItemSlotData::DecideItem; DriverController::Load
+// reads it too. Netplay: a remote human's racer is CPU-type, so without this it rolled CPU items.
+extern "C" void DriverMgr_IsHuman_807bd5bc(CpuContext* ctx) {
+    const uint32_t racer = ctx->gpr[3];
+    MKW_GUEST_NEXT(807BD5BC)(ctx);
+    if (NetplayHumanPaths() && Netplay::IsRemoteHuman(racer & 0xFF)) ctx->gpr[3] = 1;
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807BD5BC, DriverMgr_IsHuman_807bd5bc, "DriverMgr_IsHuman_807bd5bc");
 
 // RacedataScenario::InitRNG; fixed seeds keep --race-cpu runs repeatable for benchmarking.
 extern "C" void RacedataScenario_InitRng_8052f924(CpuContext* ctx) {

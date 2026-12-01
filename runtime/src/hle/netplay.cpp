@@ -466,6 +466,84 @@ void NetplayTrace(uint32_t frame, const char* what, uint32_t slot, const Netplay
                  state[2], state[3], unsigned(state[0x0C]), unsigned(state[0x0D]));
 }
 
+// Test probe (MKW100_NETPLAY_PROBE=1): every 300 race frames, per racer (up to 16), the item
+// player's human flag and held item and the kart's speed fields, to check that remote humans get
+// human treatment. MKW100_NETPLAY_GIVE_ITEM=<ItemId> (4: mushroom): from race frame 600, every 300
+// frames, every racer holding nothing gets that item (Item::PlayerInventory::SetItem), and the log
+// says which of last round's were used. Both run at the same race frame on every client, so the
+// lines are part of the race and must match across clients.
+void NetplayProbe(CpuContext* ctx, uint32_t frame) {
+    static const bool probe = std::getenv("MKW100_NETPLAY_PROBE") != nullptr;
+    static const long give = [] {
+        const char* text = std::getenv("MKW100_NETPLAY_GIVE_ITEM");
+        return text && *text ? std::strtol(text, nullptr, 0) : -1L;
+    }();
+    if ((!probe && give < 0) || frame == 0) return;
+    static std::vector<uint8_t> given;
+    if (frame % 300 == 120 && give >= 0) {
+        // Before the fakes' tap at 150: a remote human's item gone already was used by something else
+        // (the AI's item logic).
+        const uint32_t im = Memory::Read32(0x809C3618);
+        if (!NetplayGuestRam(im)) return;
+        const uint32_t players = Memory::Read32(im + 0x14);
+        uint32_t early = 0, total = 0;
+        for (uint32_t r = 1; r < given.size(); ++r) {
+            if (!given[r] || !Netplay::IsRemoteHuman(r)) continue;
+            ++total;
+            early += Memory::Read32(players + r * 0x248 + 0x88 + 4) != uint32_t(give);
+        }
+        std::fprintf(stderr, "[netplay-probe] f%u remote humans' items gone before their tap: %u/%u\n", frame, early, total);
+        return;
+    }
+    if (frame % 300 != 0) return;
+    const uint32_t manager = Memory::Read32(0x809C3618);  // Item::Manager::sInstance
+    if (!NetplayGuestRam(manager)) return;
+    const uint32_t count = Memory::Read8(manager + 0x10);
+    const uint32_t items = Memory::Read32(manager + 0x14);  // Item::Player[count], 0x248 each
+    const uint32_t karts = NetplayGuestRam(Memory::Read32(0x809C18F8)) ? Memory::Read32(Memory::Read32(0x809C18F8) + 0x20) : 0;
+    if (!NetplayGuestRam(items)) return;
+    given.resize(count, 0);
+    uint32_t used[3] = {}, had[3] = {};  // local racer 0, remote humans, CPUs
+    for (uint32_t r = 0; r < count; ++r) {
+        const uint32_t item = items + r * 0x248;
+        const uint32_t held = Memory::Read32(item + 0x88 + 4);
+        const uint32_t kind = r == 0 ? 0 : (Netplay::IsRemoteHuman(r) ? 1 : 2);
+        if (given[r]) {
+            ++had[kind];
+            if (held != uint32_t(give)) ++used[kind];
+            given[r] = 0;
+        }
+        if (probe && r < 16) {
+            uint32_t move = 0;
+            if (NetplayGuestRam(karts)) {
+                const uint32_t kart = Memory::Read32(karts + r * 4);
+                if (NetplayGuestRam(kart)) move = Memory::Read32(kart + 0x1C + 0x28);
+            }
+            const auto f = [&](uint32_t off) { return NetplayGuestRam(move) ? Memory::ReadFloat32(move + off) : 0.0f; };
+            std::fprintf(stderr, "[netplay-probe] f%u r%u kind%u human%u held%02x n%u move %.3f %.3f %.3f %.3f %.3f %.3f\n",
+                         frame, r, kind, unsigned(Memory::Read8(item + 0x19)), held, Memory::Read32(item + 0x88 + 8),
+                         f(0x14), f(0x18), f(0x1C), f(0x20), f(0x2C), f(0x158));
+        }
+        if (give < 0 || frame < 600 || held != 0x14) continue;
+        const CpuContext saved = *ctx;
+        ctx->gpr[3] = uint32_t(give);
+        InvokeIndirectCpu(0x80799BE8, ctx);  // Item::Manager::IsThereCapacityForItem
+        const bool room = (ctx->gpr[3] & 0xFF) != 0;
+        *ctx = saved;
+        if (!room) continue;
+        ctx->gpr[3] = item + 0x88;
+        ctx->gpr[4] = uint32_t(give);
+        ctx->gpr[5] = 0;
+        InvokeIndirectCpu(0x807BC940, ctx);  // Item::PlayerInventory::SetItem
+        *ctx = saved;
+        given[r] = Memory::Read32(item + 0x88 + 4) == uint32_t(give);
+    }
+    if (give >= 0 && frame > 600) {
+        std::fprintf(stderr, "[netplay-probe] f%u item 0x%lX used: local %u/%u, remote humans %u/%u, CPUs %u/%u\n", frame,
+                     give, used[0], had[0], used[1], had[1], used[2], had[2]);
+    }
+}
+
 } // namespace
 
 // Input::Manager::Update (0x805238F0): once per frame, after it read the controllers into the real
@@ -517,6 +595,7 @@ extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
                 NetplayTrace(frame, "remote", slot, remoteState);
             }
         }
+        NetplayProbe(ctx, frame);
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805238F0, Netplay_InputManagerUpdate_805238f0, "Netplay_InputManagerUpdate_805238f0");

@@ -22,12 +22,16 @@ HEADER = struct.Struct("<IBBHI")  # magic, version, slot, count, newest race fra
 WINDOW = 16
 
 
+PRESS_ITEM = False  # --press-item: also tap the item button (0x0004) at race frames 150-151 of every 300
+
+
 def state(slot: int, frame: int) -> bytes:
     """Input::State without its vtable, guest (big-endian) byte order: buttonActions, buttonRaw,
     stick x/y floats, quantised stick x/y (0-14, 7 centre), motion flicks, 4 unknown bytes."""
     stick_x = 0.35 * math.sin(frame / 90.0 + slot)
     quantised = max(0, min(14, round((stick_x + 1.0) * 7.0)))
-    return struct.pack(">HHffBBBB4x", 0x0001, 0, stick_x, 0.0, quantised, 7, 0, 0)
+    buttons = 0x0001 | (0x0004 if PRESS_ITEM and frame % 300 in (150, 151) else 0)
+    return struct.pack(">HHffBBBB4x", buttons, 0, stick_x, 0.0, quantised, 7, 0, 0)
 
 
 def main() -> int:
@@ -36,7 +40,10 @@ def main() -> int:
     parser.add_argument("--slots", required=True, help="FIRST-LAST")
     parser.add_argument("--peer", action="append", required=True, help="HOST:PORT of a real client")
     parser.add_argument("--idle-exit", type=float, default=90.0, help="exit after this many seconds without traffic")
+    parser.add_argument("--press-item", action="store_true", help="tap the item button every 300 race frames")
     args = parser.parse_args()
+    global PRESS_ITEM
+    PRESS_ITEM = args.press_item
     first, last = (int(x) for x in args.slots.split("-"))
     slots = range(first, last + 1)
     peers = [(host, int(port)) for host, port in (p.rsplit(":", 1) for p in args.peer)]

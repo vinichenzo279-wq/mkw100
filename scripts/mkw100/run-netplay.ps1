@@ -38,7 +38,13 @@ param(
     # on the Flame Runner for racer 0, the -Human player).
     [string[]]$Racer = @(),
     # Fake humans in slots Clients..Clients+Fakes-1, served by scripts/mkw100/netplay_hub.py (no game).
-    [ValidateRange(0, 250)][int]$Fakes = 0
+    [ValidateRange(0, 250)][int]$Fakes = 0,
+    # Test probe (netplay.cpp NetplayProbe): log item flags, held items and kart speeds every 300 race
+    # frames; -GiveItem <ItemId> also hands every empty-handed racer that item and the fakes tap item.
+    [switch]$Probe,
+    [int]$GiveItem = -1,
+    # Extra game arguments for every client (e.g. --race-very-hard).
+    [string[]]$Extra = @()
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -68,11 +74,14 @@ $configText = [IO.File]::ReadAllText((Join-Path $Stage 'UserData/Config.toml'))
 $env:MKW100_NETPLAY_TRACE = if ($TraceFrames -gt 0) { '1' } else { $null }
 $env:MKW100_TEST_TRACE_FRAMES = if ($TraceFrames -gt 0) { "$TraceFrames" } else { $null }
 $env:MKW100_TEST_FINISH = if ($FinishAt -gt 0) { "$FinishAt" } else { $null }
+$env:MKW100_NETPLAY_PROBE = if ($Probe) { '1' } else { $null }
+$env:MKW100_NETPLAY_GIVE_ITEM = if ($GiveItem -ge 0) { "$GiveItem" } else { $null }
 $processes = @()
 $hub = $null
 if ($Fakes -gt 0) {
     $hubArgs = @('-I', (Join-Path $PSScriptRoot 'netplay_hub.py'), '--port', "$hubPort", '--slots', "$Clients-$($Clients + $Fakes - 1)")
     for ($slot = 0; $slot -lt $Clients; ++$slot) { $hubArgs += @('--peer', "127.0.0.1:$($BasePort + $slot)") }
+    if ($GiveItem -ge 0) { $hubArgs += '--press-item' }
     $hub = Start-Process python -ArgumentList $hubArgs -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $out 'hub.stdout.txt') -RedirectStandardError (Join-Path $out 'hub.stderr.txt')
 }
@@ -110,6 +119,7 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
         "--netplay-slot=$slot", "--netplay-view=$View", "--netplay-port=$($BasePort + $slot)", "--netplay-delay=$Delay")
     }
     foreach ($choice in $Racer) { $arguments += "--race-player=$choice" }
+    $arguments += $Extra
     if ($Fakes -gt 0) { $arguments += "--netplay-peer=$Clients-$($Clients + $Fakes - 1)@127.0.0.1:$hubPort" }
     for ($peer = 0; $peer -lt $Clients; ++$peer) {
         if ($peer -ne $slot) { $arguments += "--netplay-peer=$peer@127.0.0.1:$($BasePort + $peer)" }
@@ -139,6 +149,7 @@ for ($slot = 0; $slot -lt $Clients; ++$slot) {
     $oracle = @($log -split "`n" | ForEach-Object {
         if ($_ -match '\[race-oracle\] (frame \d+ trajectory [0-9a-f]+)') { "[race-oracle] $($Matches[1])" }
         elseif ($_ -match '\[race-oracle\] (result|racer|finished)') { $_.Trim() }
+        elseif ($_ -match '\[netplay-probe\]') { $_.Trim() }
     })
     $netplay = @($log -split "`n" | Where-Object { $_ -match '\[netplay\]' } | ForEach-Object { $_.Trim() })
     Set-Content -LiteralPath (Join-Path $out "c$slot.oracle.txt") -Value $oracle
