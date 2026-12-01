@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -79,12 +80,6 @@ extern "C" void ItemSlotTable_Remap_807bad20(CpuContext* ctx) {
     // Generous for 250 CPUs meant more strong items in play, 12% fewer FPS at 255 racers.
     const bool cpuTable = table == self + kCpuTableOffset;
     const auto distribution = cpuTable ? LocalVs::ItemDistribution::Even : LocalVs::CurrentItemDistribution();
-    static bool logged[2] = {};
-    if (!logged[cpuTable]) {
-        logged[cpuTable] = true;
-        RT_LOGF("item-slots", "%s item table: %u rows for %u racers, distribution %u\n", cpuTable ? "CPU" : "player",
-                rows, count, uint32_t(distribution));
-    }
     // Generous moves the back rows forward so more racers get the strong items, but it moved the
     // Thunder Cloud, the one item that hurts its holder, forward too (2nd of 24 got the 12-player
     // 3rd-place odds). There a position's cloud weight is the lower of its Generous and its Even
@@ -102,6 +97,18 @@ extern "C" void ItemSlotTable_Remap_807bad20(CpuContext* ctx) {
             };
             Memory::Write16(remapped + position * rowBytes + kCloudColumn, std::min(weight(row), weight(even)));
         }
+    }
+    static bool logged[2] = {};
+    if (!logged[cpuTable]) {
+        logged[cpuTable] = true;
+        std::string clouds;  // "place:weight" for the places that can roll a Thunder Cloud
+        for (uint32_t position = 0; position < count; ++position) {
+            if (const uint32_t w = Memory::Read16(remapped + position * rowBytes + kCloudColumn)) {
+                clouds += " " + std::to_string(position + 1) + ":" + std::to_string(w);
+            }
+        }
+        RT_LOGF("item-slots", "%s item table: %u rows for %u racers, distribution %u; cloud /200 by place:%s\n",
+                cpuTable ? "CPU" : "player", rows, count, uint32_t(distribution), clouds.c_str());
     }
     Memory::Write32(table + 4, remapped);
     CallGuest(ctx, kDeleteArray, source);
