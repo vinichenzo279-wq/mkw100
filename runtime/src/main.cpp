@@ -1339,6 +1339,22 @@ static void TerminateHandler() {
     std::_Exit(EXIT_FAILURE);
 }
 
+// Teardown for RuntimeMain's error paths, which can run before any subsystem started.
+// Every step is a no-op on a subsystem that never started except aurora_shutdown: it
+// dereferences renderer state that only aurora_initialize creates, so a startup error
+// used to fault there (read at 0xB0) and leave a crash report after its own message.
+static void ShutDownAfterRuntimeError() {
+    Fiber::GuestFiberManager::Shutdown();
+    WindowPlacementPersistence::Flush(true);
+    Wiimote::Shutdown();
+    if (g_auroraInitialized.load(std::memory_order_acquire)) {
+        GxWorker::Stop();
+        aurora_shutdown();
+    }
+    DiscordPresence::Shutdown();
+    ShutdownProcessTranscript();
+}
+
 // Runtime entry point: loads the configuration, brings up aurora and runs the game.
 int RuntimeMain(int argc, char** argv) {
     // Must run before the transcript duplicates stdout/stderr: it decides what
@@ -1358,6 +1374,9 @@ int RuntimeMain(int argc, char** argv) {
     std::set_terminate(TerminateHandler);
     
     std::string currentEntryLabel;
+    // Set just before the guest entry runs. An exception before that is a startup error
+    // (bad argument, refused netplay join, no graphics backend): no guest state exists yet.
+    bool guestStarted = false;
 
     // `--headless`: with a boot race, run without a window, sound or dialogs.
     g_headless = std::any_of(argv + 1, argv + argc,
@@ -1542,6 +1561,7 @@ int RuntimeMain(int argc, char** argv) {
         currentEntryLabel = label;
         g_lastEntryLabel = currentEntryLabel;
 
+        guestStarted = true;
         InvokeIndirectCpu(entry->address, &cpu);
         const uint32_t result = cpu.gpr[3];
         RT_LOG(RT_TAG_RUNTIME) << label << " => 0x" << std::hex << result << std::dec << " (" << result << ")" << std::endl;
@@ -1569,28 +1589,26 @@ int RuntimeMain(int argc, char** argv) {
         ShowRuntimeFatalPopup("a guest memory access was out of bounds", details.str());
         WriteFatalLogImpl("access_violation", details.str());
         SetRuntimeExitCodeImpl(1);
-        Fiber::GuestFiberManager::Shutdown();
-        WindowPlacementPersistence::Flush(true);
-        Wiimote::Shutdown();
-        GxWorker::Stop();
-        aurora_shutdown();
-        DiscordPresence::Shutdown();
-        ShutdownProcessTranscript();
+        ShutDownAfterRuntimeError();
         return 1;
     } catch (const std::exception& ex) {
         std::cerr << "Runtime error: " << ex.what() << std::endl;
+        if (!guestStarted) {
+            // The message is the whole report: there are no registers or guest memory to
+            // dump, and marking it reported keeps AtExitHandler from writing crash_exitcode.
+            SteamInputLayout::Release();
+            ShowRuntimeFatalPopup("it could not start", ex.what());
+            g_fatalErrorReported.store(true, std::memory_order_release);
+            SetRuntimeExitCodeImpl(1);
+            ShutDownAfterRuntimeError();
+            return 1;
+        }
         SystemBridge::DumpCpuState(TryGetCpuContext());
         SteamInputLayout::Release();
         ShowRuntimeFatalPopup("a runtime exception occurred", ex.what());
         WriteFatalLogImpl("exception");
         SetRuntimeExitCodeImpl(1);
-        Fiber::GuestFiberManager::Shutdown();
-        WindowPlacementPersistence::Flush(true);
-        Wiimote::Shutdown();
-        GxWorker::Stop();
-        aurora_shutdown();
-        DiscordPresence::Shutdown();
-        ShutdownProcessTranscript();
+        ShutDownAfterRuntimeError();
         return 1;
     }
 }
