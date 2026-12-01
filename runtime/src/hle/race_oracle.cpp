@@ -24,6 +24,7 @@
 #include "hle/item_fever.h"
 #include "hle/insane_kart.h"
 #include "hle/rr_item_fever.h"
+#include "hle/thunder_cloud.h"
 
 #include <algorithm>
 #include <atomic>
@@ -249,6 +250,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     ItemFever::RaceFrame(ctx, raceinfo);
     InsaneKart::RaceFrame(raceinfo);
     RrItemFever::TestGiveItem(ctx, raceinfo);
+    ThunderCloud::RaceFrame(ctx, raceinfo);
     LocalVs::PollFinishNow(ctx);
     LocalVs::AdaptiveFramerate(ctx);
     if (g_done && g_seriesWait && Memory::Read32(raceinfo + kRaceinfoStage) < kStageRace) {

@@ -189,7 +189,8 @@ void SetUpMenuScenario(uint32_t course) {
         Memory::Write32(player + kPlayerCharacterOffset, racer.character);
         Memory::Write32(player + kPlayerTypeOffset,
                         i >= g_players ? kPlayerNone : i < g_locals ? kPlayerRealLocal : kPlayerCpu);
-        Memory::Write32(player + kPlayerTeamOffset, g_teams || g_battle ? i % 2 : 0);
+        // 2: no team, as the game's menu stores it outside team modes (0 made everyone red).
+        Memory::Write32(player + kPlayerTeamOffset, g_teams || g_battle ? i % 2 : 2);
     }
     const uint32_t settings = scenario + kSettingsOffset;
     Memory::Write32(settings + 0x00, course);
