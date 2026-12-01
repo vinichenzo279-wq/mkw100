@@ -274,7 +274,7 @@ void DrawSettings() {
             RuntimeConfigFile::WriteSetting("local_vs", "laps", std::to_string(lapCount));
         }
         ImGui::TextUnformatted("Offline GP and VS races, from the next race.");
-    } else if (ModBuild::IsKnownRetroRewind()) {
+    } else if (ModBuild::HasKnownRetroRewindCode()) {
         int perLap = lapKoPerLap.load();
         ImGui::SetNextItemWidth(240);
         if (ImGui::SliderInt("Lap KO knockouts per lap", &perLap, 0, kMaxLapKoPerLap,
@@ -1608,7 +1608,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8059098C, LocalVs_BalloonsPosition_8059098c, "Local
 // the one this page shows in it. Known Retro Rewind build only.
 extern "C" void LocalVs_RrFillLeaderboardResult_81859fdc(CpuContext* ctx) {
     using namespace results_scroll;
-    if (ModBuild::IsKnownRetroRewind() && page != 0 && count > kRows) {
+    if (ModBuild::HasKnownRetroRewindCode() && page != 0 && count > kRows) {
         for (uint32_t row = 0; row < kRows; ++row) {
             if (Control(page, row) == ctx->gpr[3]) {
                 static uint32_t logged = 0;

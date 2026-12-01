@@ -81,7 +81,7 @@ constexpr uint32_t kLapCount = 0xB48 + 0x25;          // RacedataSettings lapCou
 constexpr uint32_t kLapCounterName = 0x808A9CC7;     // the lap counter's resource name, "la"p_number
 
 bool KnownOffline() {
-    if (!ModBuild::IsKnownRetroRewind()) return false;
+    if (!ModBuild::HasKnownRetroRewindCode()) return false;  // Retro Rewind alone or with Item Fever's items
     const uint32_t controller = Memory::Read32(kController);
     return controller != 0 && Memory::Read32(controller + 0xE8) == 0;
 }

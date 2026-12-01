@@ -47,7 +47,7 @@ uint32_t g_muted = 0;
 extern "C" void RR_LoadCharacterVoices_81833c98(CpuContext* ctx) {
     const uint32_t racedata = Memory::Read32(kRacedata);
     const uint32_t count = racedata ? Memory::Read8(racedata + kRacerCount) : 0;
-    if (!ModBuild::IsKnownRetroRewind() || count <= kInlineRacers) {
+    if (!ModBuild::HasKnownRetroRewindCode() || count <= kInlineRacers) {
         MKW_GUEST_NEXT(81833C98)(ctx);
         return;
     }
@@ -69,7 +69,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x81833C98, RR_LoadCharacterVoices_81833c98, "RR_Load
 extern "C" void RR_InitCharacterVoiceRanges_81834588(CpuContext* ctx) {
     const uint32_t actor = ctx->gpr[3];
     MKW_GUEST_NEXT(81834588)(ctx);
-    if (!ModBuild::IsKnownRetroRewind()) return;
+    if (!ModBuild::HasKnownRetroRewindCode()) return;
     const uint32_t player = Memory::Read8(actor + kActorPlayer);
     const uint32_t character = Memory::Read16(actor + kActorCharacter);
     if (player < kInlineRacers || character >= kCharacters || !g_aliasTaken[character]) return;
