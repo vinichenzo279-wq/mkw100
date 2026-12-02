@@ -267,7 +267,7 @@ void BaseSkins::DrawSetting() {
     if (g_chosen.load() < 0) g_chosen = BootSource();
     int choice = g_chosen.load();
     ImGui::SetNextItemWidth(240);
-    if (ImGui::Combo("CPU character skins", &choice, kNames.data(), int(kNames.size()))) {
+    if (ImGui::Combo("CPU character skins (needs restart)", &choice, kNames.data(), int(kNames.size()))) {
         g_chosen = choice;
         RuntimeConfigFile::WriteSetting("local_vs", "cpu_skins", RuntimeConfigFile::FormatString(kKeys[choice]));
     }
@@ -279,5 +279,7 @@ void BaseSkins::DrawSetting() {
     } else {
         ImGui::Text("%u skin archives. CPUs past 12 with a skin keep full-detail models.", count);
     }
-    if (choice != BootSource()) ImGui::TextUnformatted("Restart the game to apply.");
+    if (choice != BootSource()) {
+        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Close and start the game again: skins load only at start.");
+    }
 }
