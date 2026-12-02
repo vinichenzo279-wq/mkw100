@@ -4,7 +4,7 @@ Two kinds of updates come from outside: a new **WiiCompiled** release, and a new
 
 ## A new WiiCompiled release
 
-MKW100 is a fork of [patchzyy/Wiicompiled](https://github.com/patchzyy/Wiicompiled). Its git history records upstream 0.9.3 (`f02d000`) as its base and 0.9.4 (`ffbde83`) as merged, so a new release is an ordinary merge:
+MKW100 is a fork of [patchzyy/Wiicompiled](https://github.com/patchzyy/Wiicompiled). Its git history records upstream 0.9.3 (`f02d000`) as its base and 0.9.4 (`ffbde83`) and 0.9.5 (`v0.9.5`, `6e41ad0`) as merged, so a new release is an ordinary merge:
 
 ```bash
 git remote add upstream https://github.com/patchzyy/Wiicompiled.git   # once
@@ -32,6 +32,8 @@ Checklist after the merge (headless, `build-logs/pr-integration/run-case.ps1`; r
 5. A short play test from the menus (character select, a race, results, the next race).
 
 The 0.9.4 merge (2026-11-14) changed none of these results.
+
+The 0.9.5 merge (2026-12-02) kept 12 racers at `fa906b50b69477e8` and gave 100 racers the same result as the 0.9.4 build (`10be4520248cf7ee` in one play folder). Its conflicts were upstream's per-port controller bindings (kept as the fallback of the F10 row bindings) and GX FIFO / worker changes. Plain Retro Rewind seeds its random numbers from the host clock (only the RR + Item Fever build replays a fixed sequence), so its result hashes vary between runs of the same exe: compare that a race finishes, not its hash. Pack exes for comparison must also be built from the same MKW100 commit: an older exe may lack a later fix that changes races (for example the Thunder Cloud pass fix moved Item Fever's 12-racer hash).
 
 ## A new build of a pack (Retro Rewind, Item Fever)
 
