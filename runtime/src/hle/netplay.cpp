@@ -1628,7 +1628,9 @@ struct NetplayOwnTypeSwap {
     static inline bool active = false;  // game thread only
     uint32_t real = 0, own = 0, realType = 0, ownType = 0;
     uint8_t realLocal = 0, ownLocal = 0;
-    NetplayOwnTypeSwap() {
+    bool swapType = true;
+    // swapType false: only the local player numbers (+0x5), for code that also caches the type.
+    explicit NetplayOwnTypeSwap(bool type = true) : swapType(type) {
         if (active || !g_netplayRequested || g_netplaySlot == Netplay::LocalRacer()) return;
         const uint32_t racedata = Memory::Read32(PlayerSlots::kRacedataGlobal);
         if (!NetplayGuestRam(racedata)) return;
@@ -1639,8 +1641,10 @@ struct NetplayOwnTypeSwap {
         ownType = Memory::Read32(own + kType);
         realLocal = Memory::Read8(real + kLocalPlayer);
         ownLocal = Memory::Read8(own + kLocalPlayer);
-        Memory::Write32(real + kType, ownType);
-        Memory::Write32(own + kType, realType);
+        if (swapType) {
+            Memory::Write32(real + kType, ownType);
+            Memory::Write32(own + kType, realType);
+        }
         Memory::Write8(real + kLocalPlayer, ownLocal);
         Memory::Write8(own + kLocalPlayer, realLocal);
         active = true;
@@ -1648,8 +1652,10 @@ struct NetplayOwnTypeSwap {
     ~NetplayOwnTypeSwap() {
         if (!real) return;
         active = false;
-        Memory::Write32(real + kType, realType);
-        Memory::Write32(own + kType, ownType);
+        if (swapType) {
+            Memory::Write32(real + kType, realType);
+            Memory::Write32(own + kType, ownType);
+        }
         Memory::Write8(real + kLocalPlayer, realLocal);
         Memory::Write8(own + kLocalPlayer, ownLocal);
     }
@@ -1788,6 +1794,24 @@ extern "C" void Netplay_LoadCharacterGroups_80716170(CpuContext* ctx) {
     NetplayAudioLog("audio-voices", 0, swap, 0, 0);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80716170, Netplay_LoadCharacterGroups_80716170, "Netplay_LoadCharacterGroups_80716170");
+
+// Item::Player::Init(itemPlayer, player): the item player caches its racer's local player number at
+// +0x234, and only a local one (< 4) plays the item sounds (the roulette spin and stop, item use;
+// joiner-j: a joiner heard the host's roulette). Only the local numbers swap: Init also caches whether
+// the racer is a CPU, which the item code uses.
+extern "C" void Netplay_ItemPlayerInit_807976e0(CpuContext* ctx) {
+    const uint32_t itemPlayer = ctx->gpr[3];
+    const uint32_t player = ctx->gpr[4] & 0xFF;
+    NetplayOwnTypeSwap swap(false);
+    MKW_GUEST_NEXT(807976E0)(ctx);
+    static const bool log = std::getenv("MKW100_NETPLAY_VIEW_LOG") != nullptr;
+    if (log && (player == g_netplaySlot || player == Netplay::LocalRacer())) {
+        RT_LOGF("netplay", "view-log item-player: racer %u (slot %u), swapped %d, local player %d\n", player,
+                g_netplaySlot, swap.real != 0 ? 1 : (NetplayOwnTypeSwap::active ? 2 : 0),
+                int(int32_t(Memory::Read32(itemPlayer + 0x234))));
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807976E0, Netplay_ItemPlayerInit_807976e0, "Netplay_ItemPlayerInit_807976e0");
 
 // CtrlRaceResult::Fill(row, place, player): called directly by the leaderboard pages (GP/VS update and
 // total, WW update). It plays the orange "this is you" animation when that player's type is 0.
