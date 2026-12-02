@@ -1454,6 +1454,7 @@ void NetplayPatchOwnViewVtables();  // below, with the camera hooks
 extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
     MKW_GUEST_NEXT(805238F0)(ctx);
     NetplayMenuFrame(ctx);  // the in-game room (netplay_panel.cpp): its actions, datagrams and race start
+    NetplayPatchOwnViewVtables();
     if (!g_netplayRequested) return;
     const uint32_t manager = Memory::Read32(kNetplayInputManager);
     if (!NetplayGuestRam(manager)) return;
@@ -1462,7 +1463,6 @@ extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
     const uint32_t raceinfo = NetplayRaceinfo();
     if (g_menuRace && raceinfo && Memory::Read32(raceinfo + kNetplayRaceinfoStage) >= 1) g_menuRaceSeen = true;
     if (raceinfo) NetplayPatchRaceEnd(raceinfo);
-    if (raceinfo) NetplayPatchOwnViewVtables();
     if (g_netplayRelay && !g_netplayBarrierPassed) NetplayPing();
     if (!g_netplayBarrierPassed && raceinfo && Memory::Read32(raceinfo + kNetplayRaceinfoStage) >= 1) {
         NetplayStartBarrier();
@@ -1659,14 +1659,6 @@ extern "C" void Netplay_NameBalloonInfo_807f0044(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F0044, Netplay_NameBalloonInfo_807f0044, "Netplay_NameBalloonInfo_807f0044");
 
-// CtrlRace2DMapCharacter::InitSelf: when the race's pages are built, each minimap marker takes the
-// "player" look by its racer's local player number (joiner-e: the joiner's marker was the host's).
-extern "C" void Netplay_MapCharacterInit_807eaecc(CpuContext* ctx) {
-    NetplayOwnTypeSwap swap;
-    MKW_GUEST_NEXT(807EAECC)(ctx);
-}
-REGISTER_NATIVE_WRAPPER_AS(0x807EAECC, Netplay_MapCharacterInit_807eaecc, "Netplay_MapCharacterInit_807eaecc");
-
 // CtrlRaceResult::Fill(row, place, player): called directly by the leaderboard pages (GP/VS update and
 // total, WW update). It plays the orange "this is you" animation when that player's type is 0.
 extern "C" void Netplay_ResultFill_807f5fec(CpuContext* ctx) {
@@ -1677,8 +1669,12 @@ REGISTER_NATIVE_WRAPPER_AS(0x807F5FEC, Netplay_ResultFill_807f5fec, "Netplay_Res
 
 // The others are reached only through their vtables (a native hook on the function itself never
 // fires): NetplayPatchOwnViewVtables points those vtable slots at these free native addresses.
-constexpr uint32_t kNetplayMapUpdate = 0x807EB250, kNetplayMapPosition = 0x807EB3CC;
-constexpr uint32_t kNetplayMapUpdateNative = 0x819FF210, kNetplayMapPositionNative = 0x819FF214;
+// CtrlRace2DMapCharacter::InitSelf: when the race's pages are built, each minimap marker takes the
+// "player" look by its racer's local player number (joiner-e, joiner-f: the joiner's marker was the
+// host's; a native wrapper on InitSelf never ran).
+constexpr uint32_t kNetplayMapUpdate = 0x807EB250, kNetplayMapPosition = 0x807EB3CC, kNetplayMapInit = 0x807EAECC;
+constexpr uint32_t kNetplayMapUpdateNative = 0x819FF210, kNetplayMapPositionNative = 0x819FF214,
+                   kNetplayMapInitNative = 0x819FF218;
 extern "C" void Netplay_MapUpdate(CpuContext* ctx) {
     NetplayOwnTypeSwap swap;
     MKW_GUEST_FUNC(807EB250)(ctx);
@@ -1689,8 +1685,15 @@ extern "C" void Netplay_MapPosition(CpuContext* ctx) {
     MKW_GUEST_FUNC(807EB3CC)(ctx);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x819FF214, Netplay_MapPosition, "Netplay_MapPosition");
+extern "C" void Netplay_MapInit(CpuContext* ctx) {
+    NetplayOwnTypeSwap swap;
+    MKW_GUEST_FUNC(807EAECC)(ctx);
+}
+REGISTER_NATIVE_FUNCTION_AS(0x819FF218, Netplay_MapInit, "Netplay_MapInit");
 
-// Once per game: the static vtables (in the main DOL's data) that hold those two functions.
+// Once per game, at its first frame (the markers are built before a race's first frame, so a patch
+// then came too late for InitSelf): the static vtables (StaticR's data) that hold those functions.
+// Without netplay the swap does nothing, so the patched slots behave as the originals.
 void NetplayPatchOwnViewVtables() {
     static bool done = false;
     if (done) return;
@@ -1700,6 +1703,7 @@ void NetplayPatchOwnViewVtables() {
         const uint32_t entry = Memory::Read32(address);
         const uint32_t native = entry == kNetplayMapUpdate     ? kNetplayMapUpdateNative
                                 : entry == kNetplayMapPosition ? kNetplayMapPositionNative
+                                : entry == kNetplayMapInit     ? kNetplayMapInitNative
                                                                : 0;
         if (native) {
             Memory::Write32(address, native);
