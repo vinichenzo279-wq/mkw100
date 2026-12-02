@@ -12,6 +12,8 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -20,6 +22,7 @@
 #include <vector>
 #include <toml.hpp>
 #include "platform/host_platform.h"
+#include "host_file.h"
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -135,6 +138,10 @@ struct RuntimeUserConfig {
     // [controller.gamecube1..4] and [controller.wii1..4]: one F10 row's own bindings, in the same form. The
     // GameCube rows fall back to the shared keys above; the Wii Remote rows hold Classic Controller keys.
     std::array<std::map<std::string, std::string>, 8> controllerRowButtons;
+    // Per-port overrides of controllerButtons ("a_1" .. "right_4", the suffix is port + 1).
+    // A port falls back to the shared controllerButtons entry while its override is unset, so
+    // configs written before per-port bindings keep applying to every port unchanged.
+    std::array<std::array<std::optional<std::string>, 12>, 4> controllerPortButtons;
     std::optional<bool> rumbleEnabled;
     // Shake a motion controller to press the D-pad, like shaking a Wii Remote.
     std::optional<bool> motionTrick;
@@ -308,7 +315,13 @@ inline std::filesystem::path ResolveConfigPath() {
     return ApplicationDataDirectory() / kConfigFileName;
 }
 
+inline std::mutex& ConfigWriteMutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+
 inline void EnsureConfigFile() {
+    std::lock_guard<std::mutex> lock(ConfigWriteMutex());
     const std::filesystem::path path = ResolveConfigPath();
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
@@ -316,10 +329,7 @@ inline void EnsureConfigFile() {
         return;
     }
 
-    std::ofstream output(path);
-    if (!output) {
-        return;
-    }
+    std::ostringstream output;
     output << "# WiiCompiled user configuration\n"
               "# Set paths.dvd_root to an extracted Mario Kart Wii DATA directory.\n\n"
               "[video]\n"
@@ -371,6 +381,7 @@ inline void EnsureConfigFile() {
               "# nand_root = \"D:\\\\WiiNand\"\n"
               "# retro_rewind_root = \"D:\\\\RetroRewind\\\\RetroRewind6\"\n"
               "# overlay_roots = [\"D:\\\\RetroRewind\"]\n";
+    RuntimeHostFile::WriteAtomically(path, output.str(), false);
 }
 
 template <typename T>
@@ -463,6 +474,21 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
         for (const auto& [key, value] : section->as_table()) {
             if (key.rfind("expr_", 0) == 0 && value.is_string()) {
                 config.controllerExpressions[key] = value.as_string();
+                continue;
+            }
+            // "<button>_<port + 1>" overrides of the shared [controller] bindings. No button
+            // name contains an underscore, so the last underscore always splits off the port.
+            const auto split = key.find_last_of('_');
+            if (split == std::string::npos || split == 0 || split + 2 != key.size() ||
+                key[split + 1] < '1' || key[split + 1] > '4' || !value.is_string()) {
+                continue;
+            }
+            const std::string button(key.substr(0, split));
+            for (size_t index = 0; index < buttonKeys.size(); ++index) {
+                if (button == buttonKeys[index]) {
+                    config.controllerPortButtons[key[split + 1] - '1'][index] = value.as_string();
+                    break;
+                }
             }
             for (size_t row = 0; row < config.controllerRowButtons.size(); ++row) {
                 if (key != ControllerRowTable(row) || !value.is_table()) {
@@ -712,34 +738,52 @@ inline std::optional<std::string> RemoveTableText(const std::string& text, std::
 
 // Rewrites the file with edit(text), keeping unrelated settings and user-specific paths. This is
 // used by the in-game F10 settings bar. An unparseable file is left untouched.
-template <typename Edit>
-inline bool RewriteConfig(Edit&& edit) {
-    const auto path = ResolveConfigPath();
-    std::ostringstream existing;
-    if (std::ifstream input(path, std::ios::binary); input) {
-        existing << input.rdbuf();
+// edit(text) returns the new file text, or nullopt to leave the file alone.
+template <class Operations = RuntimeHostFile::FileOperations, typename Edit>
+inline bool RewriteConfigFile(const std::filesystem::path& path, Edit&& edit) {
+    std::lock_guard<std::mutex> lock(ConfigWriteMutex());
+    std::error_code ec;
+    const auto target = RuntimeHostFile::WriteTarget(path, ec);
+    if (ec || target.empty()) return false;
+    std::string existing;
+    std::unique_ptr<FILE, decltype(&std::fclose)> input(RuntimeHostFile::Open(target, "rb"), &std::fclose);
+    if (input) {
+        char buffer[4096];
+        size_t count;
+        while ((count = std::fread(buffer, 1, sizeof(buffer), input.get())) != 0) existing.append(buffer, count);
+        const bool read = std::feof(input.get()) && !std::ferror(input.get());
+        const bool closed = std::fclose(input.release()) == 0;
+        if (!read || !closed) return false;
+    } else if (errno != ENOENT) {
+        return false;
     }
-    const std::optional<std::string> updated = edit(existing.str());
+    const std::optional<std::string> updated = edit(existing);
     if (!updated) {
         std::cerr << "[runtime-config] Not updating invalid " << PathToUtf8(path) << std::endl;
         return false;
     }
 
-    std::error_code ec;
-    if (path.has_parent_path()) {
-        std::filesystem::create_directories(path.parent_path(), ec);
-    }
-    std::ofstream output(path, std::ios::trunc);
-    if (!output) {
+    if (!RuntimeHostFile::WriteAtomically<Operations>(target, *updated)) {
         std::cerr << "[runtime-config] Unable to write " << PathToUtf8(path) << std::endl;
         return false;
     }
-    output << *updated;
-    return static_cast<bool>(output);
+    return true;
+}
+
+template <class Operations = RuntimeHostFile::FileOperations>
+inline bool WriteSettingFile(const std::filesystem::path& path, std::string_view section,
+                             std::string_view key, std::string_view value) {
+    return RewriteConfigFile<Operations>(
+        path, [&](const std::string& text) { return UpdateSettingText(text, section, key, value); });
+}
+
+template <typename Edit>
+inline bool RewriteConfig(Edit&& edit) {
+    return RewriteConfigFile(ResolveConfigPath(), std::forward<Edit>(edit));
 }
 
 inline bool WriteSetting(std::string_view section, std::string_view key, std::string_view value) {
-    return RewriteConfig([&](const std::string& text) { return UpdateSettingText(text, section, key, value); });
+    return WriteSettingFile(ResolveConfigPath(), section, key, value);
 }
 
 inline std::string FormatString(std::string_view value) {
@@ -855,6 +899,39 @@ inline bool ClearControllerRow(size_t row) {
     Mutable().controllerRowButtons[row].clear();
     return RewriteConfig(
         [&](const std::string& text) { return RemoveTableText(text, "controller." + ControllerRowTable(row)); });
+}
+
+// Per-port bindings are stored as "[controller] <key>_<port + 1>" (a_1 .. right_4). The shared
+// [controller] bindings remain the fallback for ports that were never rebound individually.
+inline constexpr size_t kControllerPortCount = 4;
+
+inline std::string PortControllerButtonKey(uint32_t port, size_t index) {
+    if (port >= kControllerPortCount || index >= kControllerButtonKeys.size()) {
+        return {};
+    }
+    return std::string(kControllerButtonKeys[index]) + "_" + std::to_string(port + 1);
+}
+
+// The port's own override when set, else the shared binding that every port used before
+// per-port bindings existed.
+inline const std::optional<std::string>& PortControllerButton(uint32_t port, size_t index) {
+    static const std::optional<std::string> empty;
+    if (port < kControllerPortCount && index < kControllerButtonKeys.size()) {
+        const auto& portValue = Get().controllerPortButtons[port][index];
+        if (portValue) {
+            return portValue;
+        }
+    }
+    return ControllerButton(index);
+}
+
+inline bool SetPortControllerButton(uint32_t port, size_t index, std::string value) {
+    const std::string key = PortControllerButtonKey(port, index);
+    if (key.empty()) {
+        return false;
+    }
+    Mutable().controllerPortButtons[port][index] = value;
+    return WriteSetting("controller", key, FormatString(value));
 }
 
 inline std::string ControllerExpression(const std::string& key) {
