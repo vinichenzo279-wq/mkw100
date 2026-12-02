@@ -1677,38 +1677,117 @@ extern "C" void Netplay_NameBalloonInfo_807f0044(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F0044, Netplay_NameBalloonInfo_807f0044, "Netplay_NameBalloonInfo_807f0044");
 
-// Audio::KartActor::Link(actor): when the race is set up, each kart's sound actor caches whether it is
-// a local player's (+0xE0: the kart's local flag 0x2 and a local player number >= 0, +0xB3) and, if
-// so, registers with Audio::RaceMgr::SetKartSound. Only that actor plays the 2D sounds: item
-// roulette, item use, lap and final lap, finish (joiner-h: a joiner heard the host's). During the
-// call only, the own racer's kart reads as the local one and racer 0's as not; the kart flag itself
-// is put back at once, as the race code (items, respawn, collisions) reads it.
-extern "C" void Netplay_KartActorLink_80707534(CpuContext* ctx) {
-    const uint32_t actor = ctx->gpr[3];
-    NetplayOwnTypeSwap swap;
-    const uint32_t link = ctx->gpr[4];  // the kart's link: Link stores it at +0x98 itself, first thing
-    const uint32_t pointers = NetplayGuestRam(link) ? Memory::Read32(link) : 0;
+// The race's sounds find "you" by the kart's local flag (0x2 in its settings' flags, +0x14) and the
+// local player number: each sound actor caches them when it is linked to a kart, and only a local
+// player's actors play the 2D sounds (joiner-h: a joiner heard the host's item roulette, item use,
+// lap, finish; joiner-i: still some, from the voice and object actors). During those calls only, the
+// own kart reads as the local one and racer 0's as not, with the local player numbers swapped too.
+// The kart flag is put back at once: the race code (items, respawn, collisions) reads it.
+uint32_t NetplayKartSettingsOf(uint32_t racer) {
+    const uint32_t manager = Memory::Read32(kNetplayKartManager);
+    if (!NetplayGuestRam(manager)) return 0;
+    const uint32_t karts = Memory::Read32(manager + 0x20);
+    const uint32_t kart = NetplayGuestRam(karts) ? Memory::Read32(karts + racer * 4) : 0;
+    const uint32_t pointers = NetplayGuestRam(kart) ? Memory::Read32(kart) : 0;
     const uint32_t settings = NetplayGuestRam(pointers) ? Memory::Read32(pointers + kNetplayKartSettings) : 0;
-    const uint32_t object = NetplayGuestRam(pointers) ? Memory::Read32(pointers) : 0;
-    const uint32_t player = NetplayGuestRam(object) ? Memory::Read8(object + 0x10) : 0xFF;
-    uint32_t flags = 0;
-    bool changed = false;
-    if (swap.real && NetplayGuestRam(settings) && (player == g_netplaySlot || player == Netplay::LocalRacer())) {
-        flags = Memory::Read32(settings + 0x14);
-        Memory::Write32(settings + 0x14, player == g_netplaySlot ? (flags | 0x2) : (flags & ~0x2u));
-        changed = true;
+    return NetplayGuestRam(settings) ? settings : 0;
+}
+
+struct NetplayOwnKartLocal {
+    static constexpr uint32_t kFlags = 0x14, kLocal = 0x2;
+    NetplayOwnTypeSwap type;
+    uint32_t settings[2] = {}, flags[2] = {};
+    uint32_t player = 0xFF;  // a link's racer
+    // link: a kart's link (Kart pointers*), whose kart alone may change (an actor's Link, before the
+    // kart manager lists every kart); 0: the own kart and racer 0's, from the kart manager.
+    explicit NetplayOwnKartLocal(uint32_t link) {
+        if (!type.real) return;
+        if (link) {
+            const uint32_t pointers = NetplayGuestRam(link) ? Memory::Read32(link) : 0;
+            const uint32_t object = NetplayGuestRam(pointers) ? Memory::Read32(pointers) : 0;
+            const uint32_t kartSettings = NetplayGuestRam(pointers) ? Memory::Read32(pointers + kNetplayKartSettings) : 0;
+            player = NetplayGuestRam(object) ? Memory::Read8(object + 0x10) : 0xFF;
+            if (!NetplayGuestRam(kartSettings)) return;
+            if (player == g_netplaySlot) Set(0, kartSettings, true);
+            else if (player == Netplay::LocalRacer()) Set(1, kartSettings, false);
+            return;
+        }
+        Set(0, NetplayKartSettingsOf(g_netplaySlot), true);
+        Set(1, NetplayKartSettingsOf(Netplay::LocalRacer()), false);
     }
-    MKW_GUEST_NEXT(80707534)(ctx);
-    if (changed) Memory::Write32(settings + 0x14, flags);
+    ~NetplayOwnKartLocal() {
+        for (int i = 1; i >= 0; --i) {
+            if (settings[i]) Memory::Write32(settings[i] + kFlags, flags[i]);
+        }
+    }
+    bool Changed() const { return settings[0] || settings[1]; }
+    NetplayOwnKartLocal(const NetplayOwnKartLocal&) = delete;
+    NetplayOwnKartLocal& operator=(const NetplayOwnKartLocal&) = delete;
+
+private:
+    void Set(int i, uint32_t kartSettings, bool local) {
+        if (!kartSettings) return;
+        settings[i] = kartSettings;
+        flags[i] = Memory::Read32(kartSettings + kFlags);
+        Memory::Write32(kartSettings + kFlags, local ? (flags[i] | kLocal) : (flags[i] & ~kLocal));
+    }
+};
+
+void NetplayAudioLog(const char* what, uint32_t actor, const NetplayOwnKartLocal& swap, uint32_t localAt,
+                     uint32_t playerAt) {
     static const bool log = std::getenv("MKW100_NETPLAY_VIEW_LOG") != nullptr;
     static uint32_t logged = 0;
-    if (log && logged++ < 16) {
-        RT_LOGF("netplay", "view-log audio-link: actor 0x%08X racer %u (slot %u), swapped %d, flag changed %d, actor local %u, local player %d\n",
-                actor, player, g_netplaySlot, swap.real != 0 ? 1 : 0, changed ? 1 : 0,
-                unsigned(Memory::Read8(actor + 0xE0)), int(int8_t(Memory::Read8(actor + 0xB3))));
-    }
+    if (!log || logged++ >= 48) return;
+    RT_LOGF("netplay", "view-log %s: actor 0x%08X racer %u (slot %u), swapped %d, flag changed %d, actor local %d, local player %d\n",
+            what, actor, swap.player, g_netplaySlot, swap.type.real != 0 ? 1 : 0, swap.Changed() ? 1 : 0,
+            localAt ? int(Memory::Read8(actor + localAt)) : -9,
+            playerAt ? int(int8_t(Memory::Read8(actor + playerAt))) : -9);
+}
+
+// Audio::KartActor::Link(actor, link): the kart's sound actor caches the local flag (+0xE0) and the
+// local player number (+0xB3) and, if local, registers with Audio::RaceMgr::SetKartSound. Link stores
+// the link at +0x98 itself, first thing, so it comes from the argument.
+extern "C" void Netplay_KartActorLink_80707534(CpuContext* ctx) {
+    const uint32_t actor = ctx->gpr[3];
+    NetplayOwnKartLocal swap(ctx->gpr[4]);
+    MKW_GUEST_NEXT(80707534)(ctx);
+    NetplayAudioLog("audio-kart", actor, swap, 0xE0, 0xB3);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80707534, Netplay_KartActorLink_80707534, "Netplay_KartActorLink_80707534");
+
+// Audio::CharacterActor::Link(actor, link): the driver's voice (item use, hits, finish).
+extern "C" void Netplay_CharacterActorLink_80863a9c(CpuContext* ctx) {
+    const uint32_t actor = ctx->gpr[3];
+    NetplayOwnKartLocal swap(ctx->gpr[4]);
+    MKW_GUEST_NEXT(80863A9C)(ctx);
+    NetplayAudioLog("audio-voice", actor, swap, 0x6FA, 0);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80863A9C, Netplay_CharacterActorLink_80863a9c, "Netplay_CharacterActorLink_80863a9c");
+
+// Audio::ObjectActor::Link(actor, link): an object's sound tied to a kart when the kart is local (item
+// box hit, the goal, Lakitu). Called in the race (Itembox::OnCollision); only the flag read changes.
+extern "C" void Netplay_ObjectActorLink_8070cda8(CpuContext* ctx) {
+    const uint32_t actor = ctx->gpr[3];
+    NetplayOwnKartLocal swap(ctx->gpr[4]);
+    MKW_GUEST_NEXT(8070CDA8)(ctx);
+    NetplayAudioLog("audio-object", actor, swap, 0, 0);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8070CDA8, Netplay_ObjectActorLink_8070cda8, "Netplay_ObjectActorLink_8070cda8");
+
+// Audio::RaceMgr::Init and Audio::RaceRSARPlayer::LoadCharacterGroups (the local drivers' voice sets):
+// both go over the karts by their local flag.
+extern "C" void Netplay_AudioRaceMgrInit_80710a00(CpuContext* ctx) {
+    NetplayOwnKartLocal swap(0);
+    MKW_GUEST_NEXT(80710A00)(ctx);
+    NetplayAudioLog("audio-init", 0, swap, 0, 0);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80710A00, Netplay_AudioRaceMgrInit_80710a00, "Netplay_AudioRaceMgrInit_80710a00");
+extern "C" void Netplay_LoadCharacterGroups_80716170(CpuContext* ctx) {
+    NetplayOwnKartLocal swap(0);
+    MKW_GUEST_NEXT(80716170)(ctx);
+    NetplayAudioLog("audio-voices", 0, swap, 0, 0);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80716170, Netplay_LoadCharacterGroups_80716170, "Netplay_LoadCharacterGroups_80716170");
 
 // CtrlRaceResult::Fill(row, place, player): called directly by the leaderboard pages (GP/VS update and
 // total, WW update). It plays the orange "this is you" animation when that player's type is 0.
