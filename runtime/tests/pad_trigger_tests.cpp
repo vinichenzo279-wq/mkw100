@@ -22,6 +22,10 @@ bool TestGamepadButton(SDL_Gamepad* gamepad, SDL_GamepadButton button) {
 }
 }
 
+// pad.cpp's runtime_log.h pulls in the real guest memory headers, which clash with
+// pad_trigger_support/memory.h; the trace macro is all pad.cpp uses from it.
+#define MKW_RUNTIME_LOG_H
+#define RT_LOGF(tag, ...) ((void)0)
 #define SDL_GetGamepadButton TestGamepadButton
 #include "../src/hle/input/pad.cpp"
 #undef SDL_GetGamepadButton
@@ -35,7 +39,17 @@ namespace MotionTrick {
 void Apply(PADStatus*) noexcept {}
 }
 
+// mkw100 hooks in PADRead: the scripted racer (--race-auto) and the Wii Remote sampler.
+namespace AutoDriver {
+void FillPad(PADStatus&) {}
+}
+
+namespace Wiimote {
+void SampleGamepads() {}
+}
+
 BOOL PADInit() { return TRUE; }
+u32 PADCount() { return PAD_CHANMAX; }  // pad.cpp's input trace
 BOOL PADReset(u32) { return TRUE; }
 BOOL PADRecalibrate(u32) { return TRUE; }
 void PADControlMotor(u32, u32) {}

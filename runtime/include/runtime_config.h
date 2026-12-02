@@ -476,6 +476,21 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
                 config.controllerExpressions[key] = value.as_string();
                 continue;
             }
+            // mkw100: [controller.gamecube1..4] / [controller.wii1..4], one F10 row's own bindings.
+            // Checked before the per-port keys below, whose filter skips every other key.
+            if (value.is_table()) {
+                for (size_t row = 0; row < config.controllerRowButtons.size(); ++row) {
+                    if (key != ControllerRowTable(row)) {
+                        continue;
+                    }
+                    for (const auto& [button, binding] : value.as_table()) {
+                        if (binding.is_string()) {
+                            config.controllerRowButtons[row][button] = binding.as_string();
+                        }
+                    }
+                }
+                continue;
+            }
             // "<button>_<port + 1>" overrides of the shared [controller] bindings. No button
             // name contains an underscore, so the last underscore always splits off the port.
             const auto split = key.find_last_of('_');
@@ -488,16 +503,6 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
                 if (button == buttonKeys[index]) {
                     config.controllerPortButtons[key[split + 1] - '1'][index] = value.as_string();
                     break;
-                }
-            }
-            for (size_t row = 0; row < config.controllerRowButtons.size(); ++row) {
-                if (key != ControllerRowTable(row) || !value.is_table()) {
-                    continue;
-                }
-                for (const auto& [button, binding] : value.as_table()) {
-                    if (binding.is_string()) {
-                        config.controllerRowButtons[row][button] = binding.as_string();
-                    }
                 }
             }
         }

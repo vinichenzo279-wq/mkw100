@@ -144,7 +144,7 @@ if(TARGET SDL3::SDL3)
     add_executable(mkw_pad_trigger_tests "${MKW_TEST_RUNTIME_DIR}/tests/pad_trigger_tests.cpp")
     target_include_directories(mkw_pad_trigger_tests PRIVATE
         "${MKW_TEST_RUNTIME_DIR}/tests/pad_trigger_support"
-        "${MKW_TEST_RUNTIME_DIR}/include" "${MKW_AURORA_DIR}/include")
+        "${MKW_TEST_RUNTIME_DIR}/include" "${MKW_TEST_RUNTIME_DIR}/src" "${MKW_AURORA_DIR}/include")
     target_compile_definitions(mkw_pad_trigger_tests PRIVATE TARGET_PC=1 AURORA)
     target_compile_features(mkw_pad_trigger_tests PRIVATE cxx_std_20)
     target_link_libraries(mkw_pad_trigger_tests PRIVATE SDL3::SDL3)
