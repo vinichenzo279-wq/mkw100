@@ -1620,13 +1620,16 @@ REGISTER_NATIVE_FUNCTION_AS(0x80531FC8, Netplay_ScreenWatches_80531fc8, "Netplay
 // has the real local type and racer 0 the CPU type, and both are put back before the call returns:
 // the race code, which runs between page updates, never sees it. The local player number (+0x5: 0 for
 // player 1, -1 for a CPU) goes with the type: the results row colours "you" by it, and a CPU's -1 as
-// an animation index crashed both joiners (fix-room3-a).
+// an animation index crashed both joiners (fix-room3-a). The hooks nest (the marker's OnUpdate calls
+// its CalculatePosition): only the outermost swaps, or the inner one swapped them back (view-a: the
+// joiner's own marker read type 1, local -1 in CalculatePosition, so the minimap still showed the host).
 struct NetplayOwnTypeSwap {
     static constexpr uint32_t kType = 0x10, kLocalPlayer = 0x5;
+    static inline bool active = false;  // game thread only
     uint32_t real = 0, own = 0, realType = 0, ownType = 0;
     uint8_t realLocal = 0, ownLocal = 0;
     NetplayOwnTypeSwap() {
-        if (!g_netplayRequested || g_netplaySlot == Netplay::LocalRacer()) return;
+        if (active || !g_netplayRequested || g_netplaySlot == Netplay::LocalRacer()) return;
         const uint32_t racedata = Memory::Read32(PlayerSlots::kRacedataGlobal);
         if (!NetplayGuestRam(racedata)) return;
         const uint32_t scenario = racedata + PlayerSlots::kScenarioOffsets[0];
@@ -1640,9 +1643,11 @@ struct NetplayOwnTypeSwap {
         Memory::Write32(own + kType, realType);
         Memory::Write8(real + kLocalPlayer, ownLocal);
         Memory::Write8(own + kLocalPlayer, realLocal);
+        active = true;
     }
     ~NetplayOwnTypeSwap() {
         if (!real) return;
+        active = false;
         Memory::Write32(real + kType, realType);
         Memory::Write32(own + kType, ownType);
         Memory::Write8(real + kLocalPlayer, realLocal);
@@ -1652,9 +1657,22 @@ struct NetplayOwnTypeSwap {
     NetplayOwnTypeSwap& operator=(const NetplayOwnTypeSwap&) = delete;
 };
 
+// Diagnostic (MKW100_NETPLAY_VIEW_LOG=1): the first calls of each own-view hook, with what the swap did.
+void NetplayViewLog(const char* what, uint32_t* count, const NetplayOwnTypeSwap& swap, uint32_t marker) {
+    static const bool log = std::getenv("MKW100_NETPLAY_VIEW_LOG") != nullptr;
+    if (!log || ++*count > 6) return;
+    const uint32_t player = marker && NetplayGuestRam(marker) ? Memory::Read8(marker + 0x1B4) : 0xFF;
+    RT_LOGF("netplay", "view-log %s #%u: marker 0x%08X player %u, slot %u, local racer %u, swapped %d, own type %u local %d\n",
+            what, *count, marker, player, g_netplaySlot, Netplay::LocalRacer(), swap.real != 0 ? 1 : (NetplayOwnTypeSwap::active ? 2 : 0),
+            swap.own ? Memory::Read32(swap.own + NetplayOwnTypeSwap::kType) : 99u,
+            swap.own ? int(int8_t(Memory::Read8(swap.own + NetplayOwnTypeSwap::kLocalPlayer))) : 99);
+}
+
 // CtrlRaceNameBalloon::UpdateInfo: called directly by its OnUpdate.
 extern "C" void Netplay_NameBalloonInfo_807f0044(CpuContext* ctx) {
     NetplayOwnTypeSwap swap;
+    static uint32_t viewLogCount = 0;
+    NetplayViewLog("balloon", &viewLogCount, swap, 0);
     MKW_GUEST_NEXT(807F0044)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F0044, Netplay_NameBalloonInfo_807f0044, "Netplay_NameBalloonInfo_807f0044");
@@ -1663,6 +1681,8 @@ REGISTER_NATIVE_WRAPPER_AS(0x807F0044, Netplay_NameBalloonInfo_807f0044, "Netpla
 // total, WW update). It plays the orange "this is you" animation when that player's type is 0.
 extern "C" void Netplay_ResultFill_807f5fec(CpuContext* ctx) {
     NetplayOwnTypeSwap swap;
+    static uint32_t viewLogCount = 0;
+    NetplayViewLog("result-fill", &viewLogCount, swap, 0);
     MKW_GUEST_NEXT(807F5FEC)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F5FEC, Netplay_ResultFill_807f5fec, "Netplay_ResultFill_807f5fec");
@@ -1677,16 +1697,22 @@ constexpr uint32_t kNetplayMapUpdateNative = 0x819FF210, kNetplayMapPositionNati
                    kNetplayMapInitNative = 0x819FF218;
 extern "C" void Netplay_MapUpdate(CpuContext* ctx) {
     NetplayOwnTypeSwap swap;
+    static uint32_t viewLogCount = 0;
+    NetplayViewLog("map-update", &viewLogCount, swap, ctx->gpr[3]);
     MKW_GUEST_FUNC(807EB250)(ctx);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x819FF210, Netplay_MapUpdate, "Netplay_MapUpdate");
 extern "C" void Netplay_MapPosition(CpuContext* ctx) {
     NetplayOwnTypeSwap swap;
+    static uint32_t viewLogCount = 0;
+    NetplayViewLog("map-position", &viewLogCount, swap, ctx->gpr[3]);
     MKW_GUEST_FUNC(807EB3CC)(ctx);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x819FF214, Netplay_MapPosition, "Netplay_MapPosition");
 extern "C" void Netplay_MapInit(CpuContext* ctx) {
     NetplayOwnTypeSwap swap;
+    static uint32_t viewLogCount = 0;
+    NetplayViewLog("map-init", &viewLogCount, swap, ctx->gpr[3]);
     MKW_GUEST_FUNC(807EAECC)(ctx);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x819FF218, Netplay_MapInit, "Netplay_MapInit");
