@@ -30,6 +30,7 @@
 
 #include "abi_bridge.h"
 #include "boot_race.h"
+#include "guest_abi/player_slots.h"
 #include "guest_function_imports.h"
 #include "local_vs.h"
 #include "memory.h"
@@ -1444,6 +1445,9 @@ extern "C" void Netplay_CanRaceEnd(CpuContext* ctx) {
 }
 REGISTER_NATIVE_FUNCTION_AS(0x819FF200, Netplay_CanRaceEnd, "Netplay_CanRaceEnd");
 
+void NetplayCameraLog(uint32_t frame);  // below, with the camera hooks
+void NetplayPatchOwnViewVtables();  // below, with the camera hooks
+
 // Input::Manager::Update (0x805238F0): once per frame, after it read the controllers into the real
 // controller holders. (RealControllerHolder::Update itself is reached only through a vtable the
 // translated game does not route through the native table.)
@@ -1458,6 +1462,7 @@ extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
     const uint32_t raceinfo = NetplayRaceinfo();
     if (g_menuRace && raceinfo && Memory::Read32(raceinfo + kNetplayRaceinfoStage) >= 1) g_menuRaceSeen = true;
     if (raceinfo) NetplayPatchRaceEnd(raceinfo);
+    if (raceinfo) NetplayPatchOwnViewVtables();
     if (g_netplayRelay && !g_netplayBarrierPassed) NetplayPing();
     if (!g_netplayBarrierPassed && raceinfo && Memory::Read32(raceinfo + kNetplayRaceinfoStage) >= 1) {
         NetplayStartBarrier();
@@ -1500,6 +1505,7 @@ extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
             }
         }
         NetplayProbe(ctx, frame);
+        NetplayCameraLog(frame);
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805238F0, Netplay_InputManagerUpdate_805238f0, "Netplay_InputManagerUpdate_805238f0");
@@ -1520,6 +1526,188 @@ extern "C" void Netplay_HolderUpdate_80521198(CpuContext* ctx) {
     MKW_GUEST_NEXT(80521198)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80521198, Netplay_HolderUpdate_80521198, "Netplay_HolderUpdate_80521198");
+
+// The camera of a client whose own racer is not its real local racer (a joiner: racer 0 is the real
+// local racer on every client, its own racer a CPU-type racer, Kart settings flags 0x1 instead of
+// 0x2). The race camera treated it as a watched racer: RaceCamera::Init links a camera to its kart
+// only when the racer's screen matches (a CPU racer has none), and the screen counted as a
+// spectator's (below). Both are presentation only; the race code never reads them.
+constexpr uint32_t kNetplayKartManager = 0x809C18F8;  // Kart::Manager*: karts at +0x20
+constexpr uint32_t kNetplayCameraPlayer = 0x9C;       // RaceCamera: s8 racer
+constexpr uint32_t kNetplayKartCamera = 0x24;         // Kart pointers: RaceCamera*
+constexpr uint32_t kNetplayKartSettings = 0x4;        // Kart pointers: settings*, flags at +0x14
+
+// The kart pointers of `camera`'s racer when it is this client's own racer and not its real local one.
+uint32_t NetplayOwnKartPointers(uint32_t camera) {
+    if (!g_netplayRequested || g_netplaySlot == Netplay::LocalRacer() || !NetplayGuestRam(camera)) return 0;
+    const int32_t racer = int8_t(Memory::Read8(camera + kNetplayCameraPlayer));
+    if (racer != int32_t(g_netplaySlot)) return 0;
+    const uint32_t manager = Memory::Read32(kNetplayKartManager);
+    if (!NetplayGuestRam(manager)) return 0;
+    const uint32_t karts = Memory::Read32(manager + 0x20);
+    const uint32_t kart = NetplayGuestRam(karts) ? Memory::Read32(karts + uint32_t(racer) * 4) : 0;
+    const uint32_t pointers = NetplayGuestRam(kart) ? Memory::Read32(kart) : 0;
+    return NetplayGuestRam(pointers) && NetplayGuestRam(Memory::Read32(pointers + kNetplayKartSettings)) ? pointers : 0;
+}
+
+// RaceCamera::Init
+extern "C" void Netplay_RaceCameraInit_805a2034(CpuContext* ctx) {
+    const uint32_t camera = ctx->gpr[3];
+    MKW_GUEST_NEXT(805A2034)(ctx);
+    const uint32_t pointers = NetplayOwnKartPointers(camera);
+    if (!pointers) return;
+    if (Memory::Read32(pointers + kNetplayKartCamera) != 0) return;
+    Memory::Write32(pointers + kNetplayKartCamera, camera);
+    RT_LOGF("netplay", "camera: follows own racer %u as a player's camera\n", g_netplaySlot);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805A2034, Netplay_RaceCameraInit_805a2034, "Netplay_RaceCameraInit_805a2034");
+
+// Diagnostic (MKW100_NETPLAY_CAMERA_LOG=1): every 300 race frames, the race camera manager's state.
+void NetplayCameraLog(uint32_t frame) {
+    static const bool log = std::getenv("MKW100_NETPLAY_CAMERA_LOG") != nullptr;
+    if (!log || frame % 300 != 0) return;
+    const uint32_t racedata = Memory::Read32(0x809BD728);
+    const uint32_t mgr = Memory::Read32(0x809C19B8);
+    const uint32_t mover = Memory::Read32(0x809C1998);
+    std::string line = "camera-log f" + std::to_string(frame);
+    char text[160];
+    std::snprintf(text, sizeof(text), " cameraMode %u gameMode %u hud0 %u mover 0x%08X(vt 0x%08X) mgr 0x%08X",
+                  NetplayGuestRam(racedata) ? Memory::Read32(racedata + 0xB74) : 0xFFFFFFFFu,
+                  NetplayGuestRam(racedata) ? Memory::Read32(racedata + 0xB70) : 0xFFFFFFFFu,
+                  NetplayGuestRam(racedata) ? unsigned(Memory::Read8(racedata + 0x20 + 0xB48 + 0x1C)) : 0xFFu, mover,
+                  NetplayGuestRam(mover) ? Memory::Read32(mover) : 0, mgr);
+    line += text;
+    if (NetplayGuestRam(mgr)) {
+        std::snprintf(text, sizeof(text), " n %u/%u b36 %02X%02X%02X%02X", Memory::Read32(mgr + 28), Memory::Read32(mgr + 32),
+                      Memory::Read8(mgr + 36), Memory::Read8(mgr + 37), Memory::Read8(mgr + 38), Memory::Read8(mgr + 39));
+        line += text;
+        const uint32_t cameras = Memory::Read32(mgr + 20);
+        for (uint32_t i = 0; i < std::min<uint32_t>(Memory::Read32(mgr + 28), 4) && NetplayGuestRam(cameras); ++i) {
+            const uint32_t camera = Memory::Read32(cameras + i * 4);
+            if (!NetplayGuestRam(camera)) continue;
+            std::snprintf(text, sizeof(text), " [cam%u vt 0x%08X racer %d f820 0x%04X b828 %u b830 %u]", i, Memory::Read32(camera),
+                          int(int8_t(Memory::Read8(camera + 156))), Memory::Read16(camera + 820), Memory::Read16(camera + 828),
+                          Memory::Read8(camera + 830));
+            line += text;
+        }
+    }
+    RT_LOGF("netplay", "%s\n", line.c_str());
+}
+
+// Racedata 0x80531FC8 (named LoadNextGPTrack in the symbol map; it is "this screen only watches"):
+// true for camera modes 2+ and when the racer shown on screen r4 (hudPlayerIds) is neither a real local
+// nor an online racer. RaceCamera::Update, its only caller, then sets camera flag 0x4 (+0x334): the
+// broadcast camera that cuts between trackside shots. A joiner's own racer is a CPU-type racer, so it
+// got that camera (joiner-c, 02.12.2026). Its own racer's screen is a player's, not a spectator's.
+extern "C" void Netplay_ScreenWatches_80531fc8(CpuContext* ctx) {
+    const uint32_t racedata = ctx->gpr[3];
+    const uint32_t screen = ctx->gpr[4];
+    if (g_netplayRequested && g_netplaySlot != Netplay::LocalRacer() && screen < 4 &&
+        Memory::Read32(racedata + 0xB74) < 2 &&  // camera mode: normal race
+        int8_t(Memory::Read8(racedata + 0xB84 + screen)) == int32_t(g_netplaySlot)) {
+        ctx->gpr[3] = 0;
+        return;
+    }
+    MKW_GUEST_FUNC(80531FC8)(ctx);
+}
+REGISTER_NATIVE_FUNCTION_AS(0x80531FC8, Netplay_ScreenWatches_80531fc8, "Netplay_ScreenWatches_80531fc8");
+
+// The race's pages find "you" by the player type (0: the real local racer): the minimap's own marker
+// (CtrlRace2DMapCharacter InitSelf, OnUpdate and CalculatePosition), the name balloons (none over your own kart,
+// CtrlRaceNameBalloon::UpdateInfo) and the results' "this is you" row (CtrlRaceResult::Fill). For a
+// joiner those showed racer 0, the host's (joiner-c), and the orange results row went to the bot
+// host (joiner-d). During those calls only, the joiner's own racer
+// has the real local type and racer 0 the CPU type, and both are put back before the call returns:
+// the race code, which runs between page updates, never sees it. The local player number (+0x5: 0 for
+// player 1, -1 for a CPU) goes with the type: the results row colours "you" by it, and a CPU's -1 as
+// an animation index crashed both joiners (fix-room3-a).
+struct NetplayOwnTypeSwap {
+    static constexpr uint32_t kType = 0x10, kLocalPlayer = 0x5;
+    uint32_t real = 0, own = 0, realType = 0, ownType = 0;
+    uint8_t realLocal = 0, ownLocal = 0;
+    NetplayOwnTypeSwap() {
+        if (!g_netplayRequested || g_netplaySlot == Netplay::LocalRacer()) return;
+        const uint32_t racedata = Memory::Read32(PlayerSlots::kRacedataGlobal);
+        if (!NetplayGuestRam(racedata)) return;
+        const uint32_t scenario = racedata + PlayerSlots::kScenarioOffsets[0];
+        real = PlayerSlots::PlayerAddress(racedata, scenario, Netplay::LocalRacer());
+        own = PlayerSlots::PlayerAddress(racedata, scenario, g_netplaySlot);
+        realType = Memory::Read32(real + kType);
+        ownType = Memory::Read32(own + kType);
+        realLocal = Memory::Read8(real + kLocalPlayer);
+        ownLocal = Memory::Read8(own + kLocalPlayer);
+        Memory::Write32(real + kType, ownType);
+        Memory::Write32(own + kType, realType);
+        Memory::Write8(real + kLocalPlayer, ownLocal);
+        Memory::Write8(own + kLocalPlayer, realLocal);
+    }
+    ~NetplayOwnTypeSwap() {
+        if (!real) return;
+        Memory::Write32(real + kType, realType);
+        Memory::Write32(own + kType, ownType);
+        Memory::Write8(real + kLocalPlayer, realLocal);
+        Memory::Write8(own + kLocalPlayer, ownLocal);
+    }
+    NetplayOwnTypeSwap(const NetplayOwnTypeSwap&) = delete;
+    NetplayOwnTypeSwap& operator=(const NetplayOwnTypeSwap&) = delete;
+};
+
+// CtrlRaceNameBalloon::UpdateInfo: called directly by its OnUpdate.
+extern "C" void Netplay_NameBalloonInfo_807f0044(CpuContext* ctx) {
+    NetplayOwnTypeSwap swap;
+    MKW_GUEST_NEXT(807F0044)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807F0044, Netplay_NameBalloonInfo_807f0044, "Netplay_NameBalloonInfo_807f0044");
+
+// CtrlRace2DMapCharacter::InitSelf: when the race's pages are built, each minimap marker takes the
+// "player" look by its racer's local player number (joiner-e: the joiner's marker was the host's).
+extern "C" void Netplay_MapCharacterInit_807eaecc(CpuContext* ctx) {
+    NetplayOwnTypeSwap swap;
+    MKW_GUEST_NEXT(807EAECC)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807EAECC, Netplay_MapCharacterInit_807eaecc, "Netplay_MapCharacterInit_807eaecc");
+
+// CtrlRaceResult::Fill(row, place, player): called directly by the leaderboard pages (GP/VS update and
+// total, WW update). It plays the orange "this is you" animation when that player's type is 0.
+extern "C" void Netplay_ResultFill_807f5fec(CpuContext* ctx) {
+    NetplayOwnTypeSwap swap;
+    MKW_GUEST_NEXT(807F5FEC)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807F5FEC, Netplay_ResultFill_807f5fec, "Netplay_ResultFill_807f5fec");
+
+// The others are reached only through their vtables (a native hook on the function itself never
+// fires): NetplayPatchOwnViewVtables points those vtable slots at these free native addresses.
+constexpr uint32_t kNetplayMapUpdate = 0x807EB250, kNetplayMapPosition = 0x807EB3CC;
+constexpr uint32_t kNetplayMapUpdateNative = 0x819FF210, kNetplayMapPositionNative = 0x819FF214;
+extern "C" void Netplay_MapUpdate(CpuContext* ctx) {
+    NetplayOwnTypeSwap swap;
+    MKW_GUEST_FUNC(807EB250)(ctx);
+}
+REGISTER_NATIVE_FUNCTION_AS(0x819FF210, Netplay_MapUpdate, "Netplay_MapUpdate");
+extern "C" void Netplay_MapPosition(CpuContext* ctx) {
+    NetplayOwnTypeSwap swap;
+    MKW_GUEST_FUNC(807EB3CC)(ctx);
+}
+REGISTER_NATIVE_FUNCTION_AS(0x819FF214, Netplay_MapPosition, "Netplay_MapPosition");
+
+// Once per game: the static vtables (in the main DOL's data) that hold those two functions.
+void NetplayPatchOwnViewVtables() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    uint32_t patched = 0;
+    for (uint32_t address = 0x80880000; address < 0x80900000; address += 4) {
+        const uint32_t entry = Memory::Read32(address);
+        const uint32_t native = entry == kNetplayMapUpdate     ? kNetplayMapUpdateNative
+                                : entry == kNetplayMapPosition ? kNetplayMapPositionNative
+                                                               : 0;
+        if (native) {
+            Memory::Write32(address, native);
+            ++patched;
+        }
+    }
+    RT_LOGF("netplay", "own view: %u page vtable slot(s) find \"you\" by this client's own racer\n", patched);
+}
 
 bool Netplay::ParseArgument(std::string_view arg) {
     if (arg.starts_with("--netplay-slot=")) {
@@ -1847,6 +2035,13 @@ uint32_t Netplay::RouteSection(uint32_t id) {
         RT_LOGF("netplay", "online button (section 0x%02X): the netplay panel opens\n", id);
         std::lock_guard lock(g_panelMutex);
         g_panelOpenRequest = true;
+        return kNetplaySectionMainMenu;
+    }
+    if (g_room.open && g_room.menu && (id < kNetplaySectionMainMenuFirst || id > kNetplaySectionMainMenuLast)) {
+        // A room waits in the main menu. Left idle there, the game goes back to the title screen and
+        // on to its demo race (joiner-d: the bot host played the demo after ~7 minutes and the race
+        // oracle closed it, so nobody could join). Its own races go through g_menuRace above.
+        RT_LOGF("netplay", "the room stays in the main menu (section 0x%02X wanted)\n", id);
         return kNetplaySectionMainMenu;
     }
     return id;
