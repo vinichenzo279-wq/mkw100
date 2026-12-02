@@ -5,6 +5,10 @@
 
 #include <algorithm>
 
+// mkw100's game-thread vertex-layout follower (gx_dl.cpp / gx_vertex.cpp) stays off here.
+bool GxFollowLayoutLoads() { return false; }
+void GameFifoBytes(const uint8_t*, size_t) {}
+
 namespace aurora::gfx::testing {
 extern std::vector<uint8_t> storageData;
 }

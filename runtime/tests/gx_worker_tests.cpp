@@ -7,6 +7,10 @@
 #include <functional>
 #include <stdexcept>
 
+// mkw100's game-thread vertex-layout follower (gx_dl.cpp / gx_vertex.cpp) stays off here.
+bool GxFollowLayoutLoads() { return false; }
+void GameFifoBytes(const uint8_t*, size_t) {}
+
 namespace PerfStats {
 bool Enabled() noexcept { return false; }
 void AddWait(std::chrono::steady_clock::duration) noexcept {}
