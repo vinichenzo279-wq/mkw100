@@ -1677,6 +1677,39 @@ extern "C" void Netplay_NameBalloonInfo_807f0044(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F0044, Netplay_NameBalloonInfo_807f0044, "Netplay_NameBalloonInfo_807f0044");
 
+// Audio::KartActor::Link(actor): when the race is set up, each kart's sound actor caches whether it is
+// a local player's (+0xE0: the kart's local flag 0x2 and a local player number >= 0, +0xB3) and, if
+// so, registers with Audio::RaceMgr::SetKartSound. Only that actor plays the 2D sounds: item
+// roulette, item use, lap and final lap, finish (joiner-h: a joiner heard the host's). During the
+// call only, the own racer's kart reads as the local one and racer 0's as not; the kart flag itself
+// is put back at once, as the race code (items, respawn, collisions) reads it.
+extern "C" void Netplay_KartActorLink_80707534(CpuContext* ctx) {
+    const uint32_t actor = ctx->gpr[3];
+    NetplayOwnTypeSwap swap;
+    const uint32_t link = ctx->gpr[4];  // the kart's link: Link stores it at +0x98 itself, first thing
+    const uint32_t pointers = NetplayGuestRam(link) ? Memory::Read32(link) : 0;
+    const uint32_t settings = NetplayGuestRam(pointers) ? Memory::Read32(pointers + kNetplayKartSettings) : 0;
+    const uint32_t object = NetplayGuestRam(pointers) ? Memory::Read32(pointers) : 0;
+    const uint32_t player = NetplayGuestRam(object) ? Memory::Read8(object + 0x10) : 0xFF;
+    uint32_t flags = 0;
+    bool changed = false;
+    if (swap.real && NetplayGuestRam(settings) && (player == g_netplaySlot || player == Netplay::LocalRacer())) {
+        flags = Memory::Read32(settings + 0x14);
+        Memory::Write32(settings + 0x14, player == g_netplaySlot ? (flags | 0x2) : (flags & ~0x2u));
+        changed = true;
+    }
+    MKW_GUEST_NEXT(80707534)(ctx);
+    if (changed) Memory::Write32(settings + 0x14, flags);
+    static const bool log = std::getenv("MKW100_NETPLAY_VIEW_LOG") != nullptr;
+    static uint32_t logged = 0;
+    if (log && logged++ < 16) {
+        RT_LOGF("netplay", "view-log audio-link: actor 0x%08X racer %u (slot %u), swapped %d, flag changed %d, actor local %u, local player %d\n",
+                actor, player, g_netplaySlot, swap.real != 0 ? 1 : 0, changed ? 1 : 0,
+                unsigned(Memory::Read8(actor + 0xE0)), int(int8_t(Memory::Read8(actor + 0xB3))));
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80707534, Netplay_KartActorLink_80707534, "Netplay_KartActorLink_80707534");
+
 // CtrlRaceResult::Fill(row, place, player): called directly by the leaderboard pages (GP/VS update and
 // total, WW update). It plays the orange "this is you" animation when that player's type is 0.
 extern "C" void Netplay_ResultFill_807f5fec(CpuContext* ctx) {
