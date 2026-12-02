@@ -675,6 +675,10 @@ inline RuntimeUserConfig& Mutable() {
     return const_cast<RuntimeUserConfig&>(Get());
 }
 
+inline constexpr std::array<std::string_view, 12> kControllerButtonKeys = {
+    "a", "b", "x", "y", "start", "z", "l", "r", "up", "down", "left", "right",
+};
+
 inline const std::optional<std::string>& ControllerButton(size_t index) {
     static const std::optional<std::string> empty;
     return index < Get().controllerButtons.size() ? Get().controllerButtons[index] : empty;
