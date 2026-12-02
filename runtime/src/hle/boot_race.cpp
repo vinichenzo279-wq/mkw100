@@ -186,6 +186,10 @@ void SetUpMenuScenario(uint32_t course) {
     if (g_locals > g_players || (g_locals > 1 && g_gp)) {
         throw std::invalid_argument("--race-locals: at most --race-players, and not with --race-gp (1P only)");
     }
+    // Netplay: the real local racer is Netplay::LocalRacer (racer 0); every other human is a CPU-type
+    // racer fed by netplay.
+    const bool netplayOwn = Netplay::Active() && g_locals == 1;
+    const uint32_t localRacer = netplayOwn ? Netplay::LocalRacer() : 0;
     // Players 12+ live in the overflow slots (guest_abi/player_slots.h); the roster repeats.
     for (uint32_t i = 0; i < std::max(g_players, kPlayerCount); ++i) {
         const uint32_t player = PlayerSlots::PlayerAddress(racedata, scenario, i);
@@ -194,7 +198,10 @@ void SetUpMenuScenario(uint32_t course) {
         Memory::Write32(player + kPlayerKartOffset, racer.kart);
         Memory::Write32(player + kPlayerCharacterOffset, racer.character);
         Memory::Write32(player + kPlayerTypeOffset,
-                        i >= g_players ? kPlayerNone : i < g_locals ? kPlayerRealLocal : kPlayerCpu);
+                        i >= g_players                ? kPlayerNone
+                        : netplayOwn                  ? (i == localRacer ? kPlayerRealLocal : kPlayerCpu)
+                        : i < g_locals                ? kPlayerRealLocal
+                                                      : kPlayerCpu);
         // 2: no team, as the game's menu stores it outside team modes (0 made everyone red).
         Memory::Write32(player + kPlayerTeamOffset, g_teams || g_battle ? i % 2 : 2);
     }
@@ -424,24 +431,37 @@ uint32_t Section() {
     return RaceSection();
 }
 
+// No controller expected for player 1 (a headless --boot-menu game; a player always has one): the
+// GameCube pad on port 1, as the boot race binds it, or the race waits for one at its start. Done at
+// the menu race's start, again at InitScreens, and at the race's controller check: something on the
+// way into the race can clear it (joiner-a: a real gamepad plugged into the PC), and the bot's race
+// then waited on "connect a controller" while everyone else waited on the bot.
+static bool BindMenuRacePad(CpuContext* ctx, const char* where) {
+    const uint32_t sectionMgr = Memory::Read32(MKW_GADDR(809C1E38));
+    if (sectionMgr == 0 || Memory::Read32(sectionMgr + kSectionPadOffset + 4) != 0) return false;
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = sectionMgr + kSectionPadOffset;
+    ctx->gpr[4] = 0;
+    ctx->gpr[5] = kFirstGcnControllerId;
+    MKW_GUEST_FUNC(8061B490)(ctx);
+    ctx->gpr[3] = sectionMgr + kSectionPadOffset;
+    MKW_GUEST_FUNC(8061B5A4)(ctx);
+    *ctx = saved;
+    static uint32_t logged = 0;
+    if (++logged <= 20) {
+        RT_LOGF("boot-race", "netplay: no controller for player 1 (%s); GameCube pad on port 1 (id 0x%X)\n", where,
+                Memory::Read32(sectionMgr + kSectionPadOffset + 4));
+    }
+    return true;
+}
+
 bool StartMenuRace(CpuContext* ctx) {
     const uint32_t sectionMgr = Memory::Read32(MKW_GADDR(809C1E38));
     if (!g_course || sectionMgr == 0) return false;
     SetUpMenuScenario(*g_course);
     const uint32_t section = RaceSection();
     const CpuContext saved = *ctx;
-    // No controller expected for player 1 (a headless --boot-menu game; a player always has one):
-    // the GameCube pad on port 1, as the boot race binds it, or the race waits for one at its start.
-    if (Memory::Read32(sectionMgr + kSectionPadOffset + 4) == 0) {
-        ctx->gpr[3] = sectionMgr + kSectionPadOffset;
-        ctx->gpr[4] = 0;
-        ctx->gpr[5] = kFirstGcnControllerId;
-        MKW_GUEST_FUNC(8061B490)(ctx);
-        ctx->gpr[3] = sectionMgr + kSectionPadOffset;
-        MKW_GUEST_FUNC(8061B5A4)(ctx);
-        RT_LOGF("boot-race", "netplay: no controller for player 1; GameCube pad on port 1 (id 0x%X)\n",
-                Memory::Read32(sectionMgr + kSectionPadOffset + 4));
-    }
+    BindMenuRacePad(ctx, "race start");
     // SectionMgr::SetNextSection(this, id, animDirection), then RequestSceneChange(this, delay, fade
     // colour), as a menu page leaves for the race (Pulsar's MiscNetwork.cpp does the same).
     ctx->gpr[3] = sectionMgr;
@@ -626,6 +646,7 @@ extern "C" void RacedataScenario_InitScreens_8052f4e8(CpuContext* ctx) {
         const uint32_t scenario = ctx->gpr[3];
         if (g_course) {
             const uint32_t sectionMgr = Memory::Read32(MKW_GADDR(809C1E38));
+            if (Netplay::AutoMenu()) BootRace::BindMenuRacePad(ctx, "InitScreens");
             if (sectionMgr && Memory::Read32(sectionMgr + kSectionPadOffset + 4) == kFirstGcnControllerId) {
                 // InputManager is reset during the transition into a race.
                 // Restore the selected binding before InitScreens reads its type.
@@ -736,6 +757,11 @@ REGISTER_NATIVE_FUNCTION_AS(0x8052F924, RacedataScenario_InitRng_8052f924, "Race
 extern "C" void SectionPad_GetFirstDeactivatedPad_8061b9bc(CpuContext* ctx) {
     const uint32_t sectionPad = ctx->gpr[3];
     MKW_GUEST_FUNC(8061B9BC)(ctx);
+    // A headless room bot's player 1 lost its pad: bind it again instead of pausing for one.
+    if (g_course && !g_cpuDriven && Netplay::AutoMenu() && ctx->gpr[3] == 0 && BootRace::BindMenuRacePad(ctx, "controller check")) {
+        ctx->gpr[3] = sectionPad;
+        MKW_GUEST_FUNC(8061B9BC)(ctx);
+    }
     if (g_course && !g_cpuDriven) {
         static uint32_t calls = 0;
         static uint32_t previous = 0xFFFFFFFEu;

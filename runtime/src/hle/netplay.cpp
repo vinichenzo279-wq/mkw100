@@ -14,8 +14,8 @@
 // - after Input::Manager::Update (0x805238F0) filled holder 0, the local racer's: after the game read this
 //   client's controller, its fresh state is recorded for frame F + delay and sent (last kSendWindow
 //   frames, so a lost datagram is covered by the next). Then the client waits until every human's
-//   state for F is known, and writes slot 0's into holder 0 (racer 0 is the one real local racer on
-//   every client).
+//   state for F is known, and writes the real local racer's into holder 0 (Netplay::LocalRacer:
+//   racer 0 on every client; making each client's own racer its real local one desyncs).
 // - every other human h drives racer h, a CPU-type racer that boot_race.cpp's IsCPU hooks report as
 //   not CPU-controlled, so the kart reads its holder like a human's. Netplay pushes human h's state
 //   into that holder each frame, and ControllerHolder::Update (0x80521198) skips the AI's update.
@@ -83,6 +83,7 @@ constexpr uint32_t kNetplayStateBytes = 0x14;
 
 static_assert(kNetplayStateBytes == NetplayWire::kStateBytes);
 constexpr uint32_t kNetplaySlots = NetplayWire::kSlots;
+constexpr uint32_t kNetplayRealRacers = 12;  // racers 0-11: the scenario's own player slots
 constexpr uint32_t kNetplayRing = 512;  // frames kept per slot
 constexpr uint32_t kNetplaySendWindow = NetplayWire::kSendWindow;
 constexpr uint32_t kNetplayMaxDelay = 60;
@@ -612,6 +613,10 @@ bool NetplayRacing(uint32_t raceinfo) {
     return stage == kNetplayStageRace || (stage == kNetplayStageCountdown && !raceOnly);
 }
 
+bool NetplayHumanRacer(uint32_t racer) {
+    return racer < g_netplayHumans && g_netplayHuman[racer];
+}
+
 uint32_t NetplayHolderOf(uint32_t raceinfo, uint32_t slot) {
     const uint32_t players = Memory::Read32(raceinfo + kNetplayRaceinfoPlayers);
     if (!NetplayGuestRam(players)) return 0;
@@ -662,7 +667,7 @@ void NetplayProbe(CpuContext* ctx, uint32_t frame) {
         const uint32_t players = Memory::Read32(im + 0x14);
         uint32_t early = 0, total = 0;
         for (uint32_t r = 1; r < given.size(); ++r) {
-            if (!given[r] || !Netplay::IsRemoteHuman(r)) continue;
+            if (!given[r] || !NetplayHumanRacer(r)) continue;
             ++total;
             early += Memory::Read32(players + r * 0x248 + 0x88 + 4) != uint32_t(give);
         }
@@ -677,11 +682,11 @@ void NetplayProbe(CpuContext* ctx, uint32_t frame) {
     const uint32_t karts = NetplayGuestRam(Memory::Read32(0x809C18F8)) ? Memory::Read32(Memory::Read32(0x809C18F8) + 0x20) : 0;
     if (!NetplayGuestRam(items)) return;
     given.resize(count, 0);
-    uint32_t used[3] = {}, had[3] = {};  // local racer 0, remote humans, CPUs
+    uint32_t used[3] = {}, had[3] = {};  // slot 0's racer, the other humans, CPUs (the same on every client)
     for (uint32_t r = 0; r < count; ++r) {
         const uint32_t item = items + r * 0x248;
         const uint32_t held = Memory::Read32(item + 0x88 + 4);
-        const uint32_t kind = r == 0 ? 0 : (Netplay::IsRemoteHuman(r) ? 1 : 2);
+        const uint32_t kind = r == 0 ? 0 : (NetplayHumanRacer(r) ? 1 : 2);
         if (given[r]) {
             ++had[kind];
             if (held != uint32_t(give)) ++used[kind];
@@ -1478,15 +1483,16 @@ extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
         NetplayResolve(frame);
         if (g_netplayRelay && frame % kNetplayCheckFrames == 0) NetplaySendCheck(frame);
     }
-    // Holder 0 is racer 0's, the one real local racer on every client.
-    const NetplayState state = NetplayStateFor(0);
+    // Holder 0 is the one real local racer's (Netplay::LocalRacer: this client's own, or racer 0).
+    const uint32_t real = Netplay::LocalRacer();
+    const NetplayState state = NetplayStateFor(real);
     NetplayWriteState(holder, state);
-    NetplayTrace(frame, "real", 0, state);
+    NetplayTrace(frame, "real", real, state);
     // Every other human drives a CPU-type racer that the game treats as not CPU-controlled (no AI;
     // boot_race.cpp's IsCPU hooks), so nothing else updates its holder: one frame of input each.
     if (newFrame) {
-        for (uint32_t slot = 1; slot < g_netplayHumans; ++slot) {
-            if (!g_netplayHuman[slot]) continue;
+        for (uint32_t slot = 0; slot < g_netplayHumans; ++slot) {
+            if (!g_netplayHuman[slot] || slot == real) continue;
             if (const uint32_t remote = NetplayHolderOf(raceinfo, slot)) {
                 const NetplayState remoteState = NetplayStateFor(slot);
                 NetplayPushState(remote, remoteState);
@@ -1508,7 +1514,7 @@ extern "C" void Netplay_HolderUpdate_80521198(CpuContext* ctx) {
         const uint32_t raceinfo = NetplayRaceinfo();
         if (NetplayRacing(raceinfo) && g_netplayLastFrame != UINT32_MAX) {
             const uint32_t slot = NetplayHumanForHolder(raceinfo, holder);
-            if (slot != UINT32_MAX && slot != 0) return;  // a remote human's: netplay feeds it
+            if (slot != UINT32_MAX && slot != Netplay::LocalRacer()) return;  // a remote human's: netplay feeds it
         }
     }
     MKW_GUEST_NEXT(80521198)(ctx);
@@ -1685,8 +1691,17 @@ uint32_t Netplay::LocalSlot() {
     return g_netplaySlot;
 }
 
+uint32_t Netplay::LocalRacer() {
+    // MKW100_NETPLAY_OWN_RACER=1 (experiment): each client's own racer is its real local one. It
+    // desyncs (own-cd-a, own-lobby-a, own-room-a, 02.12.2026): the CPUs' driving depends on where the
+    // real local racer is (racers 3 and 5 of 8 differed from the first race frame), and the joiner's
+    // own racer never moved. So racer 0 stays the real local racer on every client.
+    static const bool own = std::getenv("MKW100_NETPLAY_OWN_RACER") != nullptr;
+    return own && g_netplaySlot < kNetplayRealRacers ? g_netplaySlot : 0;
+}
+
 bool Netplay::IsRemoteHuman(uint32_t racer) {
-    return g_netplayRequested && racer != 0 && racer < g_netplayHumans && g_netplayHuman[racer];
+    return g_netplayRequested && racer != Netplay::LocalRacer() && racer < g_netplayHumans && g_netplayHuman[racer];
 }
 
 bool Netplay::RaceSceneRunning() {

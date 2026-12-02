@@ -51,6 +51,10 @@ bool ParseArgument(std::string_view arg);
 void Validate(int argc, char** argv);
 bool Active();
 uint32_t LocalSlot();
+// The race's one real local racer on this client: racer 0 (slot 0's) on every client. The others
+// watch their own racer as a CPU-type racer. MKW100_NETPLAY_OWN_RACER=1 tries each client's own
+// racer instead (it desyncs: the CPUs drive relative to the real local racer).
+uint32_t LocalRacer();
 // Netplay: the race shows only this client's racer (the 1-player section, own racer on screen 0).
 bool OwnView();
 // Racer `racer` is a human playing on another client's input (a CPU-type racer, not CPU-controlled).
