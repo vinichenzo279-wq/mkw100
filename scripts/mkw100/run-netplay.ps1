@@ -53,7 +53,12 @@ param(
     # With -Relay: the host's relay delays every datagram to and from the other clients by -Lag ms
     # each way and drops -Loss percent, like an internet link (MKW100_NETPLAY_RELAY_LAG / _LOSS).
     [ValidateRange(0, 1000)][int]$Lag = 0,
-    [ValidateRange(0, 50)][int]$Loss = 0
+    [ValidateRange(0, 50)][int]$Loss = 0,
+    # Each scripted driver holds accelerate in the countdown in its own pattern (players do; the
+    # countdown decides the start boost), so a countdown input lockstep misses desyncs the test.
+    [switch]$CountdownInput,
+    # Lockstep from the race stage only, as before 02.12.2026 (with -CountdownInput: must desync).
+    [switch]$RaceOnly
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -85,6 +90,8 @@ $env:MKW100_TEST_TRACE_FRAMES = if ($TraceFrames -gt 0) { "$TraceFrames" } else 
 $env:MKW100_TEST_FINISH = if ($FinishAt -gt 0) { "$FinishAt" } else { $null }
 $env:MKW100_NETPLAY_PROBE = if ($Probe) { '1' } else { $null }
 $env:MKW100_NETPLAY_GIVE_ITEM = if ($GiveItem -ge 0) { "$GiveItem" } else { $null }
+$env:MKW100_NETPLAY_COUNTDOWN_INPUT = if ($CountdownInput) { '1' } else { $null }
+$env:MKW100_NETPLAY_RACE_ONLY = if ($RaceOnly) { '1' } else { $null }
 $processes = @()
 $hub = $null
 if (($Lag -gt 0 -or $Loss -gt 0) -and !$Relay) { throw '-Lag and -Loss need -Relay' }

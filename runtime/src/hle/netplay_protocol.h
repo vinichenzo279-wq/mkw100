@@ -37,7 +37,7 @@ constexpr Socket kNoSocket = -1;
 #endif
 
 constexpr uint32_t kMagic = 0x504E4B4Du;  // "MKNP"
-constexpr uint8_t kVersion = 3;
+constexpr uint8_t kVersion = 4;
 constexpr uint32_t kStateBytes = 0x14;    // Input::State without its vtable
 constexpr uint32_t kSlots = 255;
 constexpr uint32_t kNoFrame = UINT32_MAX;
@@ -56,11 +56,24 @@ enum class Kind : uint8_t {
     Check = 7,     // client -> relay: newest = race frame; CheckBody
     Desync = 8,    // relay -> clients: DesyncBody
     ReadySet = 9,  // relay -> client: bitmap (32 bytes) of the humans at the start barrier
-    Ping = 10,     // client -> relay before the race: keeps the path (and a NAT mapping) open
+    Ping = 10,     // client -> relay outside the race: keeps the path (and a NAT mapping) open; count =
+                   // where the client's game is (Where)
     Room = 11,     // relay -> clients, before the start: slot = capacity (0: open), newest = members,
                    // ack = index of the first entry, count entries of RoomEntry
-    Start = 12,    // host's game -> relay -> clients: StartBody; the relay fills in every human's choice
+    Start = 12,    // host's game -> relay -> clients: StartBody; the relay fills in every human's choice,
+                   // and slot is the receiving client's (first) slot for this race
     StartAck = 13, // client -> relay: Start arrived
+    Reopen = 14,   // host's game -> relay after its race: open the room for the next race once every
+                   // game is out of the race
+    Leave = 15,    // client -> relay: the player left the room
+};
+
+// Ping.count: where the sending game is (the room shows it, and the relay reopens the room once no
+// game is still racing).
+enum class Where : uint8_t {
+    Racing = 0,    // loading or racing (and command-line clients, which never come back)
+    Finished = 1,  // its race is over (results pages)
+    Room = 2,      // in the room (the menus)
 };
 
 struct Header {
@@ -72,8 +85,11 @@ struct Header {
     uint32_t newest;
     uint32_t ack;
     uint32_t token;  // relay mode: the token the relay gave this client (0 before it has one)
+    uint8_t race;    // relay mode: the room's race number (Start gives it); race traffic of another
+                     // race (a late datagram of the last one) is dropped. 0 in direct play.
+    uint8_t reserved[3];
 };
-static_assert(sizeof(Header) == 20);
+static_assert(sizeof(Header) == 24);
 
 constexpr uint8_t kNoChoice = 0xFF;  // a racer choice left to the host's race (its roster)
 constexpr size_t kNameBytes = 16;
@@ -92,11 +108,13 @@ struct WelcomeBody {
     uint32_t reserved2;
     uint64_t build;
 };
+constexpr uint8_t kRoomTool = 1;    // RoomEntry.flags: a test tool's fake human
+constexpr uint8_t kRoomInRoom = 2;  // RoomEntry.flags: the player's game is in the room (not racing)
 struct RoomEntry {
     uint8_t slot;
     uint8_t character;
     uint8_t vehicle;
-    uint8_t tool;  // a test tool's fake human
+    uint8_t flags;  // kRoomTool, kRoomInRoom
     char name[kNameBytes];
 };
 static_assert(sizeof(RoomEntry) == 20);
@@ -130,8 +148,8 @@ struct DesyncBody {
 };
 
 inline Header MakeHeader(Kind kind, uint32_t slot, uint32_t count = 0, uint32_t newest = 0, uint32_t ack = kNoFrame,
-                         uint32_t token = 0) {
-    return Header{kMagic, kVersion, kind, uint8_t(slot), uint8_t(count), newest, ack, token};
+                         uint32_t token = 0, uint8_t race = 0) {
+    return Header{kMagic, kVersion, kind, uint8_t(slot), uint8_t(count), newest, ack, token, race, {}};
 }
 
 inline uint64_t Fnv1a(const void* data, size_t size, uint64_t hash = 0xCBF29CE484222325ull) {

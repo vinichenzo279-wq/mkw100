@@ -20,9 +20,9 @@ import struct
 import time
 
 MAGIC = 0x504E4B4D
-VERSION = 3
-# magic, version, kind, slot, count, newest race frame, ack, token (netplay_protocol.h Header)
-HEADER = struct.Struct("<IBBBBIII")
+VERSION = 4
+# magic, version, kind, slot, count, newest race frame, ack, token, race number (netplay_protocol.h Header)
+HEADER = struct.Struct("<IBBBBIIIB3x")
 RECORD = struct.Struct("<BBHI")  # slot, count, reserved, newest
 WINDOW = 16
 NO_FRAME = 0xFFFFFFFF
@@ -84,11 +84,12 @@ def main() -> int:
     sock.setblocking(False)
 
     token = 0
+    race = 0  # through a host: the race number its Start gives
     if args.join:
         # Join for every fake slot at once; build 0 marks a test tool (no exe or pack check). JoinBody:
         # build, pack, name, character, vehicle, reserved.
         body = struct.pack("<QQ16sBBH", 0, 0, b"fake human", NO_CHOICE, NO_CHOICE, 0)
-        join = HEADER.pack(MAGIC, VERSION, JOIN, first, len(slots), 0, NO_FRAME, 0) + body
+        join = HEADER.pack(MAGIC, VERSION, JOIN, first, len(slots), 0, NO_FRAME, 0, 0) + body
         deadline = time.monotonic() + 120.0
         while not token:
             if time.monotonic() > deadline:
@@ -103,7 +104,7 @@ def main() -> int:
                     break
                 if len(data) < HEADER.size:
                     continue
-                magic, version, kind, slot, count, _, _, given = HEADER.unpack_from(data)
+                magic, version, kind, slot, count, _, _, given, _ = HEADER.unpack_from(data)
                 if magic != MAGIC or version != VERSION:
                     continue
                 if kind == REFUSE:
@@ -137,7 +138,7 @@ def main() -> int:
         ack = known if args.join and known >= 0 else NO_FRAME
         for slot in slots:
             payload = b"".join(state(slot, f, args.mirror >= 0) for f in range(first_frame, upto + 1))
-            datagram = HEADER.pack(MAGIC, VERSION, INPUT, slot, count, upto, ack, token) + payload
+            datagram = HEADER.pack(MAGIC, VERSION, INPUT, slot, count, upto, ack, token, race) + payload
             for peer in peers:
                 sock.sendto(datagram, peer)
 
@@ -162,7 +163,7 @@ def main() -> int:
 
     def send_ready() -> None:
         for slot in (slots if not args.join else [first]):  # through a host, one Ready covers all its slots
-            datagram = HEADER.pack(MAGIC, VERSION, READY, slot, 0, 0, NO_FRAME, token)
+            datagram = HEADER.pack(MAGIC, VERSION, READY, slot, 0, 0, NO_FRAME, token, race)
             for peer in peers:
                 sock.sendto(datagram, peer)
 
@@ -186,15 +187,17 @@ def main() -> int:
                     break
                 if len(data) < HEADER.size:
                     continue
-                magic, version, kind, sender, count, frame, _, _ = HEADER.unpack_from(data)
+                magic, version, kind, sender, count, frame, _, _, number = HEADER.unpack_from(data)
                 if magic != MAGIC or version != VERSION:
                     continue
                 last_traffic = time.monotonic()
                 if kind == READY and not args.join:
                     send_ready()
                 elif kind == START and args.join:
-                    # The host started the race: acknowledge, or the relay keeps sending it.
-                    sock.sendto(HEADER.pack(MAGIC, VERSION, START_ACK, first, 0, 0, NO_FRAME, token), relay)
+                    # The host started the race: its race number goes on every race datagram from now.
+                    # Acknowledge, or the relay keeps sending it.
+                    race = number
+                    sock.sendto(HEADER.pack(MAGIC, VERSION, START_ACK, first, 0, 0, NO_FRAME, token, race), relay)
                 elif kind == INPUT and count > 0:
                     take(sender, count, frame, data[HEADER.size:])
                 elif kind == BUNDLE:

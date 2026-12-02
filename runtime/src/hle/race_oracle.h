@@ -7,4 +7,6 @@ namespace RaceOracle {
 // folded in each race frame; race_oracle.cpp). The same on every client of a netplay race that has
 // not desynced.
 uint64_t Trajectory();
+// Before each race of netplay's in-game room: a fresh check, as for the first race.
+void Reset();
 } // namespace RaceOracle

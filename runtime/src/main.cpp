@@ -1376,8 +1376,8 @@ int RuntimeMain(int argc, char** argv) {
         if (Netplay::Active() && !BootRace::Requested()) {
             throw std::invalid_argument("--netplay-* needs a boot race (--race, --race-auto) for now");
         }
-        if (g_headless && !BootRace::Requested()) {
-            throw std::invalid_argument("--headless needs --race[=<course id>], --race-cpu or --race-auto");
+        if (g_headless && !BootRace::Requested() && !BootRace::BootMenu()) {
+            throw std::invalid_argument("--headless needs --race[=<course id>], --race-cpu, --race-auto or --boot-menu");
         }
         if (BootRace::Lockstep() && !BootRace::Scripted()) {
             throw std::invalid_argument("--lockstep needs --race-cpu or --race-auto");

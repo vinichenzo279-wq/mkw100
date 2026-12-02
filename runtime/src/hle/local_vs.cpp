@@ -1236,26 +1236,35 @@ void PollFinishNow(CpuContext* ctx) {
     const uint32_t info = Memory::Read32(MKW_GADDR(809BD730));
     if (testFinish > 0 && BootRace::Scripted() && info >= 0x80000000u && Memory::Read32(info + 0x20) == uint32_t(testFinish))
         local_vs_detail::finishRaceNow = true;
-    // Netplay: the race ends as online races do, 30 s after the leader finished or 5:00 after the
-    // start, so a frozen or lost racer cannot hold up everyone. The rest finish in their places.
-    // Every client sees the same race, so every client ends it at the same race frame.
+    // Netplay: the race ends as online races do: once every racer but one has finished (the last
+    // place is decided), 30 s after the leader finished, or 5:00 after the start, so a frozen or lost
+    // racer cannot hold up everyone. The rest finish in their places. Every client sees the same
+    // race, so every client ends it at the same race frame.
     if (Netplay::Active() && info >= 0x80000000u) {
         static uint32_t lastInfo = 0, startFrame = 0, leaderFrame = 0;
+        static bool ended = false;
         constexpr uint32_t kAfterLeader = 30 * 60, kRaceLimit = 5 * 60 * 60;
-        if (info != lastInfo) { lastInfo = info; startFrame = 0; leaderFrame = 0; }
+        const uint32_t stage = Memory::Read32(info + 0x28);
+        // A new race: the in-game room's next race may get the same Raceinfo address.
+        if (info != lastInfo || stage < 2) { lastInfo = info; startFrame = 0; leaderFrame = 0; ended = false; }
         const uint32_t frame = Memory::Read32(info + 0x20);
-        if (Memory::Read32(info + 0x28) == 2) {  // racing
+        if (stage == 2 && !ended) {  // racing
             if (startFrame == 0) startFrame = frame;
-            if (leaderFrame == 0) {
-                const uint32_t players = Memory::Read32(info + 0xC);
-                for (uint32_t i = 0, n = local_vs_detail::RaceCount(); i < n; ++i) {
-                    const uint32_t p = Memory::Read32(players + 4 * i);
-                    if (p >= 0x80000000u && (Memory::Read32(p + 0x38) & 2)) { leaderFrame = frame; break; }
-                }
+            const uint32_t players = Memory::Read32(info + 0xC);
+            const uint32_t count = local_vs_detail::RaceCount();
+            uint32_t finished = 0;
+            for (uint32_t i = 0; i < count; ++i) {
+                const uint32_t p = Memory::Read32(players + 4 * i);
+                if (p >= 0x80000000u && (Memory::Read32(p + 0x38) & 2)) ++finished;
             }
-            if ((leaderFrame && frame == leaderFrame + kAfterLeader) || frame == startFrame + kRaceLimit) {
-                RT_LOGF("netplay", "race frame %u: %s, ending the race\n", frame,
-                        leaderFrame && frame == leaderFrame + kAfterLeader ? "30 s after the leader finished" : "5:00 limit");
+            if (leaderFrame == 0 && finished != 0) leaderFrame = frame;
+            const char* why = nullptr;
+            if (count >= 2 && finished != 0 && finished + 1 >= count) why = "every racer but one finished";
+            else if (leaderFrame && frame == leaderFrame + kAfterLeader) why = "30 s after the leader finished";
+            else if (frame == startFrame + kRaceLimit) why = "5:00 limit";
+            if (why) {
+                RT_LOGF("netplay", "race frame %u: %s, ending the race\n", frame, why);
+                ended = true;
                 local_vs_detail::finishRaceNow = true;
             }
         }

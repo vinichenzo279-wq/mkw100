@@ -16,6 +16,13 @@
 // Desync check: every client sends its race oracle trajectory hash every 120 race frames; the relay
 // compares them and tells everyone the first time a human's race differs.
 //
+// Several races (the in-game panel, netplay_panel.cpp): after its race the host's game sends Reopen;
+// once no game is still racing (each one's Ping says where it is), the relay forgets the race and
+// opens the room for the next one, with the next race number. Every race datagram carries its race
+// number, so a late one from the last race can't land in the next. Players who left (Leave, or
+// nothing heard for kGone) are dropped from the room, and at each start the slots close up (0 to
+// humans-1, the host's 0 first): Start tells each client its slot for the race.
+//
 // Tests: MKW100_NETPLAY_RELAY_LAG=<ms> delays every datagram to and from the clients other than the
 // host's own game (slot 0) by that much, one way, and MKW100_NETPLAY_RELAY_LOSS=<percent> drops that
 // share in each direction, so an internet link can be tried on one PC. Lockstep makes the race
@@ -52,6 +59,9 @@ constexpr uint32_t kResendFrames = 8;
 constexpr uint32_t kRecordMax = 48;        // states per record
 constexpr uint32_t kCheckLogEvery = 1200;  // race frames between "races agree" lines
 constexpr auto kStatsInterval = std::chrono::seconds(10);
+constexpr auto kGone = std::chrono::seconds(30);          // a client heard from no more is out of the room
+constexpr auto kStillRacing = std::chrono::seconds(10);   // a racing client quiet this long counts as done
+constexpr auto kReopenWait = std::chrono::seconds(30);    // the most a reopen waits for racing games
 
 struct Entry {
     uint32_t frame = kNoFrame;
@@ -67,6 +77,9 @@ struct Client {
     bool lagged = false;            // MKW100_NETPLAY_RELAY_LAG / _LOSS apply
     bool tool = false;              // a test tool (netplay_hub.py), not a game
     bool startAcked = false;
+    bool left = false;              // sent Leave during a race: dropped when the room reopens
+    Where where = Where::Room;
+    Clock::time_point lastHeard{};
     uint64_t bytesIn = 0, bytesOut = 0;  // since the last traffic line
 };
 
@@ -110,11 +123,13 @@ public:
         }
     }
 
+    void Stop() { stop_.store(true); }
+
     void Run() {
         std::vector<uint8_t> buffer(2048);
         auto lastFlush = Clock::now();
         auto lastStats = lastFlush;
-        for (;;) {
+        while (!stop_.load()) {
             WaitReadable(socket_, 1);
             sockaddr_in from{};
             for (int size; (size = Receive(socket_, buffer.data(), buffer.size(), from)) > 0;) {
@@ -132,6 +147,15 @@ public:
                 lastFlush = now;
             }
             RoomAndStart(now);
+            DropGone(now);
+            if (started_ && reopenAsked_ != Clock::time_point{}) {
+                bool racing = false;
+                for (const Client& client : clients_) {
+                    racing = racing || (!client.tool && !client.left && client.where == Where::Racing &&
+                                        now - client.lastHeard < kStillRacing);
+                }
+                if (!racing || now - reopenAsked_ > kReopenWait) Reopen(now);
+            }
             uint32_t known = UINT32_MAX;
             for (Client& client : clients_) {
                 Resend(client, now);
@@ -166,6 +190,13 @@ public:
                 statsFrame_ = frame;
             }
         }
+        // The host left the room: every other game leaves it too (twice: a datagram can get lost).
+        for (int i = 0; i < 2; ++i) {
+            for (const Client& client : clients_) {
+                if (!Owns(client, 0)) Refuse(client.address, false, "the host closed the room");
+            }
+        }
+        RT_LOGF("netplay-relay", "the host closed the room\n");
     }
 
 private:
@@ -231,11 +262,15 @@ private:
         Client* client = FindToken(header.token);
         if (!client) return;
         client->bytesIn += size;
+        client->lastHeard = Clock::now();
         if (!SameAddress(client->address, from)) {
             RT_LOGF("netplay-relay", "slot %u moved from %s to %s\n", client->first, Describe(client->address).c_str(),
                     Describe(from).c_str());
             client->address = from;
         }
+        // Race traffic of another race (a late datagram of the last one, or one before this start).
+        const bool raceTraffic = header.kind == Kind::Input || header.kind == Kind::Ready || header.kind == Kind::Check;
+        if (raceTraffic && (!started_ || header.race != race_)) return;
         switch (header.kind) {
         case Kind::Input:
             HandleInput(*client, header, data, size);
@@ -255,11 +290,93 @@ private:
             if (Owns(*client, 0)) HandleStart(data, size);
             break;
         case Kind::StartAck:
-            client->startAcked = true;
+            if (header.race == race_) client->startAcked = true;
+            break;
+        case Kind::Ping: {
+            const Where where = Where(std::min<uint32_t>(header.count, uint32_t(Where::Room)));
+            if (where != client->where) {
+                client->where = where;
+                roomDirty_ = true;
+            }
+            break;
+        }
+        case Kind::Reopen:
+            if (Owns(*client, 0) && started_ && reopenAsked_ == Clock::time_point{}) {
+                reopenAsked_ = Clock::now();
+                RT_LOGF("netplay-relay", "the host is back in the room; it reopens once no game is racing\n");
+            }
+            break;
+        case Kind::Leave:
+            if (!Owns(*client, 0)) {
+                RT_LOGF("netplay-relay", "slot %u (%s) left\n", client->first, members_[client->first].name.data());
+                client->left = true;
+                if (!started_) RemoveLeft();
+            }
             break;
         default:
-            break;  // Ping: only keeps the path open
+            break;
         }
+    }
+
+    // Drops the clients that left, and renumbers owner_ (an index into clients_).
+    void RemoveLeft() {
+        bool removed = false;
+        for (size_t i = clients_.size(); i-- > 0;) {
+            if (!clients_[i].left) continue;
+            for (uint32_t slot = clients_[i].first; slot < clients_[i].first + clients_[i].count; ++slot) members_[slot] = Member{};
+            clients_.erase(clients_.begin() + std::ptrdiff_t(i));
+            removed = true;
+        }
+        if (!removed) return;
+        std::fill(owner_.begin(), owner_.end(), -1);
+        for (size_t i = 0; i < clients_.size(); ++i) {
+            for (uint32_t slot = clients_[i].first; slot < clients_[i].first + clients_[i].count; ++slot) owner_[slot] = int(i);
+        }
+        roomDirty_ = true;
+    }
+
+    // In the room: a client heard from no more for kGone (its game closed) is out. The host's own game
+    // is never dropped.
+    void DropGone(Clock::time_point now) {
+        if (started_) return;
+        bool any = false;
+        for (Client& client : clients_) {
+            if (!Owns(client, 0) && !client.left && now - client.lastHeard > kGone) {
+                RT_LOGF("netplay-relay", "slot %u (%s): nothing heard for %lld s; out of the room\n", client.first,
+                        members_[client.first].name.data(),
+                        (long long)std::chrono::duration_cast<std::chrono::seconds>(kGone).count());
+                client.left = true;
+                any = true;
+            }
+        }
+        if (any) RemoveLeft();
+    }
+
+    // After a race: forget it and open the room for the next one.
+    void Reopen(Clock::time_point now) {
+        started_ = false;
+        raceStarted_ = false;
+        reopenAsked_ = {};
+        humans_ = 0;
+        if (++race_ == 0) race_ = 1;
+        for (auto& slot : ring_) std::fill(slot.begin(), slot.end(), Entry{});
+        std::fill(lowest_.begin(), lowest_.end(), kNoFrame);
+        std::fill(newest_.begin(), newest_.end(), kNoFrame);
+        std::fill(ready_.begin(), ready_.end(), false);
+        std::fill(desynced_.begin(), desynced_.end(), false);
+        checks_.clear();
+        fresh_.clear();
+        statsFrame_ = 0;
+        for (Client& client : clients_) {
+            client.ack = kNoFrame;
+            client.ackChanged = now;
+            client.startAcked = false;
+            if (!Owns(client, 0) && now - client.lastHeard > kGone) client.left = true;  // a command-line game that exited
+        }
+        RemoveLeft();
+        g_clientsKnow.store(0, std::memory_order_relaxed);
+        roomDirty_ = true;
+        RT_LOGF("netplay-relay", "the room is open again (race %u next), %zu game(s) in it\n", unsigned(race_), clients_.size());
     }
 
     uint32_t Capacity() const { return options_.humans ? std::min<uint32_t>(options_.humans, kSlots) : kSlots; }
@@ -271,8 +388,8 @@ private:
             if (now - lastStart_ < std::chrono::milliseconds(250)) return;
             lastStart_ = now;
             for (Client& client : clients_) {
-                if (client.startAcked) continue;
-                Header header = MakeHeader(Kind::Start, kAnySlot, 0, 0, kNoFrame, client.token);
+                if (client.startAcked || client.left) continue;
+                Header header = MakeHeader(Kind::Start, client.first, 0, 0, kNoFrame, client.token, race_);
                 std::memcpy(start_.data(), &header, sizeof(header));
                 Send(client, start_.data(), start_.size());
             }
@@ -284,7 +401,9 @@ private:
         std::vector<RoomEntry> entries;
         for (uint32_t slot = 0; slot < kSlots; ++slot) {
             if (owner_[slot] < 0) continue;
-            RoomEntry entry{uint8_t(slot), members_[slot].character, members_[slot].vehicle, uint8_t(members_[slot].tool), {}};
+            const Client& owner = clients_[size_t(owner_[slot])];
+            const uint8_t flags = uint8_t((members_[slot].tool ? kRoomTool : 0) | (owner.where == Where::Room ? kRoomInRoom : 0));
+            RoomEntry entry{uint8_t(slot), members_[slot].character, members_[slot].vehicle, flags, {}};
             std::memcpy(entry.name, members_[slot].name.data(), kNameBytes);
             entries.push_back(entry);
         }
@@ -294,7 +413,7 @@ private:
                 const size_t count = std::min(kPerDatagram, entries.size() - first);
                 std::vector<uint8_t> datagram(sizeof(Header) + count * sizeof(RoomEntry));
                 const Header header = MakeHeader(Kind::Room, options_.humans > 255 ? 0 : options_.humans, uint32_t(count),
-                                                 uint32_t(entries.size()), uint32_t(first), client.token);
+                                                 uint32_t(entries.size()), uint32_t(first), client.token, race_);
                 std::memcpy(datagram.data(), &header, sizeof(header));
                 std::memcpy(datagram.data() + sizeof(header), entries.data() + first, count * sizeof(RoomEntry));
                 Send(client, datagram.data(), datagram.size());
@@ -302,22 +421,36 @@ private:
         }
     }
 
-    // The host's game starts the race: every member's racer goes in, and the room closes.
+    // The host's game starts the race: the slots close up (whoever left made a gap), every member's
+    // racer goes in, and the room closes.
     void HandleStart(const uint8_t* data, size_t size) {
-        if (started_ || size < sizeof(Header) + sizeof(StartBody)) return;
+        if (started_ || reopenAsked_ != Clock::time_point{} || size < sizeof(Header) + sizeof(StartBody)) return;
         StartBody body{};
         std::memcpy(&body, data + sizeof(Header), sizeof(body));
         const size_t text = std::min<size_t>(body.textLength, size - sizeof(Header) - sizeof(body));
+        RemoveLeft();
+        std::vector<size_t> order(clients_.size());
+        for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+        std::sort(order.begin(), order.end(), [this](size_t a, size_t b) { return clients_[a].first < clients_[b].first; });
+        std::vector<Member> members(kSlots);
         uint32_t humans = 0;
-        for (uint32_t slot = 0; slot < kSlots; ++slot) {
-            if (owner_[slot] >= 0) humans = slot + 1;
-        }
-        for (uint32_t slot = 0; slot < humans; ++slot) {
-            if (owner_[slot] < 0) {
-                RT_LOGF("netplay-relay", "start refused: slot %u is empty (slots must be 0-%u)\n", slot, humans - 1);
-                return;
+        for (const size_t i : order) {
+            Client& client = clients_[i];
+            for (uint32_t k = 0; k < client.count; ++k) members[humans + k] = members_[client.first + k];
+            if (client.first != humans) {
+                RT_LOGF("netplay-relay", "slot %u is slot %u for this race\n", client.first, humans);
             }
+            client.first = humans;
+            humans += client.count;
+            client.where = Where::Racing;
+            client.startAcked = false;
         }
+        members_ = std::move(members);
+        std::fill(owner_.begin(), owner_.end(), -1);
+        for (size_t i = 0; i < clients_.size(); ++i) {
+            for (uint32_t slot = clients_[i].first; slot < clients_[i].first + clients_[i].count; ++slot) owner_[slot] = int(i);
+        }
+        if (humans == 0) return;
         body.humans = uint16_t(humans);
         body.textLength = uint16_t(text);
         start_.assign(sizeof(Header) + sizeof(body) + text + humans * 2, 0);
@@ -355,16 +488,37 @@ private:
 
     void HandleJoin(const Header& header, const uint8_t* data, size_t size, const sockaddr_in& from) {
         const bool lagged = (lagMs_ || lossPercent_) && header.slot != 0;
+        JoinBody body{};
+        std::memcpy(&body, data + sizeof(Header), std::min(size - sizeof(Header), sizeof(body)));
+        body.name[kNameBytes - 1] = 0;
+        // A member's Join again, with its token: a new name or racer for the next race (the panel's
+        // "Change racer"), taken while the room is open.
+        if (Client* member = FindToken(header.token)) {
+            member->lastHeard = Clock::now();
+            member->address = from;
+            if (!started_ && member->count == 1) {
+                Member& entry = members_[member->first];
+                if (std::memcmp(entry.name.data(), body.name, kNameBytes) != 0 || entry.character != body.character ||
+                    entry.vehicle != body.vehicle) {
+                    std::memcpy(entry.name.data(), body.name, kNameBytes);
+                    entry.character = body.character;
+                    entry.vehicle = body.vehicle;
+                    roomDirty_ = true;
+                    RT_LOGF("netplay-relay", "slot %u is now %s (racer 0x%02X:0x%02X)\n", member->first, body.name,
+                            unsigned(body.character), unsigned(body.vehicle));
+                }
+            }
+            SendWelcome(*member);
+            return;
+        }
         // A repeated Join (the Welcome was lost): the same answer.
         for (Client& client : clients_) {
             if (SameAddress(client.address, from)) {
+                client.lastHeard = Clock::now();
                 SendWelcome(client);
                 return;
             }
         }
-        JoinBody body{};
-        std::memcpy(&body, data + sizeof(Header), std::min(size - sizeof(Header), sizeof(body)));
-        body.name[kNameBytes - 1] = 0;
         if (body.build != 0 && body.build != options_.build) {
             RT_LOGF("netplay-relay", "refused %s: a different exe\n", Describe(from).c_str());
             Refuse(from, lagged, "this game's exe differs from the host's: both need the same MKW100 build");
@@ -405,6 +559,7 @@ private:
         client.first = first;
         client.count = count;
         client.ackChanged = Clock::now();
+        client.lastHeard = client.ackChanged;
         client.lagged = lagged;
         client.tool = body.build == 0;
         for (uint32_t slot = first; slot < first + count; ++slot) {
@@ -478,7 +633,7 @@ private:
         // Sends what is packed; true when anything was sent since the Packer was made.
         bool Finish() {
             if (records_ != 0) {
-                const Header header = MakeHeader(Kind::Bundle, kAnySlot, records_, 0, kNoFrame, client_.token);
+                const Header header = MakeHeader(Kind::Bundle, kAnySlot, records_, 0, kNoFrame, client_.token, relay_.race_);
                 std::memcpy(buffer_.data(), &header, sizeof(header));
                 relay_.Send(client_, buffer_.data(), buffer_.size());
                 buffer_.resize(sizeof(Header));
@@ -540,7 +695,7 @@ private:
 
     void SendReadySet(Client& client) {
         std::array<uint8_t, sizeof(Header) + 32> datagram{};
-        const Header header = MakeHeader(Kind::ReadySet, kAnySlot, 0, 0, kNoFrame, client.token);
+        const Header header = MakeHeader(Kind::ReadySet, kAnySlot, 0, 0, kNoFrame, client.token, race_);
         std::memcpy(datagram.data(), &header, sizeof(header));
         for (uint32_t slot = 0; slot < humans_; ++slot) {
             if (ready_[slot]) datagram[sizeof(Header) + slot / 8] |= uint8_t(1u << (slot % 8));
@@ -563,7 +718,7 @@ private:
                 DesyncBody body{frame, uint8_t(client.first), entry.slot, 0, hash, entry.hash};
                 std::memcpy(datagram.data() + sizeof(Header), &body, sizeof(body));
                 for (Client& other : clients_) {
-                    const Header header = MakeHeader(Kind::Desync, kAnySlot, 0, frame, kNoFrame, other.token);
+                    const Header header = MakeHeader(Kind::Desync, kAnySlot, 0, frame, kNoFrame, other.token, race_);
                     std::memcpy(datagram.data(), &header, sizeof(header));
                     Send(other, datagram.data(), datagram.size());
                 }
@@ -588,6 +743,9 @@ private:
     std::vector<bool> ready_, desynced_;
     std::vector<Member> members_;
     bool roomDirty_ = false, started_ = false;
+    std::atomic<bool> stop_{false};
+    uint8_t race_ = 1;                    // the race the room is in (or opens for next)
+    Clock::time_point reopenAsked_{};     // the host's Reopen, waiting for racing games
     uint32_t humans_ = 0;  // set at the start
     std::vector<uint8_t> start_;  // the Start datagram everyone gets (its header filled per client)
     Clock::time_point lastRoom_{}, lastStart_{};
@@ -603,10 +761,17 @@ private:
     uint32_t datagramsIn_ = 0, datagramsOut_ = 0, resends_ = 0;
 };
 
+// NetplayRelay::Start / Stop (the game thread). Plain pointers: a game that exits while hosting
+// skips their destructors (a joinable std::thread's would end the process with an error).
+Relay* g_relay = nullptr;
+std::thread* g_thread = nullptr;
+Socket g_socket = kNoSocket;
+
 } // namespace NetplayRelayDetail
 
 void NetplayRelay::Start(const Options& options) {
     using namespace NetplayRelayDetail;
+    Stop();
     uint32_t address = INADDR_ANY;
     if (options.bindHost != "0.0.0.0") {
         sockaddr_in resolved{};
@@ -621,8 +786,23 @@ void NetplayRelay::Start(const Options& options) {
     }
     RT_LOGF("netplay-relay", "hosting on %s:%u, room for %u humans, input delay %u\n", options.bindHost.c_str(), unsigned(options.port),
             options.humans ? options.humans : kSlots, options.delay);
-    auto* relay = new Relay(options, socket);  // runs until the game exits
-    std::thread([relay] { relay->Run(); }).detach();
+    g_relay = new Relay(options, socket);
+    g_thread = new std::thread([relay = g_relay] { relay->Run(); });
+    g_socket = socket;
+}
+
+void NetplayRelay::Stop() {
+    using namespace NetplayRelayDetail;
+    if (!g_relay) return;
+    g_relay->Stop();
+    g_thread->join();
+    delete g_thread;
+    delete g_relay;
+    g_thread = nullptr;
+    g_relay = nullptr;
+    Close(g_socket);
+    g_socket = kNoSocket;
+    g_clientsKnow.store(0, std::memory_order_relaxed);
 }
 
 uint32_t NetplayRelay::ClientsKnowUpTo() {

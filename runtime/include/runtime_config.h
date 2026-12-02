@@ -66,6 +66,10 @@ struct RuntimeUserConfig {
     std::optional<std::string> localVsTeamSizes;         // per colour, "10,0,40,..." (0 = unused)
     std::optional<uint32_t> localVsBattleRed;            // battle past 12: red team size, 0 = even
     std::optional<std::string> localVsBattleTeam;        // battle past 12: "random", "red", "blue"
+    // [netplay]: the in-game online panel's last choices (netplay_panel.cpp)
+    std::optional<std::string> netplayName, netplayJoin;
+    std::optional<uint32_t> netplayCharacter, netplayVehicle, netplayPort, netplayCourse, netplayRacers, netplayDelay;
+    std::optional<bool> netplayThisPcOnly;
     std::optional<bool> widescreen;
     std::optional<bool> forceAspect;
     bool legacyForceAspect = false;
@@ -509,6 +513,15 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsTeamSizes = FindConfigValue<std::string>(document, "local_vs", "team_sizes");
     config.localVsBattleRed = FindConfigUint(document, "local_vs", "battle_red");
     config.localVsBattleTeam = FindConfigValue<std::string>(document, "local_vs", "battle_team");
+    config.netplayName = FindConfigValue<std::string>(document, "netplay", "name");
+    config.netplayJoin = FindConfigValue<std::string>(document, "netplay", "join");
+    config.netplayCharacter = FindConfigUint(document, "netplay", "character");
+    config.netplayVehicle = FindConfigUint(document, "netplay", "vehicle");
+    config.netplayPort = FindConfigUint(document, "netplay", "port");
+    config.netplayCourse = FindConfigUint(document, "netplay", "course");
+    config.netplayRacers = FindConfigUint(document, "netplay", "racers");
+    config.netplayDelay = FindConfigUint(document, "netplay", "delay");
+    config.netplayThisPcOnly = FindConfigValue<bool>(document, "netplay", "this_pc_only");
     config.widescreen = FindConfigValue<bool>(document, "video", "widescreen");
     config.forceAspect = FindConfigValue<bool>(document, "video", "force_aspect");
     if (!config.forceAspect) {

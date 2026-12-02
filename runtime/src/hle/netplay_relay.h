@@ -16,8 +16,11 @@ struct Options {
     uint64_t pack = 0;     // hash of the host's pack name; joiners must match
     std::string packName;
 };
-// Binds the port and starts the relay thread. Throws when the port can't be bound.
+// Binds the port and starts the relay thread (stopping a running one first). Throws when the port
+// can't be bound.
 void Start(const Options& options);
+// The host leaves: every other game is told the room closed, and the thread and port are released.
+void Stop();
 // The race frame up to which every game client (not a test tool) knows every human's input; 0 while
 // one has not said yet. The host's game waits for it before it exits, since the relay goes with it.
 uint32_t ClientsKnowUpTo();

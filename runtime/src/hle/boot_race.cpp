@@ -17,6 +17,7 @@
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -141,6 +142,7 @@ uint32_t RaceSection() {
 }
 bool g_lockstep = false;
 bool g_heapCheck = false;
+std::optional<uint32_t> g_bootMenuLicense;  // --boot-menu[=LICENSE]
 
 constexpr std::string_view kPlayersOption = "--race-players=";
 
@@ -280,6 +282,18 @@ bool ParseArgument(std::string_view arg) {
         g_heapCheck = true;
         return true;
     }
+    if (arg == "--boot-menu" || arg.starts_with("--boot-menu=")) {
+        uint32_t license = 0;
+        if (arg.size() > sizeof("--boot-menu") - 1) {
+            const std::string_view text = arg.substr(sizeof("--boot-menu=") - 1);
+            const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), license);
+            if (text.empty() || ec != std::errc{} || end != text.data() + text.size() || license > 3) {
+                throw std::invalid_argument("--boot-menu expects a license from 0 to 3");
+            }
+        }
+        g_bootMenuLicense = license;
+        return true;
+    }
     if (arg.starts_with("--race-player=")) {
         // N:CHAR:VEHICLE, each decimal or 0x hex.
         std::string_view rest = arg.substr(sizeof("--race-player=") - 1);
@@ -334,6 +348,10 @@ bool ParseArgument(std::string_view arg) {
 
 bool Requested() {
     return g_course.has_value();
+}
+
+bool BootMenu() {
+    return g_bootMenuLicense.has_value();
 }
 
 std::vector<std::string> SetupArguments() {
@@ -406,6 +424,48 @@ uint32_t Section() {
     return RaceSection();
 }
 
+bool StartMenuRace(CpuContext* ctx) {
+    const uint32_t sectionMgr = Memory::Read32(MKW_GADDR(809C1E38));
+    if (!g_course || sectionMgr == 0) return false;
+    SetUpMenuScenario(*g_course);
+    const uint32_t section = RaceSection();
+    const CpuContext saved = *ctx;
+    // No controller expected for player 1 (a headless --boot-menu game; a player always has one):
+    // the GameCube pad on port 1, as the boot race binds it, or the race waits for one at its start.
+    if (Memory::Read32(sectionMgr + kSectionPadOffset + 4) == 0) {
+        ctx->gpr[3] = sectionMgr + kSectionPadOffset;
+        ctx->gpr[4] = 0;
+        ctx->gpr[5] = kFirstGcnControllerId;
+        MKW_GUEST_FUNC(8061B490)(ctx);
+        ctx->gpr[3] = sectionMgr + kSectionPadOffset;
+        MKW_GUEST_FUNC(8061B5A4)(ctx);
+        RT_LOGF("boot-race", "netplay: no controller for player 1; GameCube pad on port 1 (id 0x%X)\n",
+                Memory::Read32(sectionMgr + kSectionPadOffset + 4));
+    }
+    // SectionMgr::SetNextSection(this, id, animDirection), then RequestSceneChange(this, delay, fade
+    // colour), as a menu page leaves for the race (Pulsar's MiscNetwork.cpp does the same).
+    ctx->gpr[3] = sectionMgr;
+    ctx->gpr[4] = section;
+    ctx->gpr[5] = 0;
+    MKW_GUEST_NEXT(80635A3C)(ctx);
+    // SetNextSection keeps a pending section of higher priority; this race goes first.
+    if (Memory::Read32(sectionMgr + 0xC) != section) {
+        RT_LOGF("boot-race", "netplay: next section was 0x%02X, set to 0x%02X\n", Memory::Read32(sectionMgr + 0xC), section);
+        Memory::Write32(sectionMgr + 0xC, section);
+    }
+    ctx->gpr[3] = sectionMgr;
+    ctx->gpr[4] = 0;
+    ctx->gpr[5] = 0xFF;
+    MKW_GUEST_NEXT(80635AC8)(ctx);
+    *ctx = saved;
+    RT_LOGF("boot-race", "netplay race from the menu: section 0x%02X, course 0x%02X, %u racers\n", section, *g_course, g_players);
+    return true;
+}
+
+void EndMenuRace() {
+    g_course.reset();
+}
+
 } // namespace BootRace
 
 // ArgumentParser::parse, picks the boot section in SectionMgr::Init.
@@ -435,8 +495,54 @@ static void BindExtraLocalPads(CpuContext* ctx, uint32_t sectionMgr) {
     MKW_GUEST_FUNC(8061B5A4)(ctx);
 }
 
+// --boot-menu: the game's own developer boot arguments (NdevArgsExtractor::ExtractAllArgs reads
+// SystemManager::ndevArg: -s section, -l license, -p SectionPad controller id), as Pulsar's "boot into
+// Wiimmfi" sets them (BootIntoSection.cpp): the main menu with a license, no title screen.
+const uint32_t kSystemManager = MKW_GADDR(80386000);  // SystemManager*: ndevArg at +0x98
+constexpr uint32_t kSystemManagerNdevArg = 0x98;
+constexpr uint32_t kSectionMainMenuFromLicense = 0x43;
+constexpr uint32_t kRacedataGhost1End = 0x73F0;  // Racedata: ghosts[1] (unused at boot) ends here
+
+static void BootIntoMenu(CpuContext* ctx) {
+    const uint32_t system = Memory::Read32(kSystemManager);
+    const uint32_t racedata = Memory::Read32(MKW_GADDR(809BD728));
+    if (system < 0x80000000u || system >= 0x81800000u || racedata == 0) {
+        throw std::runtime_error("--boot-menu: SystemManager or Racedata does not exist at SectionMgr::Init");
+    }
+    char text[32];
+    std::snprintf(text, sizeof(text), "-s%u -l%u -p%u", kSectionMainMenuFromLicense, *g_bootMenuLicense, kFirstGcnControllerId);
+    const uint32_t buffer = racedata + kRacedataGhost1End - 0x40;
+    for (uint32_t i = 0; i < 0x40; ++i) Memory::Write8(buffer + i, i < std::strlen(text) ? uint8_t(text[i]) : 0);
+    const uint32_t previous = Memory::Read32(system + kSystemManagerNdevArg);
+    Memory::Write32(system + kSystemManagerNdevArg, buffer);
+    MKW_GUEST_FUNC(805B9344)(ctx);
+    Memory::Write32(system + kSystemManagerNdevArg, previous);
+    for (uint32_t i = 0; i < 0x40; ++i) Memory::Write8(buffer + i, 0);
+    // Player 1's GameCube pad, as the boot race binds it (a player always has a controller; without
+    // one the race waits at its start for one to be connected).
+    const uint32_t result = ctx->gpr[3];
+    const uint32_t sectionMgr = Memory::Read32(MKW_GADDR(809C1E38));
+    if (sectionMgr != 0) {
+        ctx->gpr[3] = sectionMgr + kSectionPadOffset;
+        ctx->gpr[4] = 0;
+        ctx->gpr[5] = kFirstGcnControllerId;
+        MKW_GUEST_FUNC(8061B490)(ctx);
+        ctx->gpr[3] = sectionMgr + kSectionPadOffset;
+        MKW_GUEST_FUNC(8061B5A4)(ctx);
+    }
+    ctx->gpr[3] = result;
+    RT_LOGF("boot-race", "booting into the main menu (section 0x%02X from \"%s\"), license %u\n", ctx->gpr[3], text,
+            *g_bootMenuLicense);
+}
+
 extern "C" void ArgumentParser_Parse_805b9344(CpuContext* ctx) {
     static bool consumed = false;
+    if (g_bootMenuLicense && !consumed) {
+        consumed = true;
+        g_course.reset();  // --race-auto picked Luigi Circuit; the room's races set their own
+        BootIntoMenu(ctx);
+        return;
+    }
     if (!g_course || consumed) {
         MKW_GUEST_FUNC(805B9344)(ctx);
         return;

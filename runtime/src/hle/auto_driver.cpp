@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include "hle/netplay.h"
 
 namespace {
 
@@ -163,13 +164,23 @@ void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
     const uint32_t raceinfo = Memory::Read32(kRaceinfoGlobal);
     const uint32_t kartManager = Memory::Read32(kKartManager);
     if (!InGuestRam(raceinfo) || !InGuestRam(kartManager)) {
-        // Outside a race: tap A so any screen waiting for a press moves on.
+        // Outside a race: tap A so any screen waiting for a press moves on. A game playing netplay's
+        // in-game room by itself waits in the main menu: a tap there would leave it.
+        if (Netplay::AutoMenu()) return;
         status.button = (g_frame / 15) % 2 == 0 ? PAD_BUTTON_A : 0;
         return;
     }
     const uint32_t stage = Memory::Read32(raceinfo + kRaceinfoStage);
     if (stage < 2) {
-        return;  // countdown: holding A early would burn out
+        // Countdown: holding A early would burn out. Netplay tests (MKW100_NETPLAY_COUNTDOWN_INPUT=1):
+        // each human holds A in its own pattern, as players do, so a countdown input that lockstep
+        // does not carry desyncs the test.
+        static const bool countdownInput = std::getenv("MKW100_NETPLAY_COUNTDOWN_INPUT") != nullptr;
+        if (countdownInput && stage == 1 && Netplay::Active()) {
+            const uint32_t frames = Memory::Read32(raceinfo + 0x20);
+            if ((frames / 24 + Netplay::LocalSlot()) % 3 == 0) status.button = PAD_BUTTON_A;
+        }
+        return;
     }
     if (stage > 2) {  // finished: tap A through the results pages
         status.button = (g_frame / 20) % 2 == 0 ? PAD_BUTTON_A : 0;

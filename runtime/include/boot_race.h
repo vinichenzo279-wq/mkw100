@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+struct CpuContext;
+
 // `--race[=<course id>]`: boot straight into a 1P VS race instead of the title screen.
 // `--race-cpu`: the same, with the local racer driven by the CPU.
 // `--race-players=N`: race with N racers (default 12); 13+ use the overflow player slots.
@@ -14,6 +16,10 @@ namespace BootRace {
 // False when `arg` is not a boot-race option; throws on a malformed one.
 bool ParseArgument(std::string_view arg);
 bool Requested();
+// `--boot-menu[=LICENSE]`: the game starts in the main menu with that save license (default 0) and a
+// GameCube pad on port 1, as after the title screen, through the game's own developer boot arguments
+// (-s -l -p). No boot race; for the in-game room's tests (--netplay-auto-*).
+bool BootMenu();
 // Netplay (a host sends its race to everyone): the race's options as arguments ParseArgument takes
 // (course, racers, mode, laps, CPU tier, racer choices), and back to the defaults before a joiner
 // parses the host's. Who drives (--race-auto, --race-cpu) and --lockstep stay.
@@ -39,4 +45,9 @@ bool Lockstep();
 bool HeapCheck();
 // The section the boot race runs in (1P VS, Team VS, battle or GP).
 uint32_t Section();
+// Netplay's in-game room: the race its host set up (the options above, from the host's Start),
+// started from the main menu like the boot race (the same menu scenario, then the race section).
+// False when no race is set up. EndMenuRace: back to no boot race once the game is in the menus again.
+bool StartMenuRace(CpuContext* ctx);
+void EndMenuRace();
 } // namespace BootRace

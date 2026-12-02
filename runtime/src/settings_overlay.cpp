@@ -1,5 +1,6 @@
 #include "settings_overlay.h"
 #include "local_vs.h"
+#include "netplay_panel.h"
 #include "hle/formula_kart.h"
 #include "hle/mod_build.h"
 #include "gx_worker.h"
@@ -1691,6 +1692,10 @@ void DrawTopBar() {
         LocalVs::DrawSettings();
         ImGui::EndMenu();
     }
+    if (ImGui::MenuItem("Online")) {
+        NetplayPanel::Open();
+        SetTopBarVisible(false);
+    }
     if (ModBuild::IsKnownFormulaKart() && ImGui::BeginMenu("Formula Kart")) {
         FormulaKart::DrawSettings();
         ImGui::EndMenu();
@@ -1816,7 +1821,8 @@ void PersistDisplayModeIfChanged() {
 
 void ApplyInputBlockState() {
     const bool blocked = controller_mapping_wizard::IsActive() || g_rebind.active ||
-                         g_exitPromptOpen || g_restartPromptOpen || g_topBarVisible || StartupScreenVisible();
+                         g_exitPromptOpen || g_restartPromptOpen || g_topBarVisible || StartupScreenVisible() ||
+                         NetplayPanel::Visible();
     PADBlockInput(blocked);
     InputBindings::SetInputBlocked(blocked);
 }
@@ -1933,6 +1939,7 @@ void Draw() noexcept {
     }
     DrawFpsOverlay();
     LocalVs::DrawHud();
+    NetplayPanel::Draw();
     DrawTopBar();
     DrawExitPrompt();
     DrawRestartPrompt();

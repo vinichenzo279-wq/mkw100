@@ -56,8 +56,8 @@ the transport, room setup and test harness built here.
   from one address (`scripts/mkw100/netplay_hub.py`'s fake humans). Through a host (below), the
   host's relay serves every other slot.
 - **Race end (01.12.2026), as online:** the race ends for everyone at the same race frame, when
-  every human has finished, 30 s after the leader finished, or 5:00 after the start, whichever
-  comes first. The rest finish in their current places (`LocalVs::PollFinishNow`). The game's own
+  every human has finished, every racer but one has finished (the last place is decided; since
+  02.12.2026), 30 s after the leader finished, or 5:00 after the start, whichever comes first. The rest finish in their current places (`LocalVs::PollFinishNow`). The game's own
   `GMDataVS::CanRaceEnd` (0x80536054) asks whether this client's local racers are done, which
   differs per client: in mirror-a client 1 left at its own racer's finish while client 0 raced on
   and waited for it. That function is only reached through the game mode's vtable, so netplay points
@@ -160,6 +160,82 @@ humans' hub) join it. `-Lag <ms>` and `-Loss <percent>` make the host's relay ho
 datagrams to and from every other client (`MKW100_NETPLAY_RELAY_LAG` / `_LOSS`), like an internet
 link.
 
+## Playing from the menus: the online panel (since 02.12.2026)
+
+No command line: start the game as usual. The main menu's online button (Nintendo WFC, 1 or 2
+players) opens the **online panel** instead of WFC, which this game can't reach; F10 > Online opens
+it too. The panel covers the main menu, whose controls are off while it shows (as with F10); use the
+mouse.
+
+- **You:** your name (15 characters) and racer: character, then a kart or bike of its weight class.
+  In a room, "Use for the next race" changes them between races.
+- **Host a room:** the UDP port (7100), "Only this PC" (two game windows on one PC, for testing:
+  nobody else can reach it) and the input delay. "Open the room" starts the relay in your game, and
+  the panel lists this PC's addresses to give the others (on Tailscale or ZeroTier, its address
+  there; with port forwarding, the public address). Reaching the host and the firewall work as above.
+- **Join a room:** the host's address, `HOST` or `HOST:PORT` (7100 when left out). "Join" asks the
+  host for a slot for up to 20 seconds; a refusal (another exe or pack, a full room, a race already
+  running) shows in red and the panel stays.
+- **The room:** every member's slot, name, racer, and whether they are in the room or still racing.
+  The host picks the course (in cup order, or random), the number of racers (players and CPUs: the
+  rest are CPUs, at least the players, at most the build's limit) and the input delay, and presses
+  "Start the race". Laps, items, CPU difficulty and teams are the host's Local VS settings (F10),
+  which every game races with; a joiner gets its own back when it leaves.
+- **The race:** every game in the room starts it from its main menu (the host's race set up as the
+  boot race sets it up, then the race section, as a menu page does), waits at the countdown for
+  everyone, and races as before. After the race its results pages count down from 15 s ("Back to
+  the room in N s" at the top), then the game leaves them by itself, as online, so nobody on them
+  holds up the room; a player can also leave them sooner with the pages' own buttons. Back in the
+  main menu the panel shows the room again. The host's room opens for the next race once no game is still
+  racing (each game tells the host where it is every second; a game quiet for 10 s counts as done,
+  and at most 30 s are waited). The host can start the next race as soon as the room is open; a
+  player still on the results pages joins that race when they get back.
+- **Leaving:** "Leave the room" tells the host; "Close the room" (the host) tells everyone, whose
+  panels show that the host closed it. A game heard from no more for 30 s is out of the room; a
+  joiner that hears nothing from the host for 30 s leaves it.
+- **Between races** players can join (until the host starts) and leave. At each start the slots
+  close up (0 to players-1, the host 0), and the start tells each game its slot for that race.
+- **Remembered** in Config.toml's `[netplay]`: name, racer, port, "Only this PC", the address last
+  joined, course, racers and input delay.
+
+How it hooks: `SectionMgr::SetNextSection` (race_oracle.cpp's wrapper, `Netplay::RouteSection`)
+turns the online sections (0x55 and 0x5A) into the main menu (0x41) and asks for the panel, and
+after a race of the room sends every section change to the main menu until it is there. The room
+runs once per game frame from `Input::Manager::Update` (`NetplayMenuFrame`), so the panel never waits
+on the network; the panel only draws (`runtime/src/netplay_panel.cpp`) and queues its actions. A race
+starts once the game is in the main menu with no section change under way: `BootRace::StartMenuRace`
+writes the menu scenario as `--race` does and calls `SetNextSection` and `RequestSceneChange`. The
+race oracle reports the race (result and trajectory lines, the desync check) but does not end the
+game. Wire format 4 adds a race number to every datagram, so a late datagram of one race can't land
+in the next, plus `Reopen` (the host is back in the room) and `Leave`; `Ping` says where the game is.
+
+**Lockstep covers the countdown (02.12.2026).** It used to run from the race stage only, so in the
+countdown racer 0 was driven by each game's own controller. The first menu play-test desynced at
+its first check: the player held accelerate in the countdown (the start boost), the bot held
+nothing. The command-line tests never showed it because every scripted driver held nothing there.
+Now lockstep starts at the first countdown frame (`MKW100_NETPLAY_RACE_ONLY=1` restores the old way
+for a before/after test), and remote humans get their own countdown input too, so they can boost.
+`run-netplay.ps1 -CountdownInput` and `run-netplay-menu.ps1 -CountdownInput` make each scripted
+driver hold accelerate in its own pattern there (`MKW100_NETPLAY_COUNTDOWN_INPUT=1`).
+
+**Play-test on one PC:** `scripts/mkw100/play-netplay-menu.ps1 -Windows 2` opens two game windows,
+each with its own copy of the stage's save and settings (host in one with "Only this PC", join
+`127.0.0.1` in the other); each run gets a new folder under `build-logs/netplay` (`-Name`, or the
+time). `-Windows 1 -Bot join` adds a headless player that waits in its own main menu, joins the
+window's room once it is open and races every race until the room closes (the host's view);
+`-Bot host` a headless host that starts a race whenever 2 players are in its room (a joiner's view:
+join `127.0.0.1` from the window).
+
+**Automated test of the room (no person needed):** `scripts/mkw100/run-netplay-menu.ps1 -Name <new>
+[-Games 2-4] [-Races 2] [-Players 12]` starts every game headless in its main menu
+(`--boot-menu[=LICENSE]`: the game's own developer boot arguments `-s -l -p`, as Pulsar's "boot into
+Wiimmfi", so no title screen), one hosts and the others join through the panel's own actions
+(`--netplay-auto-host=PORT`, `--netplay-auto-join=HOST[:PORT]`, `--netplay-auto-start=N`,
+`--netplay-auto-race=COURSE:RACERS`, `--netplay-auto-races=K`), the host starts each race from the
+main menu, the scripted drivers tap through the results, and everyone comes back to the room for
+the next race. It passes when every game raced every race and the race oracle's lines of every
+race match.
+
 ## How it worked before (protocol 1, up to 4 humans)
 
 - **Hook:** `PADRead` (`runtime/src/hle/input/pad.cpp`), after every local input source.
@@ -206,10 +282,10 @@ refuses to start while a game is running.
   at wall-clock speed, and the others are headless scripted drivers. Netplay counts as a scripted
   race (`BootRace::Scripted`), so every client takes the same paths and prints the race oracle.
 - **GameCube pad input only.** Wii Remote and Classic Controller input are not exchanged yet.
-- **Boot race only.** There is no in-game menu or track vote yet: the room is on the command line.
-  Through a host, the host's race and every player's racer are sent at the start; directly, all
-  clients must use the same `--race...` options and `[local_vs]` race settings. Always the same
-  build.
+- **Menus:** the online panel hosts and joins rooms (base-game courses, VS races; no track vote,
+  battle or GP from the panel yet). On the command line, through a host, the host's race and every
+  player's racer are sent at the start; directly, all clients must use the same `--race...` options
+  and `[local_vs]` race settings. Always the same build.
 - **Desync check at run time only through a host.** Directly, a desync is only found afterwards, by
   comparing logs.
 - **No countdown sync**, so no start boosts.
@@ -252,6 +328,13 @@ refuses to start while a game is running.
 | 01.12.2026 | The room (lobby-a): the joiner gets no race options, only `--netplay-join`; 2 clients + 6 fakes, 12 racers | passed: the joiner sees the room (8 members with names), gets the host's race at the start, and the race is the same as before (`2652a4555bd5254b`) |
 | 01.12.2026 | Own racers and a host-only option (lobby-b): host Funky Kong / Flame Runner, client 1 `--netplay-racer=0x0A:0x10`, `--race-very-hard` on the host only | passed: both games log the same race (`--race-very-hard --race-player=0:0x16:0x17 --race-player=1:0x0A:0x10`), same result on both (`ab891c3857f7fa8d`), races agree |
 | 01.12.2026 | 100 humans through the room (lobby-100) | passed: the room (100 members, 2 datagrams) and the start (100 racers) arrive; same race as relay-100 (`b01d4c1ca551786d`) |
+| 02.12.2026 | Wire format 4 and the room rewritten for the panel: the command line through a host (menu-lobby-a) and directly (menu-mesh-a), as lobby-a | passed: both the same race as before (`2652a4555bd5254b`) |
+| 02.12.2026 | The online panel: host and join from the menus, race from the main menu, back to the room | not tried yet (needs a person at the menus) |
+| 02.12.2026 | Your play-tests of the panel (menu-a, menu-c): you host, 1 bot joins | the room, the start and the way back worked, but the races split at the first check: lockstep began at the race stage, so the countdown input (start boost) was each game's own. Also: the race waited 30 s after all but one finished, and the bot's results pages held the room |
+| 02.12.2026 | Countdown in lockstep: `run-netplay -RaceOnly -CountdownInput` (cd-before-a), `-CountdownInput` (cd-after-a), lobby-a again (cd-lobby-a) | before: split at race frame 360. After: the same race on both (`e3cd9bc633793b17`). lobby-a unchanged (`2652a4555bd5254b`). Every earlier test matched only because the scripted driver presses nothing in the countdown |
+| 02.12.2026 | Room test, headless (`run-netplay-menu.ps1`, roomtest-a, b): 2 games boot into the main menu, host and join, 2 races | stuck at the first race start: the menu-started race had no controller bound for player 1, so it waited on "connect a controller". Fixed: `StartMenuRace` binds the GameCube pad when none is expected |
+| 02.12.2026 | Same (roomtest-c) | both races the same on both games, both games back in the room after each, race end at "all but one finished" (race frames 2547, 2537). But the host's game then left: room datagrams are not read during a race, so it counted the race as 30 s of silence from the host. Fixed: the silence clock restarts after each race |
+| 02.12.2026 | Same (roomtest-d) | passed: both games boot into the main menu, host and join, race twice and leave the room cleanly (exit 0). Same races on both: race 1 `468647a99fb12112`, race 2 `d4be48a31a65cb79` |
 
 3-4 headless clients on one PC are slow (about 7 race frames/s here, 14.8 GB RAM and an integrated
 GPU: every client draws a 3-4 player split screen). `run-netplay.ps1 -Laps 1 -Render30 -FinishAt 4200`
@@ -281,10 +364,9 @@ the same input reaches both clients.
 3. ~~Past 4 humans~~ (protocol 2, 30.11.2026), ~~a host relay for other PCs and a run-time desync
    check~~ (01.12.2026, one PC only).
 4. The in-game online menu. Done: the room, the host's race sent to everyone, each player's own
-   racer (command line, 01.12.2026). Next: the game's online button opens a Host / Join panel, the
-   host picks the track and starts, every game starts the race from the menu
-   (`SectionMgr::SetNextSection`, already wrapped in `race_oracle.cpp`), and back to the room after
-   the race.
+   racer (command line, 01.12.2026); the online panel, races started from the main menu and back to
+   the room after each race (02.12.2026). Next: a track vote, battle and team modes from the panel,
+   and the packs' own courses.
 5. A real test across PCs (a tester is available once the menu exists): the desync check shows
    whether different CPUs keep the same race.
 6. Countdown sync (start boosts), Wii Remote input.

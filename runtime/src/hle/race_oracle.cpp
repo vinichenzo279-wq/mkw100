@@ -173,6 +173,12 @@ void Finish(uint32_t raceinfo, uint32_t playerCount) {
     std::fflush(stdout);
     std::fflush(stderr);
     Netplay::LetPeersFinish();  // a netplay host: its relay exits with it
+    if (Netplay::MenuRace()) {
+        // A race of netplay's in-game room: the results pages, then back to the room.
+        std::printf("[race-oracle] netplay room race done; the game goes on\n");
+        std::fflush(stdout);
+        return;
+    }
     if (SeriesLimit() != 0) {
         ++g_seriesRaces;
         std::printf("[race-oracle] series race %u done\n", g_seriesRaces);
@@ -203,6 +209,16 @@ void Finish(uint32_t raceinfo, uint32_t playerCount) {
 
 uint64_t RaceOracle::Trajectory() {
     return g_trajectory;
+}
+
+void RaceOracle::Reset() {
+    g_done = false;
+    g_framesSeen = 0;
+    g_lagFrames = 0;
+    g_lastRetrace = 0;
+    g_raceinfo = 0;
+    g_trajectory = kFnvOffset;
+    g_seriesWait = false;
 }
 
 // Raceinfo::Update
@@ -280,7 +296,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     const uint32_t stage = Memory::Read32(raceinfo + kRaceinfoStage);
     // A second race, or this one rewinding, means the finish was never observed: with lag the
     // game was seen to leave the race scene and start another without Update reporting stage 4.
-    if (g_framesSeen > 0 && (raceinfo != g_raceinfo || stage < kStageRace)) {
+    if (g_framesSeen > 0 && (raceinfo != g_raceinfo || stage < kStageRace) && !Netplay::MenuRace()) {
         g_done = true;
         std::printf("[race-oracle] FAIL: race restarted at race frame %u without a finish, lag %u\n",
                     g_framesSeen, g_lagFrames);
@@ -343,7 +359,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
         g_done = true;
         Finish(raceinfo, playerCount);
     }
-    if (g_framesSeen >= kFrameLimit) {
+    if (g_framesSeen >= kFrameLimit && !Netplay::MenuRace()) {  // the room's races end at 5:00 anyway
         g_done = true;
         std::printf("[race-oracle] FAIL: no finish after %u frames, stage %u\n", g_framesSeen, stage);
         for (uint32_t id = 0, shown = 0; id < playerCount && shown < 64; ++id) {  // who is still racing
@@ -417,6 +433,12 @@ REGISTER_NATIVE_WRAPPER_AS(0x80601AEC, RaceOracle_PageActivate_80601aec, "RaceOr
 
 // SectionMgr::SetNextSection(this, id, animDirection)
 extern "C" void RaceOracle_SetNextSection_80635a3c(CpuContext* ctx) {
+    // Netplay: the online buttons open the in-game room's panel; after a race of the room, back to it.
+    if (const uint32_t routed = Netplay::RouteSection(ctx->gpr[4]); routed != ctx->gpr[4]) {
+        ctx->gpr[4] = routed;
+        MKW_GUEST_NEXT(80635A3C)(ctx);
+        return;
+    }
     ctx->gpr[4] = Teams::AwardSection(ctx->gpr[4]);  // the ceremony of a teams series
     // Series tests: after a race the next one starts straight away in the boot race's section
     // (same course; the menu scenario carries the series on), not through the menus.

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include <dolphin/pad.h>
 
@@ -35,6 +37,12 @@
 //                                    netplay_hub.py's fake humans)
 // Both:
 //   --netplay-delay=D                input delay in race frames (default 3; joiners take the host's)
+// The in-game room, played by the game itself from its main menu (with --boot-menu; tests and bots):
+//   --netplay-auto-host=PORT         host a room on 127.0.0.1:PORT
+//   --netplay-auto-join=HOST[:PORT]  join one
+//   --netplay-auto-start=N           host: start each race once N members are in the room (default 2)
+//   --netplay-auto-race=COURSE:RACERS host: the race (default 0x08:12)
+//   --netplay-auto-races=K           leave after K races (default 0: stay until the room closes)
 namespace Netplay {
 // False when `arg` is not a netplay option; throws on a malformed one.
 bool ParseArgument(std::string_view arg);
@@ -54,4 +62,59 @@ void FilterPads(PADStatus* statuses);
 // Before a test race's game exits at its finish (race_oracle.cpp): the host waits until every
 // client has every human's input up to the last race frame, since the relay exits with it.
 void LetPeersFinish();
+
+// The in-game room (runtime/src/netplay_panel.cpp, docs/mkw100/netplay.md "Playing from the menus"):
+// the panel hosts or joins a room through a host, the host picks the course and starts, every game in
+// the room starts that race from its main menu, and everyone comes back to the room after it. The
+// actions take effect at the next game frame; the panel may call them from any thread.
+constexpr uint16_t kPanelDefaultPort = 7100;
+struct PanelPlayer {
+    std::string name;
+    uint32_t character = 0xFF;  // game ids; 0xFF: the host's roster
+    uint32_t vehicle = 0xFF;
+};
+struct PanelRace {
+    uint32_t course = 0x08;
+    uint32_t racers = 12;  // humans and CPUs (at least the humans)
+    uint32_t delay = 4;    // input delay in race frames
+};
+struct PanelMember {
+    uint32_t slot = 0;
+    std::string name;
+    uint8_t character = 0xFF, vehicle = 0xFF;
+    bool tool = false;    // a test tool's fake human
+    bool inRoom = false;  // in the room (not still racing or on the results pages)
+};
+struct PanelState {
+    bool inRoom = false;    // a room is open: joining, in it, or racing
+    bool welcomed = false;  // the host took this game in
+    bool hosting = false;
+    bool racing = false;    // a race of the room is set up or running (until the menus again)
+    bool roomOpen = false;  // the room takes a start (the last race is over for everyone)
+    bool starting = false;  // the host started; the race begins shortly
+    int resultsLeft = -1;   // the race is over: seconds left on its results pages (-1: not there)
+    uint32_t slot = 0;
+    uint32_t capacity = 0;
+    std::string address;    // the host's address (joined), or the port (hosting)
+    std::string error;      // why the last action or room failed
+    std::vector<PanelMember> members;
+};
+void PanelHost(uint16_t port, bool thisPcOnly, uint32_t delay, const PanelPlayer& player);
+void PanelJoin(const std::string& address, const PanelPlayer& player);
+void PanelSetPlayer(const PanelPlayer& player);  // a new name or racer, for the next race
+void PanelStartRace(const PanelRace& race);      // host
+void PanelLeave();
+PanelState PanelSnapshot();
+// True once after one of the menus' online buttons was pressed (they open the panel).
+bool PanelOpenRequested();
+// SectionMgr::SetNextSection (race_oracle.cpp): the online buttons (Nintendo WFC) go back to the main
+// menu and open the panel; after a race of the room the game goes back to the main menu and the room.
+uint32_t RouteSection(uint32_t id);
+// A race of the in-game room runs: the race oracle reports it but the game goes on after it.
+bool MenuRace();
+// --netplay-auto-host / --netplay-auto-join (with --boot-menu): this game plays the in-game room by
+// itself (tests, the play-test bot). Its scripted driver then taps nothing in the menus.
+bool AutoMenu();
+// This PC's IPv4 addresses (not loopback), for a host to tell the others.
+std::vector<std::string> LocalAddresses();
 } // namespace Netplay
