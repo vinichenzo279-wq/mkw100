@@ -2232,6 +2232,11 @@ bool Netplay::AutoMenu() {
     return g_auto.mode != NetplayAuto::Mode::Off;
 }
 
+std::string Netplay::BuildId() {
+    constexpr std::string_view source = MKW100_SOURCE_ID;
+    return source.empty() ? std::string("local changes") : std::string(source);
+}
+
 std::vector<std::string> Netplay::LocalAddresses() {
     std::vector<std::string> addresses;
     if (!NetplayWire::Startup()) return addresses;

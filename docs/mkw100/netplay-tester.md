@@ -1,0 +1,63 @@
+# Testing MKW100 online (netplay) with another PC
+
+MKW100's online play is being tested. This page is for a friend who joins a room over the
+internet. Everything runs on your own PC from your own game files, like the normal MKW100 install.
+
+## 1. Install the online test version
+
+You need everything from [INSTALL.md](../../INSTALL.md) (WiiCompiled with its build kit, your own
+PAL disc's files, the .NET SDK and Git). Only step 4 changes: download the `online-lockstep` branch.
+
+**New install** (instead of INSTALL.md step 4):
+
+```powershell
+cd D:\Games
+git clone --recurse-submodules -b online-lockstep https://github.com/vinichenzo279-wq/mkw100 mkw100-online
+```
+
+**Already have MKW100 cloned?** Open PowerShell in its folder:
+
+```powershell
+git fetch origin
+git switch online-lockstep
+git pull
+git submodule update --init
+```
+
+Then double-click **Install-MKW100.cmd** (INSTALL.md step 5) and wait for `Installed.`
+
+Don't change any files in the folder. Both players need **exactly the same version**: the game
+checks it when you join, and a build with local changes never matches. When the host updates,
+run `git pull`, `git submodule update --init` and Install-MKW100.cmd again.
+
+## 2. Connect the two PCs
+
+The host's PC must be reachable from yours. Pick one:
+
+- **Tailscale (easiest, no router settings).** Both install Tailscale from tailscale.com and sign in.
+  The host shares their PC with you (the machine's **Share** option in Tailscale's admin console). The host's address is the one Tailscale shows, starting with `100.`.
+- **Port forwarding.** The host forwards **UDP port 7100** on their router to their PC and tells you
+  their public address. This does not work if their internet provider shares one public address
+  between customers (CGNAT); use Tailscale then.
+
+The first time a room opens, Windows asks whether to let WiiCompiled through the firewall: the host
+allows it.
+
+## 3. Join the room
+
+1. Start **Play-MKW100.cmd**.
+2. In the main menu, press the online button (Nintendo WFC), or press **F10** and pick **Online**.
+3. Type your name and pick your character and vehicle.
+4. **Join a room** tab: type the host's address (for example `100.101.102.103` or
+   `100.101.102.103:7100`) and press **Join**.
+5. Wait in the room; the host starts each race. After a race the game goes back to the room.
+
+## 4. What to tell the host
+
+- Did joining work? If the game showed a red message, what did it say?
+- Did races feel smooth, or did they stutter or slow down?
+- Did the game ever say the races **desynced** or that a player dropped?
+- If something broke: send `console.log` from the newest folder in `play\UserData\Logs` (one folder
+  per game start) and say roughly when it happened.
+
+The host's PC sets the room. Laps, items and CPU racers come from the host's settings.

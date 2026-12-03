@@ -121,4 +121,7 @@ bool MenuRace();
 bool AutoMenu();
 // This PC's IPv4 addresses (not loopback), for a host to tell the others.
 std::vector<std::string> LocalAddresses();
+// The online version players compare: the id of the source this game was built from, or "local
+// changes" (then only the same exe joins).
+std::string BuildId();
 } // namespace Netplay

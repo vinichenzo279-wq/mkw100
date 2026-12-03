@@ -303,6 +303,8 @@ void Draw() {
         ImGui::Separator();
         if (state.inRoom) DrawRoom(state);
         else DrawHostJoin();
+        static const std::string version = Netplay::BuildId();
+        ImGui::TextDisabled("Online version %s (everyone in a room needs the same)", version.c_str());
         if (!state.error.empty()) {
             ImGui::Spacing();
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 520);

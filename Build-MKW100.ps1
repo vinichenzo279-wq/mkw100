@@ -326,9 +326,14 @@ try {
     $codePaths = @('Build-MKW100.ps1','aurora-main','patches','projects','runtime','translator')
     $gitTool = Get-Command git.exe -ErrorAction SilentlyContinue
     if ($gitTool) {
+        # git warns about line endings on stderr; that must not stop the build.
+        $savedPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
         $trees = (& $gitTool.Source -C $Repo ls-tree HEAD -- @codePaths 2>$null | Out-String).Trim()
-        & $gitTool.Source -C $Repo diff --quiet --ignore-cr-at-eol --ignore-submodules=dirty HEAD -- @codePaths 2>$null
-        if ($LASTEXITCODE -eq 0 -and $trees) {
+        & $gitTool.Source -C $Repo diff --quiet --ignore-cr-at-eol --ignore-submodules=dirty HEAD -- @codePaths 2>&1 | Out-Null
+        $clean = $LASTEXITCODE -eq 0
+        $ErrorActionPreference = $savedPreference
+        if ($clean -and $trees) {
             $bytes = [Text.Encoding]::UTF8.GetBytes(($trees -replace "`r", ''))
             $sha = [Security.Cryptography.SHA256]::Create()
             $sourceId = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').Substring(0, 16).ToLowerInvariant()
