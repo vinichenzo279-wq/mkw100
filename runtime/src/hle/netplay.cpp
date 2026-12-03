@@ -1266,6 +1266,7 @@ void NetplayPublishPanel() {
     state.racing = g_menuRace;
     state.roomOpen = state.welcomed && g_room.roomRace != 0 && g_room.roomRace != g_room.playedRace;
     state.starting = state.inRoom && (g_room.sendStart || g_room.started);
+    state.wfc = state.inRoom && g_wfcRoom;
     state.slot = g_netplaySlot;
     state.capacity = g_room.capacity;
     if (state.inRoom) {

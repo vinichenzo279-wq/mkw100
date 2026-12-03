@@ -274,8 +274,9 @@ void Draw() {
     if (Netplay::PanelOpenRequested()) Open();
     const Netplay::PanelState state = Netplay::PanelSnapshot();
     // Hidden while a race of the room runs; it comes back with the room after the race.
-    if (state.inRoom && !g_open) Open();
-    g_visible = g_open && !state.racing;
+    // (Not the online pages' race room: its vote pages take the controls, the panel would cover them.)
+    if (state.inRoom && !state.wfc && !g_open) Open();
+    g_visible = g_open && !state.racing && !state.wfc;
     if (state.racing && state.resultsLeft >= 0) {
         // The results pages' countdown (they take no input from here: the pages keep the controls).
         const ImGuiViewport* viewport = ImGui::GetMainViewport();

@@ -418,12 +418,13 @@ void RoomPump(CpuContext* ctx) {
 // it from the vote section (netplay.cpp) and comes back to the vote after it.
 void RaceRoomFrame(uint32_t section) {
     static bool linked = false, started = false, sawUndecided = false;
-    static uint32_t linkedGroup = 0, lastSection = 0;
+    static uint32_t linkedGroup = 0, lastSection = 0, sentRacer = 0xFFFF;
     const NetplayLobby::Group& group = NetplayLobby::Current();
     if (linked && (!NetplayLobby::Active() || group.id != linkedGroup)) {
         RT_LOGF("netplay", "wfc: the lobby's room is gone; leaving the race room\n");
         Netplay::PanelLeave();
         linked = false;
+        sentRacer = 0xFFFF;
     }
     if (!NetplayLobby::Active() || group.id == 0) return;
     uint32_t members = 0;
@@ -446,6 +447,23 @@ void RaceRoomFrame(uint32_t section) {
         }
         linked = true;
         linkedGroup = group.id;
+    }
+    // The racer: the vote page puts this game's choice in SELECTHandler's send packet as it opens
+    // (Pages::Vote::BeforeEntranceAnimations -> SetPlayerData); before that the packet holds none
+    // (play-test ww-play-b raced the default racers). Each new choice goes to the race room.
+    if (linked && section == kSectionWfcVote && GuestRam(handler)) {
+        const uint32_t character = Memory::Read8(handler + kSelectOwnCharacter);
+        const uint32_t vehicle = Memory::Read8(handler + kSelectOwnVehicle);
+        const uint32_t racer = character << 8 | vehicle;
+        if (character <= 0x2F && vehicle <= 0x23 && racer != sentRacer) {
+            sentRacer = racer;
+            Netplay::PanelPlayer player;
+            player.name = Netplay::PlayerName();
+            player.character = character;
+            player.vehicle = vehicle;
+            RT_LOGF("netplay", "wfc: racing as character 0x%02X, vehicle 0x%02X\n", character, vehicle);
+            Netplay::PanelSetPlayer(player);
+        }
     }
     if (section != lastSection) {
         lastSection = section;

@@ -98,6 +98,7 @@ struct PanelState {
     bool racing = false;    // a race of the room is set up or running (until the menus again)
     bool roomOpen = false;  // the room takes a start (the last race is over for everyone)
     bool starting = false;  // the host started; the race begins shortly
+    bool wfc = false;       // the online pages' race room: the game's own pages show it, not the panel
     int resultsLeft = -1;   // the race is over: seconds left on its results pages (-1: not there)
     uint32_t slot = 0;
     uint32_t capacity = 0;
