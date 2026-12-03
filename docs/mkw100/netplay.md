@@ -379,9 +379,48 @@ the same input reaches both clients.
    racer (command line, 01.12.2026); the online panel, races started from the main menu and back to
    the room after each race (02.12.2026). Next: a track vote, battle and team modes from the panel,
    and the packs' own courses.
-5. A real test across PCs (a tester is available once the menu exists): the desync check shows
-   whether different CPUs keep the same race.
+5. A real test across PCs: the branch is on GitHub (03.12.2026) with a tester guide,
+   [netplay-tester.md](netplay-tester.md). Games built on different PCs match by an id of the code
+   folders' git trees (`MKW100_SOURCE_ID`, shown in the panel as "Online version"). The desync check
+   shows whether different CPUs keep the same race.
 6. Countdown sync (start boosts), Wii Remote input.
+
+## Plan: the game's own online menus (from 03.12.2026)
+
+Goal: the main menu's Nintendo WFC button leads through the game's own pages (Worldwide, Regional,
+Friends, the friend room, the vote) into a room of MKW100 players, and a room plays a GP: races in a
+row with points, a track vote before each.
+
+The stock pages only talk to `RKNet::Controller` (singleton 0x809C20D8; symbols cover it: `MainLoop`
+0x80657504, `ConnectToWFC` 0x80658B9C, `StartSearchWW` 0x806561B4, `StartSearchRegion` 0x80656270,
+`JoinFriend` 0x806564A4, `JoinRoom` 0x80656704, `StartRoom` 0x806567D8, `GetConnectionState`
+0x80658148, its state at +0x28: shutdown, login start, authorised, friends synced, matching, idle,
+room). DWC and GameSpy sit under it. So MKW100 keeps the pages and replaces the controller's network
+side with native code that talks to our room/lobby, filling the same fields the pages read (state,
+the room's player counts and ids, the host, friends).
+
+Pages and sections (rr-pulsar `Identifiers.hpp`): WFC connect 0x84, WFC main 0x8B (Worldwide /
+Regional / Friends), globe search 0x8F, vote 0x92, friend list 0x96, friend room 0x9D; sections
+0x55 (1P Wi-Fi), 0x56 / 0x57 (from a friend room / from finding a friend), 0x58 (VS vote), 0x60
+(friend room VS vote), 0x68 (Wi-Fi VS race).
+
+Steps, each with a headless test and a play-test:
+
+1. **Connect**: the WFC button runs the stock connect page; `ConnectToWFC` and `MainLoop` report a
+   login at once (no DWC), so the WFC main page opens. Back returns to the main menu.
+2. **Worldwide / Regional**: the globe search asks our lobby for an open room (or opens one), and the
+   room's members show as found players. The lobby is a small server; it first runs on the host's PC,
+   later on free hosting (the user picks).
+3. **Vote**: the stock vote page; the room collects every member's course and picks one the stock way
+   (a random vote wins), then starts the race.
+4. **The race**: section 0x68 is the stock online race (RKNet race packets, 12 players). MKW100 starts
+   its lockstep local VS race instead, then comes back to the vote section, keeping the points: a GP
+   of N races, the totals on the results pages.
+5. **Friends**: friend codes from our lobby (a code per licence), the friend list, joining a friend's
+   room, the friend room page with its host start.
+
+Open questions: which free hosting for the lobby; VR/BR (probably just shown, not kept); how many
+players the stock pages can list (12 per room on the pages; bigger rooms need a changed list).
 
 Related work: MKW-Server (github.com/mkw-server: an MKW-SP fork for Wii and Dolphin, a Go relay
 `mkw-server`, and a wfc-server fork; GPL-3.0 / AGPL-3.0; work in progress as of 15.11.2026). It moves
