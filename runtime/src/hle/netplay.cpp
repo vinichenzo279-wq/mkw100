@@ -1465,6 +1465,7 @@ void NetplayPatchOwnViewVtables();  // below, with the camera hooks
 extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
     MKW_GUEST_NEXT(805238F0)(ctx);
     NetplayMenuFrame(ctx);  // the in-game room (netplay_panel.cpp): its actions, datagrams and race start
+    Netplay::WfcFrame(ctx);  // the game's own online pages (netplay_wfc.cpp)
     NetplayPatchOwnViewVtables();
     if (!g_netplayRequested) return;
     const uint32_t manager = Memory::Read32(kNetplayInputManager);
@@ -2206,6 +2207,10 @@ uint32_t Netplay::RouteSection(uint32_t id) {
         RT_LOGF("netplay", "race %u over (next section 0x%02X): back to the room\n", unsigned(g_netplayRace), id);
         NetplayMenuRaceOver();
         return kNetplaySectionMainMenu;
+    }
+    if (id == kNetplaySectionWifi1 && Netplay::WfcMenus()) {
+        RT_LOGF("netplay", "online button (section 0x%02X): the game's own online pages\n", id);
+        return id;
     }
     if (id == kNetplaySectionWifi1 || id == kNetplaySectionWifi2) {
         // Nintendo WFC is out of reach of this game: the online buttons open the netplay panel.

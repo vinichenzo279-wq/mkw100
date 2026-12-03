@@ -12,6 +12,10 @@
 #   .\scripts\mkw100\play-netplay-menu.ps1 -Windows 1 -Bot join
 #   .\scripts\mkw100\play-netplay-menu.ps1 -Windows 1 -Bot host
 #   .\scripts\mkw100\play-netplay-menu.ps1 -Windows 2
+#   .\scripts\mkw100\play-netplay-menu.ps1 -Windows 1 -Bot none -OnlinePages
+#
+# -OnlinePages: the Nintendo WFC button opens the game's own online pages on MKW100's online
+#               (MKW100_NETPLAY_WFC=1, netplay_wfc.cpp) instead of the online panel.
 #
 # Each run gets a new folder (-Name, or the time). It refuses to start while any game is running.
 param(
@@ -24,7 +28,8 @@ param(
     [string]$Stage = '',
     # The bot host's race.
     [string]$Course = '0x08',
-    [ValidateRange(2, 255)][int]$Players = 12
+    [ValidateRange(2, 255)][int]$Players = 12,
+    [switch]$OnlinePages
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -45,6 +50,7 @@ if (!$Name) { $Name = 'menu-' + (Get-Date -Format 'MMdd-HHmmss') }
 $out = Join-Path $repo "build-logs/netplay/$Name"
 for ($n = 2; Test-Path $out; ++$n) { $out = Join-Path $repo "build-logs/netplay/$Name-$n" }
 New-Item -ItemType Directory -Force $out | Out-Null
+if ($OnlinePages) { $env:MKW100_NETPLAY_WFC = '1' }  # the games started below inherit it
 
 function New-Stage([string]$Dir, [bool]$Bindings) {
     New-Item -ItemType Directory -Force (Join-Path $Dir 'UserData') | Out-Null
@@ -91,3 +97,4 @@ if ($Bot -ne 'none') {
     Write-Host "bot (${Bot}): $dir"
 }
 Write-Host "Logs: $out\<w0|w1|bot>\stderr.txt (netplay lines) and stdout.txt (race results)"
+if ($OnlinePages) { Remove-Item Env:MKW100_NETPLAY_WFC -ErrorAction SilentlyContinue }

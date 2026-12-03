@@ -408,6 +408,26 @@ Steps, each with a headless test and a play-test:
 
 1. **Connect**: the WFC button runs the stock connect page; `ConnectToWFC` and `MainLoop` report a
    login at once (no DWC), so the WFC main page opens. Back returns to the main menu.
+   Headless done (04.12.2026, `runtime/src/hle/netplay_wfc.cpp`, behind `MKW100_NETPLAY_WFC=1`;
+   `MKW100_NETPLAY_WFC_TEST=1` drives it): main menu → section 0x55 → the first-time pages (data
+   statement 0x85 twice, "allow sending data" 0x86) → login → WFC main 0x8B, connection state idle.
+   What it took:
+   - `MainLoop` (0x80657504) sets state 5 and VR/BR, without DWC; `ScheduleShutdown` (0x806561A8)
+     logs out at once.
+   - The ServerMgr request 0x80672E14 (sends the player's Mii and profile to Nintendo's SAKE server
+     right after the login) is answered "no request": it failed, set controller error state 7, and
+     the game went to the disconnect error page (section 0x78, page 0x89).
+   - The section froze at first for a test-only reason: `--boot-menu` skips the license page, which
+     is what puts the license's Mii in `SectionParams::localPlayerMiis` (+0x238). The online
+     section's driver models (`MenuDriverModelMgr::__ct` 0x80830180 → `MiiHeadsModel` → `InitModel`
+     0x8055C580) then built a Mii head with no scene objects, and `ModelCalcCallback::__ct`
+     (0x8056022C) wrote its callback to "scene object 0" + 0xD4 = OS memory 0x800000D4 (the current
+     OS context). The next thread switch waited forever (the save thread never ran, so the ghost
+     page's ghost load looked like the cause). The test now loads a default Mii there first. A
+     real player always passes the license page; a run that skips it must fill that Mii.
+   Still open for the play-test: the pages with a real pad, Back to the main menu, the panel route
+   (the WFC button opens the panel while the flag is off). The globe scene logs thousands of "a
+   model could not join its scene group" (seen before this work too, in the room tests).
 2. **Worldwide / Regional**: the globe search asks our lobby for an open room (or opens one), and the
    room's members show as found players. The lobby is a small server; it first runs on the host's PC,
    later on free hosting (the user picks).

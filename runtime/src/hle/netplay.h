@@ -7,6 +7,8 @@
 
 #include <dolphin/pad.h>
 
+struct CpuContext;
+
 // mkw100 netplay prototype (docs/mkw100/online-research.md, docs/mkw100/netplay.md): input
 // lockstep between MKW100 processes. Every client runs the same boot race with the same fixed
 // seeds and simulates every racer. Human h drives racer h (slot h). Each client sends only its own
@@ -124,4 +126,8 @@ std::vector<std::string> LocalAddresses();
 // The online version players compare: the id of the source this game was built from, or "local
 // changes" (then only the same exe joins).
 std::string BuildId();
+// MKW100_NETPLAY_WFC=1: the Nintendo WFC button opens the game's own online pages on MKW100's online
+// (netplay_wfc.cpp) instead of the online panel. WfcFrame runs once per frame (Input::Manager::Update).
+bool WfcMenus();
+void WfcFrame(CpuContext* ctx);
 } // namespace Netplay
