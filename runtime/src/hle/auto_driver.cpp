@@ -165,8 +165,9 @@ void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
     const uint32_t kartManager = Memory::Read32(kKartManager);
     if (!InGuestRam(raceinfo) || !InGuestRam(kartManager)) {
         // Outside a race: tap A so any screen waiting for a press moves on. A game playing netplay's
-        // in-game room by itself waits in the main menu: a tap there would leave it.
-        if (Netplay::AutoMenu()) return;
+        // in-game room by itself waits in the main menu: a tap there would leave it. The online pages'
+        // test (MKW100_NETPLAY_WFC_TEST) presses its own buttons there.
+        if (Netplay::AutoMenu() || Netplay::WfcTestPad() >= 0) return;
         status.button = (g_frame / 15) % 2 == 0 ? PAD_BUTTON_A : 0;
         return;
     }

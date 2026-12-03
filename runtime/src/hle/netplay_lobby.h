@@ -37,14 +37,17 @@ struct Group {
     uint8_t hostAid = kNoAid;
     uint16_t aids = 0;       // bit per aid in the group, this game's included
     uint8_t players[kMaxAids] = {};  // players at each aid's console
+    std::string hostAddress;  // the host's IPv4 address as the lobby sees it
+    uint16_t hostRoomPort = 0;  // the UDP port of the host's race room (step 4)
 };
 struct Packet {
     uint8_t aid;  // the sender
     std::vector<uint8_t> bytes;
 };
 // Starts asking the lobby at host:port for a group of this mode (repeats until it answers).
+// roomPort: the UDP port this game's race room opens on if it becomes the host.
 void Search(const std::string& host, uint16_t port, Mode mode, uint8_t localPlayers, uint64_t build,
-            const std::string& name);
+            const std::string& name, uint16_t roomPort);
 // Leaves the group (and the search).
 void Leave();
 // No new members for the group (the host's vote started), or again.

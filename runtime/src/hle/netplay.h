@@ -133,6 +133,17 @@ std::string PlayerName();
 // MKW100_NETPLAY_WFC=1: the Nintendo WFC button opens the game's own online pages on MKW100's online
 // (netplay_wfc.cpp) instead of the online panel. WfcFrame runs once per frame (Input::Manager::Update).
 bool WfcMenus();
+// The online pages' room races (step 4): once the lobby's room closes, its host opens an in-game room
+// (the panel's, on another UDP port) and the others join it; the host starts each race with the
+// vote's course, every game races it from the vote section, and goes back to the vote after it.
+constexpr uint32_t kWfcRoomDelay = 4;           // input delay in race frames
+constexpr uint32_t kWorldwideRacers = 24;       // Worldwide rooms: humans and CPUs to fill (user, 04.12.2026)
+constexpr uint32_t kWfcGpRaces = 4;             // races per GP (their points add up), like a cup
+void WfcRoomHost(uint16_t port, const PanelPlayer& player);
+void WfcRoomJoin(const std::string& address, const PanelPlayer& player);
+void WfcRoomStart(uint32_t course, uint32_t racers);  // host
+bool WfcRoom();             // the room is open for the online pages (game thread)
+uint32_t WfcRoomMembers();  // members in it, back from their races (0 before this game is in)
 void WfcFrame(CpuContext* ctx);
 // MKW100_NETPLAY_WFC_TEST=1: pad 0 stays connected (-1: no test) and presses A now (1) on the
 // character, kart, drift, cup and course pages of the online pages (their default choices).

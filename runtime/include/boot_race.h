@@ -50,4 +50,9 @@ uint32_t Section();
 // False when no race is set up. EndMenuRace: back to no boot race once the game is in the menus again.
 bool StartMenuRace(CpuContext* ctx);
 void EndMenuRace();
+// Netplay's online-pages room: the next menu race is race `index` (from 0) of a series whose points
+// add up (a GP of the room's races). Race 0 clears every racer's points; a later race carries the
+// totals on as the game does between offline VS races (RacedataScenario::AdvanceRace). -1: not a
+// series (every race on its own, the in-game panel's room).
+void SetSeriesRace(int index);
 } // namespace BootRace

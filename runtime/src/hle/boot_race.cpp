@@ -455,10 +455,48 @@ static bool BindMenuRacePad(CpuContext* ctx, const char* where) {
     return true;
 }
 
+static int g_seriesRace = -1;
+
+void SetSeriesRace(int index) {
+    g_seriesRace = index;
+}
+
+// Player fields of the menu scenario the results pages score with (local_vs.cpp: UpdatePoints,
+// AdvanceRace): the total before this race (+0xD8, u16), the total after it (+0xDA, u16); the race
+// number of the series at scenario +0xB6C.
+static void SetUpSeriesRace(CpuContext* ctx) {
+    if (g_seriesRace < 0) return;
+    const uint32_t racedata = Memory::Read32(MKW_GADDR(809BD728));
+    if (racedata == 0) return;
+    const uint32_t scenario = racedata + kMenuScenarioOffset;
+    if (g_seriesRace == 0) {
+        for (uint32_t i = 0; i < std::max(g_players, kPlayerCount); ++i) {
+            const uint32_t player = PlayerSlots::PlayerAddress(racedata, scenario, i);
+            Memory::Write16(player + 0xD8, 0);
+            Memory::Write16(player + 0xDA, 0);
+        }
+        Memory::Write8(scenario + 0xB6C, 0);
+    } else {
+        const CpuContext saved = *ctx;
+        ctx->gpr[3] = scenario;
+        MKW_GUEST_FUNC(8052E770)(ctx);  // RacedataScenario::AdvanceRace (LocalVs wraps it past 12)
+        *ctx = saved;
+        // AdvanceRace counts on from the scenario's race number, which the game resets after a race
+        // that did not end through its own "next race" page.
+        Memory::Write8(scenario + 0xB6C, uint8_t(g_seriesRace));
+    }
+    RT_LOGF("boot-race", "netplay series: race %d (race number %u), points so far: racer 0 %u, racer 1 %u, racer 2 %u\n",
+            g_seriesRace + 1, Memory::Read8(scenario + 0xB6C),
+            Memory::Read16(PlayerSlots::PlayerAddress(racedata, scenario, 0) + 0xD8),
+            Memory::Read16(PlayerSlots::PlayerAddress(racedata, scenario, 1) + 0xD8),
+            Memory::Read16(PlayerSlots::PlayerAddress(racedata, scenario, 2) + 0xD8));
+}
+
 bool StartMenuRace(CpuContext* ctx) {
     const uint32_t sectionMgr = Memory::Read32(MKW_GADDR(809C1E38));
     if (!g_course || sectionMgr == 0) return false;
     SetUpMenuScenario(*g_course);
+    SetUpSeriesRace(ctx);
     const uint32_t section = RaceSection();
     const CpuContext saved = *ctx;
     BindMenuRacePad(ctx, "race start");

@@ -18,7 +18,8 @@
 # -OnlinePages: the Nintendo WFC button opens the game's own online pages on MKW100's online
 #               (MKW100_NETPLAY_WFC=1, netplay_wfc.cpp) instead of the online panel.
 # -Bot worldwide (sets -OnlinePages): a headless bot that serves the online lobby (UDP 7200) and,
-#               once a window searches Worldwide > VS, goes online itself and joins that room.
+#               once a window searches Worldwide > VS, goes online itself and joins that room; it
+#               votes, races (the scripted driver) and votes again with the window.
 #
 # Each run gets a new folder (-Name, or the time). It refuses to start while any game is running.
 param(
@@ -94,7 +95,7 @@ if ($Bot -ne 'none') {
     if ($Bot -eq 'worldwide') {
         # The online pages' own test driver: it serves the lobby, waits for a searching player,
         # then taps through to Worldwide > VS. The variables reach only this process.
-        $arguments = @('--headless', '--boot-menu', '--netplay-name=bot')
+        $arguments = @('--headless', '--boot-menu', '--race-auto', '--netplay-name=bot')
         $env:MKW100_NETPLAY_WFC_TEST = '1'
         $env:MKW100_NETPLAY_WFC_TEST_WAIT = '1'
         $env:MKW100_NETPLAY_LOBBY_SERVE = '7200'

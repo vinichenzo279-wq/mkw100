@@ -463,6 +463,31 @@ Steps, each with a headless test and a play-test:
 4. **The race**: section 0x68 is the stock online race (RKNet race packets, 12 players). MKW100 starts
    its lockstep local VS race instead, then comes back to the vote section, keeping the points: a GP
    of N races, the totals on the results pages.
+   Headless done (04.12.2026): two games search, vote, race 24 racers in lockstep (the relay's
+   checks agree), come back to the vote, vote again and race again, the points adding up over a GP of
+   4 races (`Netplay::kWfcGpRaces`). What it took:
+   - The race room: once the lobby's room closes, its host opens the in-game room's relay
+     (`Netplay::WfcRoomHost`, UDP `MKW100_NETPLAY_ROOM_PORT`, default 7110) and the others join it
+     (`WfcRoomJoin`) at the host address and room port the lobby's Group carries (the host's Search
+     sends its room port). Each joins with the racer it picked before the search (SELECTHandler's
+     send packet, +28 character / +29 vehicle).
+   - The start: in the vote section the host waits for the vote's course (SELECTHandler +60, s8,
+     -1 until decided; a course left from the last vote is skipped until it was -1 once) and for
+     every lobby member in the race room, then `WfcRoomStart(course, kWorldwideRacers = 24)`. Every
+     game starts the race from the vote section (`NetplayInMainMenu` is the settled vote section
+     for this room), cutting the vote's roulette short; a later SetNextSection(0x68) from the vote
+     pages goes to the room's race section instead (`RouteSection`). After the race the results
+     time out after 15 s and the game goes back to section 0x58 instead of the main menu.
+   - Points: `BootRace::SetSeriesRace` before each room race: race 1 of a GP clears every racer's
+     totals (menu scenario player +0xD8 / +0xDA) and the race number (+0xB6C); a later race calls
+     `RacedataScenario::AdvanceRace` (0x8052E770, local_vs.cpp wraps it past 12) and sets the race
+     number, which the game resets after a race that did not end through its own "next race" page.
+   - The headless test drives the races with `--race-auto` (the scripted driver; it taps nothing
+     outside a race while `MKW100_NETPLAY_WFC_TEST` drives the pages).
+   Still open: the GP's end (an overall standings page after race 4), a player joining the lobby's
+   room between races (the stock host reopens matching once a race starts; the newcomer is not in
+   the race room), VR (shown, not kept), and other PCs: the lobby gives the host's address as it sees
+   it, so a host on the lobby's own PC shows as 127.0.0.1.
 5. **Friends**: friend codes from our lobby (a code per licence), the friend list, joining a friend's
    room, the friend room page with its host start.
 

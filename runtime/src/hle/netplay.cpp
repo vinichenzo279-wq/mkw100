@@ -152,6 +152,8 @@ constexpr uint32_t kNetplaySectionMgr = 0x809C1E38;  // SectionMgr*: curSection 
 constexpr uint32_t kNetplaySectionMainMenuFirst = 0x3F, kNetplaySectionMainMenuLast = 0x43;
 constexpr uint32_t kNetplaySectionMainMenu = 0x41;   // SECTION_MAIN_MENU_FROM_MENU
 constexpr uint32_t kNetplaySectionWifi1 = 0x55, kNetplaySectionWifi2 = 0x5A;  // the menus' online buttons
+constexpr uint32_t kNetplaySectionWfcVote = 0x58;   // the online pages' VS vote section
+constexpr uint32_t kNetplaySectionWfcRace = 0x68;   // the online pages' VS race (the stock online race)
 
 // The room, through a host: joining takes a slot, the room shows every member, and the host's game
 // starts the race (Start: its race and every human's racer). The command line (--netplay-host /
@@ -195,6 +197,9 @@ std::string g_panelError;    // the last action's or room's failure, shown in th
 bool g_menuRace = false;     // a race of the in-game room is set up (from its start to the menus again)
 bool g_menuRaceSeen = false; // ... and its race scene has run
 bool g_returning = false;    // after a race of the room: every section change goes to the main menu
+// The room races for the game's own online pages (netplay_wfc.cpp): its races start from the vote
+// section instead of the main menu, and the game goes back to the vote after each.
+bool g_wfcRoom = false;
 // After a race of the room, as online: its results pages stay this long, then the game goes back to
 // the room by itself, so nobody on them holds up the next race.
 constexpr auto kNetplayResultsTime = std::chrono::seconds(15);
@@ -1178,6 +1183,7 @@ void NetplayRoomClose(bool tell) {
     g_menuRace = false;
     g_menuRaceSeen = false;
     g_returning = false;
+    g_wfcRoom = false;
     BootRace::ResetSetup();
     BootRace::EndMenuRace();
     if (g_localVsSaved) {
@@ -1203,14 +1209,22 @@ void NetplaySetPlayer(const Netplay::PanelPlayer& player) {
     else g_netplayRacer.reset();
 }
 
-// The main menu, settled (no section change under way): where a race of the room starts.
+// The main menu, settled (no section change under way): where a race of the room starts. For the
+// online pages' room: their vote section.
 bool NetplayInMainMenu() {
     const uint32_t sectionMgr = Memory::Read32(kNetplaySectionMgr);
     if (!NetplayGuestRam(sectionMgr)) return false;
     const uint32_t section = Memory::Read32(sectionMgr);
     if (!NetplayGuestRam(section)) return false;
     const uint32_t id = Memory::Read32(section);
-    return id >= kNetplaySectionMainMenuFirst && id <= kNetplaySectionMainMenuLast && Memory::Read32(sectionMgr + 0x30) == 0;
+    if (Memory::Read32(sectionMgr + 0x30) != 0) return false;
+    if (g_wfcRoom) return id == kNetplaySectionWfcVote;
+    return id >= kNetplaySectionMainMenuFirst && id <= kNetplaySectionMainMenuLast;
+}
+
+// Where the game goes after a race of the room.
+uint32_t NetplayRoomHome() {
+    return g_wfcRoom ? kNetplaySectionWfcVote : kNetplaySectionMainMenu;
 }
 
 void NetplayMenuBeginRace(CpuContext* ctx) {
@@ -1220,6 +1234,8 @@ void NetplayMenuBeginRace(CpuContext* ctx) {
     g_menuRace = true;
     g_menuRaceSeen = false;
     RaceOracle::Reset();
+    // The online pages' room plays GPs: kWfcGpRaces races whose points add up, then a new GP.
+    BootRace::SetSeriesRace(g_wfcRoom && g_netplayRace > 0 ? int((g_netplayRace - 1) % Netplay::kWfcGpRaces) : -1);
     RT_LOGF("netplay", "race %u starts from the menu: slot %u, %u humans\n", unsigned(g_netplayRace), g_netplaySlot, g_netplayHumans);
     if (!BootRace::StartMenuRace(ctx)) throw std::runtime_error("netplay: the race could not be started from this menu");
 }
@@ -1285,12 +1301,13 @@ void NetplayResultsFrame(CpuContext* ctx) {
     g_resultsSince = {};
     NetplayMenuRaceOver();
     // SetNextSection(main menu) and RequestSceneChange, as a page's button does (BootRace::StartMenuRace).
+    const uint32_t home = NetplayRoomHome();
     const CpuContext saved = *ctx;
     ctx->gpr[3] = sectionMgr;
-    ctx->gpr[4] = kNetplaySectionMainMenu;
+    ctx->gpr[4] = home;
     ctx->gpr[5] = 0;
     MKW_GUEST_NEXT(80635A3C)(ctx);
-    if (Memory::Read32(sectionMgr + 0xC) != kNetplaySectionMainMenu) Memory::Write32(sectionMgr + 0xC, kNetplaySectionMainMenu);
+    if (Memory::Read32(sectionMgr + 0xC) != home) Memory::Write32(sectionMgr + 0xC, home);
     ctx->gpr[3] = sectionMgr;
     ctx->gpr[4] = 0;
     ctx->gpr[5] = 0xFF;
@@ -2201,12 +2218,18 @@ bool Netplay::PanelOpenRequested() {
 }
 
 uint32_t Netplay::RouteSection(uint32_t id) {
-    if (g_returning && g_room.open) return kNetplaySectionMainMenu;  // a second section change after the race
+    if (g_returning && g_room.open) return NetplayRoomHome();  // a second section change after the race
+    if (g_wfcRoom && id == kNetplaySectionWfcRace) {
+        // The vote's result page leaves for the stock online race; the room's own race goes instead.
+        if (g_menuRace) return BootRace::Section();
+        RT_LOGF("netplay", "wfc: the stock online race was asked for before the room's race started\n");
+        return id;
+    }
     if (g_menuRace) {
         if (!g_menuRaceSeen) return id;  // the race is still loading
         RT_LOGF("netplay", "race %u over (next section 0x%02X): back to the room\n", unsigned(g_netplayRace), id);
         NetplayMenuRaceOver();
-        return kNetplaySectionMainMenu;
+        return NetplayRoomHome();
     }
     if (id == kNetplaySectionWifi1 && Netplay::WfcMenus()) {
         RT_LOGF("netplay", "online button (section 0x%02X): the game's own online pages\n", id);
@@ -2219,7 +2242,7 @@ uint32_t Netplay::RouteSection(uint32_t id) {
         g_panelOpenRequest = true;
         return kNetplaySectionMainMenu;
     }
-    if (g_room.open && g_room.menu && (id < kNetplaySectionMainMenuFirst || id > kNetplaySectionMainMenuLast)) {
+    if (g_room.open && g_room.menu && !g_wfcRoom && (id < kNetplaySectionMainMenuFirst || id > kNetplaySectionMainMenuLast)) {
         // A room waits in the main menu. Left idle there, the game goes back to the title screen and
         // on to its demo race (joiner-d: the bot host played the demo after ~7 minutes and the race
         // oracle closed it, so nobody could join). Its own races go through g_menuRace above.
@@ -2227,6 +2250,32 @@ uint32_t Netplay::RouteSection(uint32_t id) {
         return kNetplaySectionMainMenu;
     }
     return id;
+}
+
+void Netplay::WfcRoomHost(uint16_t port, const PanelPlayer& player) {
+    PanelHost(port, false, kWfcRoomDelay, player);
+    NetplayPanelCommand([] { g_wfcRoom = g_room.open; });
+}
+
+void Netplay::WfcRoomJoin(const std::string& address, const PanelPlayer& player) {
+    PanelJoin(address, player);
+    NetplayPanelCommand([] { g_wfcRoom = g_room.open; });
+}
+
+void Netplay::WfcRoomStart(uint32_t course, uint32_t racers) {
+    PanelRace race;
+    race.course = course;
+    race.racers = racers;
+    race.delay = kWfcRoomDelay;
+    PanelStartRace(race);
+}
+
+bool Netplay::WfcRoom() {
+    return g_wfcRoom && g_room.open;
+}
+
+uint32_t Netplay::WfcRoomMembers() {
+    return g_wfcRoom && g_room.welcomed ? NetplayMembersInRoom() : 0;
 }
 
 bool Netplay::MenuRace() {

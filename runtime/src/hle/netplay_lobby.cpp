@@ -55,7 +55,8 @@ struct SearchBody {
     uint64_t build = 0;
     uint8_t mode = 0;
     uint8_t players = 1;
-    uint8_t pad[6] = {};
+    uint16_t roomPort = 0;
+    uint8_t pad[4] = {};
     char name[kLobbyNameBytes] = {};
 };
 static_assert(sizeof(SearchBody) == 32);
@@ -66,8 +67,11 @@ struct GroupBody {
     uint8_t hostAid = kNoAid;
     uint16_t aids = 0;
     uint8_t players[kMaxAids] = {};
+    uint32_t hostAddress = 0;  // network byte order
+    uint16_t hostRoomPort = 0;
+    uint8_t pad[2] = {};
 };
-static_assert(sizeof(GroupBody) == 20);
+static_assert(sizeof(GroupBody) == 28);
 
 template <class Body>
 std::vector<uint8_t> Datagram(LobbyKind kind, uint8_t aid, uint8_t flags, const Body* body, size_t bodySize = sizeof(Body)) {
@@ -92,6 +96,7 @@ bool ParseLobby(const uint8_t* data, int size, LobbyHeader& header) {
 struct Member {
     sockaddr_in address{};
     uint8_t players = 1;
+    uint16_t roomPort = 0;
     std::string name;
     Clock::time_point heard{};
 };
@@ -220,6 +225,7 @@ private:
         auto member = std::make_unique<Member>();
         member->address = from;
         member->players = search.players ? search.players : 1;
+        member->roomPort = search.roomPort;
         member->name.assign(search.name, strnlen(search.name, kLobbyNameBytes));
         member->heard = Clock::now();
         target->members[aid] = std::move(member);
@@ -266,6 +272,10 @@ private:
         GroupBody body;
         body.id = group.id;
         body.hostAid = group.host;
+        if (group.host < kMaxAids && group.members[group.host]) {
+            body.hostAddress = group.members[group.host]->address.sin_addr.s_addr;
+            body.hostRoomPort = group.members[group.host]->roomPort;
+        }
         for (uint8_t a = 0; a < kMaxAids; ++a) {
             if (group.members[a]) {
                 body.aids |= uint16_t(1u << a);
@@ -322,7 +332,8 @@ bool Serve(uint16_t port, uint64_t build) {
     return true;
 }
 
-void Search(const std::string& host, uint16_t port, Mode mode, uint8_t localPlayers, uint64_t build, const std::string& name) {
+void Search(const std::string& host, uint16_t port, Mode mode, uint8_t localPlayers, uint64_t build, const std::string& name,
+            uint16_t roomPort) {
     Leave();
     if (!Resolve(host, port, g_client.lobby)) {
         RT_LOGF("netplay", "lobby: %s could not be resolved\n", host.c_str());
@@ -334,6 +345,7 @@ void Search(const std::string& host, uint16_t port, Mode mode, uint8_t localPlay
     g_client.search.build = build;
     g_client.search.mode = uint8_t(mode);
     g_client.search.players = localPlayers ? localPlayers : 1;
+    g_client.search.roomPort = roomPort;
     std::strncpy(g_client.search.name, name.c_str(), kLobbyNameBytes - 1);
     g_client.group = Group{};
     g_client.active = true;
@@ -381,6 +393,14 @@ void Poll(std::vector<Packet>& received) {
             next.hostAid = body.hostAid;
             next.aids = body.aids;
             std::memcpy(next.players, body.players, sizeof(next.players));
+            if (body.hostAddress) {
+                in_addr address{};
+                address.s_addr = body.hostAddress;
+                char text[INET_ADDRSTRLEN] = {};
+                inet_ntop(AF_INET, &address, text, sizeof(text));
+                next.hostAddress = text;
+            }
+            next.hostRoomPort = body.hostRoomPort;
             if (next.id != g_client.group.id || next.aids != g_client.group.aids || next.hostAid != g_client.group.hostAid) {
                 RT_LOGF("netplay", "lobby: group %u, aid %u, host aid %u, aids 0x%03X\n", next.id, next.myAid, next.hostAid,
                         unsigned(next.aids));

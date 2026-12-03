@@ -67,6 +67,11 @@ constexpr uint32_t kSubConnectionCount = 0x8, kSubPlayerCount = 0xC, kSubAvailab
 constexpr uint32_t kSubDirectAids = 0x14, kSubGroupId = 0x18, kSubLocalPlayers = 0x20, kSubLocalAid = 0x21;
 constexpr uint32_t kSubHostAid = 0x22, kSubUserData = 0x23, kSubSuspended = 0x53;
 constexpr uint32_t kUserHandler = 0x809C2108, kRh1Handler = 0x809C2118, kAidMask = 0x809C1F50;
+constexpr uint32_t kSelectHandler = 0x809C2100;    // RKNet::SELECTHandler*
+constexpr uint32_t kSelectOwnCharacter = 28, kSelectOwnVehicle = 29;  // its send packet: local player 0's racer
+constexpr uint32_t kSelectCourse = 60;             // s8: the vote's course, -1 until it is decided
+constexpr uint32_t kSectionWfcVote = 0x58;
+constexpr uint16_t kDefaultRoomPort = 7110;        // the host's race room (MKW100_NETPLAY_ROOM_PORT)
 
 bool GuestRam(uint32_t address) {
     return (address >= 0x80000000u && address < 0x81800000u) || (address >= 0x90000000u && address < 0x98000000u);
@@ -245,6 +250,12 @@ void ServeLobbyOnce() {
     NetplayLobby::Serve(uint16_t(port > 0 && port < 65536 ? port : NetplayLobby::kDefaultPort), Netplay::BuildHash());
 }
 
+uint16_t RoomPort() {
+    const char* text = std::getenv("MKW100_NETPLAY_ROOM_PORT");
+    const int port = text ? std::atoi(text) : 0;
+    return uint16_t(port > 0 && port < 65536 ? port : kDefaultRoomPort);
+}
+
 uint32_t CurrentSub(uint32_t controller) {
     const uint32_t index = Memory::Read32(controller + kControllerCurrentSub);
     return controller + kControllerSubs + (index & 1) * kSubSize;
@@ -323,7 +334,7 @@ void RoomPump(CpuContext* ctx) {
         const std::string host = LobbyHost(port);
         const uint8_t localPlayers = Memory::Read8(CurrentSub(controller) + kSubLocalPlayers);
         NetplayLobby::Search(host, port, NetplayLobby::Mode(roomType),  // VS and battle groups apart
-                             localPlayers, Netplay::BuildHash(), Netplay::PlayerName());
+                             localPlayers, Netplay::BuildHash(), Netplay::PlayerName(), RoomPort());
         g_lastAids = 0;
         g_lastGroup = 0;
         Memory::Write32(controller + kControllerState, kStateRoom);
@@ -398,6 +409,62 @@ void RoomPump(CpuContext* ctx) {
     *ctx = saved;
 }
 
+// ---- the room's races (step 4) ----
+//
+// Once the lobby's room closes (the host suspended matching), its games open a race room: the host's
+// in-game room (Netplay::WfcRoomHost, on RoomPort()) that the others join at the address the lobby
+// gives. In the vote section the host waits for the vote's course and for every member of the
+// lobby's room to be in the race room, then starts the race (Netplay::WfcRoomStart); every game races
+// it from the vote section (netplay.cpp) and comes back to the vote after it.
+void RaceRoomFrame(uint32_t section) {
+    static bool linked = false, started = false, sawUndecided = false;
+    static uint32_t linkedGroup = 0, lastSection = 0;
+    const NetplayLobby::Group& group = NetplayLobby::Current();
+    if (linked && (!NetplayLobby::Active() || group.id != linkedGroup)) {
+        RT_LOGF("netplay", "wfc: the lobby's room is gone; leaving the race room\n");
+        Netplay::PanelLeave();
+        linked = false;
+    }
+    if (!NetplayLobby::Active() || group.id == 0) return;
+    uint32_t members = 0;
+    for (uint32_t aid = 0; aid < NetplayLobby::kMaxAids; ++aid) members += (group.aids >> aid) & 1;
+    const uint32_t handler = Memory::Read32(kSelectHandler);
+    if (!linked && members >= 2 && NetplayLobby::Suspended() && GuestRam(handler)) {
+        Netplay::PanelPlayer player;
+        player.name = Netplay::PlayerName();
+        player.character = Memory::Read8(handler + kSelectOwnCharacter);
+        player.vehicle = Memory::Read8(handler + kSelectOwnVehicle);
+        if (group.myAid == group.hostAid) {
+            RT_LOGF("netplay", "wfc: the room closed with %u games; hosting its race room on UDP %u\n", members,
+                    unsigned(RoomPort()));
+            Netplay::WfcRoomHost(RoomPort(), player);
+        } else {
+            if (group.hostAddress.empty() || group.hostRoomPort == 0) return;
+            const std::string address = group.hostAddress + ":" + std::to_string(group.hostRoomPort);
+            RT_LOGF("netplay", "wfc: the room closed with %u games; joining its race room at %s\n", members, address.c_str());
+            Netplay::WfcRoomJoin(address, player);
+        }
+        linked = true;
+        linkedGroup = group.id;
+    }
+    if (section != lastSection) {
+        lastSection = section;
+        started = false;
+        sawUndecided = false;
+    }
+    if (!linked || section != kSectionWfcVote || group.myAid != group.hostAid || started || !GuestRam(handler)) return;
+    // The course of this vote: a course still decided from the last one is not it.
+    const int8_t course = int8_t(Memory::Read8(handler + kSelectCourse));
+    if (course < 0) sawUndecided = true;
+    if (course < 0 || !sawUndecided) return;
+    const Netplay::PanelState room = Netplay::PanelSnapshot();
+    if (!room.welcomed || !room.roomOpen || room.starting || Netplay::WfcRoomMembers() < members) return;
+    started = true;
+    RT_LOGF("netplay", "wfc: the vote chose course 0x%02X; starting the room's race (%u racers)\n", unsigned(course),
+            Netplay::kWorldwideRacers);
+    Netplay::WfcRoomStart(uint32_t(course), Netplay::kWorldwideRacers);
+}
+
 }  // namespace NetplayWfcImpl
 
 
@@ -431,6 +498,7 @@ void Netplay::WfcFrame(CpuContext* ctx) {
     if (test) TestPressWorldwide(ctx);
     ServeLobbyOnce();
     RoomPump(ctx);
+    RaceRoomFrame(section);
     // Each change of section, top page or connection state, in the log (few: menus only).
     static uint32_t lastSection = 0xFFFFFFFEu, lastPage = 0xFFFFFFFEu, lastState = 0xFFFFFFFEu, lastBusy = 0xFFFFFFFEu;
     const uint32_t controller = Controller();
