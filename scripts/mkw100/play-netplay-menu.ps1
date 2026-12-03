@@ -13,15 +13,18 @@
 #   .\scripts\mkw100\play-netplay-menu.ps1 -Windows 1 -Bot host
 #   .\scripts\mkw100\play-netplay-menu.ps1 -Windows 2
 #   .\scripts\mkw100\play-netplay-menu.ps1 -Windows 1 -Bot none -OnlinePages
+#   .\scripts\mkw100\play-netplay-menu.ps1 -Windows 1 -Bot worldwide
 #
 # -OnlinePages: the Nintendo WFC button opens the game's own online pages on MKW100's online
 #               (MKW100_NETPLAY_WFC=1, netplay_wfc.cpp) instead of the online panel.
+# -Bot worldwide (sets -OnlinePages): a headless bot that serves the online lobby (UDP 7200) and,
+#               once a window searches Worldwide > VS, goes online itself and joins that room.
 #
 # Each run gets a new folder (-Name, or the time). It refuses to start while any game is running.
 param(
     [string]$Name = '',
     [ValidateRange(0, 4)][int]$Windows = 2,
-    [ValidateSet('none', 'join', 'host')][string]$Bot = 'none',
+    [ValidateSet('none', 'join', 'host', 'worldwide')][string]$Bot = 'none',
     [int]$Port = 7100,
     [string]$Exe = '',
     # A play folder with the runtime DLLs and a Config.toml whose nand_root holds a save with a license.
@@ -50,6 +53,7 @@ if (!$Name) { $Name = 'menu-' + (Get-Date -Format 'MMdd-HHmmss') }
 $out = Join-Path $repo "build-logs/netplay/$Name"
 for ($n = 2; Test-Path $out; ++$n) { $out = Join-Path $repo "build-logs/netplay/$Name-$n" }
 New-Item -ItemType Directory -Force $out | Out-Null
+if ($Bot -eq 'worldwide') { $OnlinePages = $true }
 if ($OnlinePages) { $env:MKW100_NETPLAY_WFC = '1' }  # the games started below inherit it
 
 function New-Stage([string]$Dir, [bool]$Bindings) {
@@ -87,7 +91,14 @@ if ($Bot -ne 'none') {
     New-Stage $dir $false
     # A player of its own: the main menu (--boot-menu), then the room the way the panel plays it.
     $arguments = @('--race-auto', '--headless', '--lockstep', '--boot-menu', '--netplay-name=bot', '--netplay-auto-races=0')
-    if ($Bot -eq 'join') {
+    if ($Bot -eq 'worldwide') {
+        # The online pages' own test driver: it serves the lobby, waits for a searching player,
+        # then taps through to Worldwide > VS. The variables reach only this process.
+        $arguments = @('--headless', '--boot-menu', '--netplay-name=bot')
+        $env:MKW100_NETPLAY_WFC_TEST = '1'
+        $env:MKW100_NETPLAY_WFC_TEST_WAIT = '1'
+        $env:MKW100_NETPLAY_LOBBY_SERVE = '7200'
+    } elseif ($Bot -eq 'join') {
         $arguments += "--netplay-auto-join=127.0.0.1:$Port"
     } else {
         $arguments += @("--netplay-auto-host=$Port", '--netplay-auto-start=2', "--netplay-auto-race=${Course}:$Players")
@@ -95,6 +106,9 @@ if ($Bot -ne 'none') {
     Start-Process -FilePath (Join-Path $dir 'WiiCompiled.exe') -ArgumentList $arguments -WorkingDirectory $dir -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $dir 'stdout.txt') -RedirectStandardError (Join-Path $dir 'stderr.txt') | Out-Null
     Write-Host "bot (${Bot}): $dir"
+    foreach ($name in 'MKW100_NETPLAY_WFC_TEST', 'MKW100_NETPLAY_WFC_TEST_WAIT', 'MKW100_NETPLAY_LOBBY_SERVE') {
+        Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+    }
 }
 Write-Host "Logs: $out\<w0|w1|bot>\stderr.txt (netplay lines) and stdout.txt (race results)"
 if ($OnlinePages) { Remove-Item Env:MKW100_NETPLAY_WFC -ErrorAction SilentlyContinue }

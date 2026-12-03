@@ -126,8 +126,15 @@ std::vector<std::string> LocalAddresses();
 // The online version players compare: the id of the source this game was built from, or "local
 // changes" (then only the same exe joins).
 std::string BuildId();
+// The build hash games compare when they join (same source or same exe), and the player's name
+// (--netplay-name).
+uint64_t BuildHash();
+std::string PlayerName();
 // MKW100_NETPLAY_WFC=1: the Nintendo WFC button opens the game's own online pages on MKW100's online
 // (netplay_wfc.cpp) instead of the online panel. WfcFrame runs once per frame (Input::Manager::Update).
 bool WfcMenus();
 void WfcFrame(CpuContext* ctx);
+// MKW100_NETPLAY_WFC_TEST=1: pad 0 stays connected (-1: no test) and presses A now (1) on the
+// character, kart, drift, cup and course pages of the online pages (their default choices).
+int WfcTestPad();
 } // namespace Netplay

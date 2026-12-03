@@ -2242,6 +2242,15 @@ std::string Netplay::BuildId() {
     return source.empty() ? std::string("local changes") : std::string(source);
 }
 
+uint64_t Netplay::BuildHash() {
+    static const uint64_t build = NetplayBuildHash();
+    return build;
+}
+
+std::string Netplay::PlayerName() {
+    return g_netplayName;
+}
+
 std::vector<std::string> Netplay::LocalAddresses() {
     std::vector<std::string> addresses;
     if (!NetplayWire::Startup()) return addresses;

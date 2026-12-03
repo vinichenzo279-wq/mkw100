@@ -127,6 +127,13 @@ extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
     MotionTrick::Apply(statuses);
     // --race-auto only; with netplay the scripted driver steers this client's own racer.
     AutoDriver::FillPad(statuses[0], Netplay::Active() ? Netplay::LocalSlot() : 0);
+    if (const int wfcTest = Netplay::WfcTestPad(); wfcTest >= 0) {
+        if (statuses[0].err != PAD_ERR_NONE) {
+            statuses[0] = PADStatus{};
+            statuses[0].err = PAD_ERR_NONE;
+        }
+        if (wfcTest > 0) statuses[0].button |= PAD_BUTTON_A;
+    }
     // DIAG MKW100_TEST_MENU_PRESS=<reads>: pad 0 presses A for 6 reads every <reads> reads (from
     // read 600), walking the menus with their default choices.
     if (static const long every = [] { const char* t = std::getenv("MKW100_TEST_MENU_PRESS"); return t ? std::strtol(t, nullptr, 0) : 0L; }();

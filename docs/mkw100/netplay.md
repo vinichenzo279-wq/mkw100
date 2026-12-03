@@ -431,6 +431,33 @@ Steps, each with a headless test and a play-test:
 2. **Worldwide / Regional**: the globe search asks our lobby for an open room (or opens one), and the
    room's members show as found players. The lobby is a small server; it first runs on the host's PC,
    later on free hosting (the user picks).
+   Headless done (04.12.2026): two games, each Worldwide → VS, find each other through the lobby,
+   the host closes the room, both vote and enter the Wi-Fi VS race section 0x68 on the same course.
+   What it took:
+   - `runtime/src/hle/netplay_lobby.cpp`: a UDP lobby (its own thread, in the game started with
+     `MKW100_NETPLAY_LOBBY_SERVE=PORT`; games find it at `MKW100_NETPLAY_LOBBY=HOST:PORT`, default
+     127.0.0.1:7200). It groups searching games by room type (12 aids a group, the first member is
+     the host, a quiet member is dropped after 10 s, a suspended group takes no one new), sends each
+     member the group every second, and forwards the game's RACE packets aid to aid.
+   - The stock `MainLoop` ran the room on its network task; that task ends at the login here, so a
+     room pump runs its room branch once per frame on the game thread (`WfcFrame`): in state 5 with
+     a room type (set by `StartSearchWW` etc.) it starts the lobby search and goes to state 6; in
+     state 6 it handles the controller's action (+0xEC: 1 leave, 2 suspend, 3 resume), delivers
+     received packets through `UserRecvCallback` (0x806585F4, a guest buffer from
+     `Controller::Alloc`), fills the current `ControllerSub` from the group (what `UpdateSubsAndVR`
+     read from DWC: counts, aid bitmaps, group id, own and host aid, players per console, suspended),
+     then calls `CombineSplitSendPackets`, `TrySendNextRACEPacket` and `USERHandler::Update`.
+     `DWC_SendUnreliable` (0x800E8654) sends through the lobby. A member that leaves gets the stock
+     `ConnectionClosedCallback`'s steps (`ProcessPlayerDisconnect`, USER and RH1 resets).
+   - The sub's first 8 bytes are the search's start time (OSGetTime): `RH1Handler::Update` has the
+     host suspend matching (close the room) 40 s after it or at 6 players, and the globe search page
+     moves on to the vote only once the sub says "suspended" (`GlobeSearch` 0x80609CF8, with
+     `USERHandler` 0x80662C88 ready). Without the time the room never closed.
+   - Worldwide shows the character (0x6B), kart (0x6C) and drift (0x6D) pages while it searches;
+     the test taps A on them (`WfcTestPad`, pad.cpp).
+   Still open: the race itself. Section 0x68's stock race (its RACE packets through the lobby) runs
+   about 30 s, then the game logs out to the disconnect page; step 4 replaces it with the lockstep
+   race anyway. The bot as a play-test partner; Regional and battle are the same path, untested.
 3. **Vote**: the stock vote page; the room collects every member's course and picks one the stock way
    (a random vote wins), then starts the race.
 4. **The race**: section 0x68 is the stock online race (RKNet race packets, 12 players). MKW100 starts

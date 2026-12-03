@@ -13,6 +13,8 @@
 // opening the online panel (netplay_panel.cpp).
 
 #include "netplay.h"
+#include "netplay_lobby.h"
+#include "netplay_protocol.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
@@ -21,6 +23,11 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+extern "C" void OS__GetTime_HLE(CpuContext* ctx);  // os_time.cpp
 
 namespace NetplayWfcImpl {
 
@@ -43,6 +50,23 @@ constexpr uint32_t kDataStatementNext = 0x578;     // WFCDataStatement: PushButt
 constexpr uint32_t kPageAllowData = 0x86;          // PAGE_WFC_DATA_ALLOW
 constexpr uint32_t kAllowDataNext = 0x58C;         // WFCAllowData: PushButton nextButton
 constexpr uint32_t kButtonId = 0x240;              // PushButton: s32 id
+constexpr uint32_t kPageWfcMain = 0x8B;            // PAGE_WFC_MAIN (Worldwide / Regional / Friends)
+constexpr uint32_t kWfcMainWorldwide = 0x230;      // WFCMainMenu: PushButton worldwideButton
+constexpr uint32_t kPageWfcModeSelect = 0x8C;      // PAGE_WFC_MODE_SELECT (VS / Battle)
+constexpr uint32_t kWfcModeVs = 0x208;             // WFCModeSelect: PushButton vsButton
+
+// RKNet::Controller, the room side (the stock MainLoop's room branch, mirrored by the room pump).
+constexpr uint32_t kControllerRoomType = 0xE8;     // 1 VS worldwide, 2 VS regional, 3/4 battle, 5+ friends
+constexpr uint32_t kControllerAction = 0xEC;       // 1 leave the room, 2 suspend matching, 3 resume
+constexpr uint32_t kControllerSubs = 0x38, kSubSize = 0x58;
+constexpr uint32_t kControllerCurrentSub = 0x291C;
+constexpr uint32_t kControllerLastSendAid = 0x360;  // u8, 0xFF when the search starts
+constexpr uint32_t kStateRoom = 6;
+// ControllerSub
+constexpr uint32_t kSubConnectionCount = 0x8, kSubPlayerCount = 0xC, kSubAvailableAids = 0x10;
+constexpr uint32_t kSubDirectAids = 0x14, kSubGroupId = 0x18, kSubLocalPlayers = 0x20, kSubLocalAid = 0x21;
+constexpr uint32_t kSubHostAid = 0x22, kSubUserData = 0x23, kSubSuspended = 0x53;
+constexpr uint32_t kUserHandler = 0x809C2108, kRh1Handler = 0x809C2118, kAidMask = 0x809C1F50;
 
 bool GuestRam(uint32_t address) {
     return (address >= 0x80000000u && address < 0x81800000u) || (address >= 0x90000000u && address < 0x98000000u);
@@ -109,6 +133,8 @@ void TestPressDataStatement(CpuContext* ctx) {
     *ctx = saved;
 }
 
+void ServeLobbyOnce();
+
 void TestFrame(CpuContext* ctx, uint32_t section) {
     static const bool test = Flag("MKW100_NETPLAY_WFC_TEST");
     static uint32_t settled = 0;
@@ -121,6 +147,14 @@ void TestFrame(CpuContext* ctx, uint32_t section) {
         return;
     }
     if (++settled < 300) return;
+    // MKW100_NETPLAY_WFC_TEST_WAIT=1 (the play-test's bot, which serves the lobby): go online only
+    // once a player searches, so the player's game hosts the room and the bot joins it.
+    static const bool wait = Flag("MKW100_NETPLAY_WFC_TEST_WAIT");
+    if (wait && NetplayLobby::ServedMembers() == 0) {
+        ServeLobbyOnce();
+        if (settled % 600 == 300) RT_LOGF("netplay", "wfc test: waiting for a player to search\n");
+        return;
+    }
     sent = true;
     RT_LOGF("netplay", "wfc test: the main menu goes to the online pages (section 0x55)\n");
     const CpuContext saved = *ctx;
@@ -148,8 +182,239 @@ void TestFrame(CpuContext* ctx, uint32_t section) {
     *ctx = saved;
 }
 
+// The test, in the online pages: Worldwide on the WFC main page, then VS on the mode page (each
+// once, a second after the page shows).
+void TestPressWorldwide(CpuContext* ctx) {
+    static uint32_t shownPage = 0, frames = 0;
+    static bool pressedMain = false, pressedMode = false;
+    const uint32_t page = TopPage();
+    const uint32_t id = page ? Memory::Read32(page + kPageId) : 0;
+    if (id != shownPage) {
+        shownPage = id;
+        frames = 0;
+    }
+    if (++frames != 60) return;
+    const CpuContext saved = *ctx;
+    if (id == kPageWfcMain && !pressedMain) {
+        pressedMain = true;
+        RT_LOGF("netplay", "wfc test: Worldwide is pressed\n");
+        ctx->gpr[3] = page;
+        ctx->gpr[4] = page + kWfcMainWorldwide;
+        ctx->gpr[5] = 0;
+        MKW_GUEST_NEXT(8064BCE8)(ctx);  // Pages::WFCMainMenu::OnWorldwideButtonClick(page, button, hudSlot)
+    } else if (id == kPageWfcModeSelect && !pressedMode) {
+        pressedMode = true;
+        RT_LOGF("netplay", "wfc test: VS is pressed\n");
+        ctx->gpr[3] = page;
+        ctx->gpr[4] = page + kWfcModeVs;
+        ctx->gpr[5] = 0;
+        MKW_GUEST_NEXT(8064C610)(ctx);  // Pages::WFCModeSelect::OnModeButtonClick(page, button, hudSlot)
+    }
+    *ctx = saved;
+}
+
+// ---- the room pump ----
+//
+// The stock MainLoop (the network task) ran the room on DWC: in state 5 with a room type set it
+// started the matching (ConnectToAnybodyAsync) and went to state 6; in state 6 it handled the
+// controller's action (leave, suspend, resume), refreshed the current ControllerSub from DWC
+// (UpdateSubsAndVR), and sent the RACE packets (CombineSplitSendPackets, TrySendNextRACEPacket,
+// DWC_SendUnreliable) and the USER packet. Here the lobby (netplay_lobby.cpp) stands for DWC and the
+// same steps run once per frame on the game thread (the network task ended at the login).
+
+uint32_t g_recvBuffer = 0;  // a guest buffer for received packets (ProcessRACEPacket copies them)
+constexpr uint32_t kRecvBufferBytes = 0x800;
+uint16_t g_lastAids = 0;
+uint32_t g_lastGroup = 0;
+
+std::string LobbyHost(uint16_t& port) {
+    std::string host = "127.0.0.1";
+    port = NetplayLobby::kDefaultPort;
+    const char* text = std::getenv("MKW100_NETPLAY_LOBBY");
+    if (text && text[0]) NetplayWire::ParseHostPort(text, host, port);
+    return host;
+}
+
+void ServeLobbyOnce() {
+    static bool tried = false;
+    if (tried) return;
+    tried = true;
+    const char* text = std::getenv("MKW100_NETPLAY_LOBBY_SERVE");
+    if (!text || !text[0]) return;
+    const int port = std::atoi(text);
+    NetplayLobby::Serve(uint16_t(port > 0 && port < 65536 ? port : NetplayLobby::kDefaultPort), Netplay::BuildHash());
+}
+
+uint32_t CurrentSub(uint32_t controller) {
+    const uint32_t index = Memory::Read32(controller + kControllerCurrentSub);
+    return controller + kControllerSubs + (index & 1) * kSubSize;
+}
+
+// A member left the group: what the stock ConnectionClosedCallback does for its aid.
+void PlayerLeft(CpuContext* ctx, uint32_t controller, uint8_t aid) {
+    RT_LOGF("netplay", "wfc: aid %u left the room\n", aid);
+    ctx->gpr[3] = controller;
+    ctx->gpr[4] = aid;
+    MKW_GUEST_NEXT(80658990)(ctx);  // RKNet::Controller::ProcessPlayerDisconnect(controller, aid)
+    ctx->gpr[3] = Memory::Read32(kUserHandler);
+    ctx->gpr[4] = aid;
+    if (GuestRam(ctx->gpr[3])) MKW_GUEST_NEXT(80662B00)(ctx);  // RKNet::USERHandler::ProcessPlayerDisconnect
+    ctx->gpr[3] = Memory::Read32(kRh1Handler);
+    ctx->gpr[4] = aid;
+    if (GuestRam(ctx->gpr[3])) MKW_GUEST_NEXT(8066410C)(ctx);  // RKNet::RH1Handler::Reset(handler, aid)
+    const uint32_t mask = Memory::Read32(kAidMask);
+    if (GuestRam(mask)) Memory::Write32(mask + 4, Memory::Read32(mask + 4) & ~(1u << aid));
+}
+
+// UpdateSubsAndVR, from the lobby's group.
+void UpdateSub(uint32_t controller) {
+    const uint32_t sub = CurrentSub(controller);
+    const NetplayLobby::Group& group = NetplayLobby::Current();
+    Memory::Write8(sub + kSubSuspended, NetplayLobby::Suspended() ? 1 : 0);
+    if (group.id == 0 || group.aids == 0) {
+        Memory::Write32(sub + kSubConnectionCount, 0);
+        Memory::Write32(sub + kSubPlayerCount, 0);
+        Memory::Write32(sub + kSubAvailableAids, 0);
+        Memory::Write32(sub + kSubDirectAids, 0);
+        Memory::Write32(sub + kSubGroupId, 0);
+        Memory::Write8(sub + kSubLocalAid, NetplayLobby::kNoAid);
+        Memory::Write8(sub + kSubHostAid, NetplayLobby::kNoAid);
+        for (uint32_t i = 0; i < NetplayLobby::kMaxAids * 4; ++i) Memory::Write8(sub + kSubUserData + i, 0);
+        return;
+    }
+    uint32_t connections = 0, players = 0;
+    for (uint32_t aid = 0; aid < NetplayLobby::kMaxAids; ++aid) {
+        const bool here = (group.aids >> aid) & 1;
+        uint8_t atConsole = 0;
+        if (here) {
+            ++connections;
+            atConsole = aid == group.myAid ? Memory::Read8(sub + kSubLocalPlayers) : group.players[aid];
+            players += atConsole;
+        }
+        Memory::Write8(sub + kSubUserData + aid * 4, atConsole);
+        for (uint32_t i = 1; i < 4; ++i) Memory::Write8(sub + kSubUserData + aid * 4 + i, 0);
+    }
+    Memory::Write32(sub + kSubConnectionCount, connections);
+    Memory::Write32(sub + kSubPlayerCount, players);
+    Memory::Write32(sub + kSubAvailableAids, group.aids);
+    Memory::Write32(sub + kSubDirectAids, group.aids & ~(1u << group.myAid));
+    Memory::Write32(sub + kSubGroupId, group.id);
+    Memory::Write8(sub + kSubLocalAid, group.myAid);
+    Memory::Write8(sub + kSubHostAid, group.hostAid);
+}
+
+void RoomPump(CpuContext* ctx) {
+    const uint32_t controller = Controller();
+    if (!controller) return;
+    const uint32_t state = Memory::Read32(controller + kControllerState);
+    const uint32_t roomType = Memory::Read32(controller + kControllerRoomType);
+    const CpuContext saved = *ctx;
+    if (state == kStateIdle && roomType >= 1 && roomType <= 4) {
+        // ConnectToAnybodyAsync: the lobby's search.
+        Memory::Write8(controller + kControllerLastSendAid, 0xFF);
+        // The search's start time (the sub's first 8 bytes): RH1Handler::Update has the host close
+        // the room (action 2, suspend matching) 40 s after it, or at 6 players.
+        OS__GetTime_HLE(ctx);  // OSGetTime -> r3:r4
+        const uint32_t sub = CurrentSub(controller);
+        Memory::Write32(sub + 0, ctx->gpr[3]);
+        Memory::Write32(sub + 4, ctx->gpr[4]);
+        *ctx = saved;
+        uint16_t port = 0;
+        const std::string host = LobbyHost(port);
+        const uint8_t localPlayers = Memory::Read8(CurrentSub(controller) + kSubLocalPlayers);
+        NetplayLobby::Search(host, port, NetplayLobby::Mode(roomType),  // VS and battle groups apart
+                             localPlayers, Netplay::BuildHash(), Netplay::PlayerName());
+        g_lastAids = 0;
+        g_lastGroup = 0;
+        Memory::Write32(controller + kControllerState, kStateRoom);
+        RT_LOGF("netplay", "wfc: room type %u: searching through the lobby\n", roomType);
+        return;
+    }
+    if (state != kStateRoom || !NetplayLobby::Active()) return;
+    switch (Memory::Read32(controller + kControllerAction)) {
+    case 1:  // leave the room
+        NetplayLobby::Leave();
+        Memory::Write8(controller + 0x25E9, 2);
+        Memory::Write8(controller + 0x25EA, 0);
+        Memory::Write8(controller + 0x25EB, 0);
+        Memory::Write8(controller + 0x25E8, 0xFF);
+        ctx->gpr[3] = controller;
+        MKW_GUEST_NEXT(80658D3C)(ctx);  // RKNet::Controller::InitSubs
+        Memory::Write32(controller + kControllerState, kStateIdle);
+        Memory::Write32(controller + kControllerRoomType, 0);
+        Memory::Write32(controller + kControllerAction, 0);
+        *ctx = saved;
+        RT_LOGF("netplay", "wfc: left the room\n");
+        return;
+    case 2:
+        NetplayLobby::Suspend(true);
+        Memory::Write32(controller + kControllerAction, 0);
+        break;
+    case 3:
+        NetplayLobby::Suspend(false);
+        Memory::Write32(controller + kControllerAction, 0);
+        break;
+    default:
+        break;
+    }
+    static std::vector<NetplayLobby::Packet> received;
+    received.clear();
+    NetplayLobby::Poll(received);
+    const NetplayLobby::Group& group = NetplayLobby::Current();
+    if (group.id != g_lastGroup || group.aids != g_lastAids) {
+        if (group.id == g_lastGroup) {
+            for (uint8_t aid = 0; aid < NetplayLobby::kMaxAids; ++aid)
+                if (((g_lastAids >> aid) & 1) && !((group.aids >> aid) & 1)) PlayerLeft(ctx, controller, aid);
+        }
+        RT_LOGF("netplay", "wfc: room group %u: aid %u of aids 0x%03X (host aid %u)\n", group.id, group.myAid,
+                unsigned(group.aids), group.hostAid);
+        g_lastGroup = group.id;
+        g_lastAids = group.aids;
+    }
+    if (!received.empty() && !g_recvBuffer) {
+        ctx->gpr[3] = controller;
+        ctx->gpr[4] = kRecvBufferBytes;
+        ctx->gpr[5] = 32;
+        MKW_GUEST_NEXT(8065832C)(ctx);  // RKNet::Controller::Alloc(controller, size, align)
+        g_recvBuffer = GuestRam(ctx->gpr[3]) ? ctx->gpr[3] : 0;
+        if (!g_recvBuffer) RT_LOGF("netplay", "wfc: no guest buffer for received packets\n");
+    }
+    for (const auto& packet : received) {
+        if (!g_recvBuffer || packet.bytes.empty() || packet.bytes.size() > kRecvBufferBytes) continue;
+        if (!((group.aids >> packet.aid) & 1)) continue;
+        for (size_t i = 0; i < packet.bytes.size(); ++i) Memory::Write8(g_recvBuffer + uint32_t(i), packet.bytes[i]);
+        ctx->gpr[3] = packet.aid;
+        ctx->gpr[4] = g_recvBuffer;
+        ctx->gpr[5] = uint32_t(packet.bytes.size());
+        MKW_GUEST_NEXT(806585F4)(ctx);  // RKNet::Controller::UserRecvCallback(aid, packet, size)
+    }
+    UpdateSub(controller);
+    ctx->gpr[3] = controller;
+    MKW_GUEST_NEXT(80657AB0)(ctx);  // RKNet::Controller::CombineSplitSendPackets
+    ctx->gpr[3] = controller;
+    MKW_GUEST_NEXT(80657E30)(ctx);  // RKNet::Controller::TrySendNextRACEPacket (DWC_SendUnreliable below)
+    ctx->gpr[3] = Memory::Read32(kUserHandler);
+    if (GuestRam(ctx->gpr[3])) MKW_GUEST_NEXT(806629C0)(ctx);  // RKNet::USERHandler::Update
+    *ctx = saved;
+}
+
 }  // namespace NetplayWfcImpl
 
+
+int Netplay::WfcTestPad() {
+    using namespace NetplayWfcImpl;
+    static const bool test = Flag("MKW100_NETPLAY_WFC_TEST");
+    if (!test || !WfcMenus()) return -1;
+    const uint32_t page = TopPage();
+    const uint32_t id = page ? Memory::Read32(page + kPageId) : 0;
+    static uint32_t reads = 0;
+    if (id < 0x6B || id > 0x6F) {
+        reads = 0;
+        return 0;
+    }
+    ++reads;
+    return reads >= 60 && reads % 60 < 6 ? 1 : 0;  // a second on the page, then a tap each second
+}
 
 bool Netplay::WfcMenus() {
     static const bool on = NetplayWfcImpl::Flag("MKW100_NETPLAY_WFC");
@@ -162,6 +427,10 @@ void Netplay::WfcFrame(CpuContext* ctx) {
     uint32_t section = 0, page = 0;
     Where(section, page);
     TestFrame(ctx, section);
+    static const bool test = Flag("MKW100_NETPLAY_WFC_TEST");
+    if (test) TestPressWorldwide(ctx);
+    ServeLobbyOnce();
+    RoomPump(ctx);
     // Each change of section, top page or connection state, in the log (few: menus only).
     static uint32_t lastSection = 0xFFFFFFFEu, lastPage = 0xFFFFFFFEu, lastState = 0xFFFFFFFEu, lastBusy = 0xFFFFFFFEu;
     const uint32_t controller = Controller();
@@ -227,3 +496,25 @@ extern "C" void Netplay_WfcServerProfileRequest_80672e14(CpuContext* ctx) {
     ctx->gpr[3] = 0;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80672E14, Netplay_WfcServerProfileRequest_80672e14, "Netplay_WfcServerProfileRequest_80672e14");
+
+// DWC_SendUnreliable(aid, buffer, size): the room's RACE packets go through the lobby.
+extern "C" void Netplay_WfcSendUnreliable_800e8654(CpuContext* ctx) {
+    using namespace NetplayWfcImpl;
+    if (!Netplay::WfcMenus()) {
+        MKW_GUEST_NEXT(800E8654)(ctx);
+        return;
+    }
+    const uint8_t aid = uint8_t(ctx->gpr[3]);
+    const uint32_t buffer = ctx->gpr[4];
+    const uint32_t size = ctx->gpr[5];
+    if (!GuestRam(buffer) || size == 0 || size > NetplayWire::kMaxDatagram) {
+        ctx->gpr[3] = 0;
+        return;
+    }
+    static std::vector<uint8_t> bytes;
+    bytes.resize(size);
+    for (uint32_t i = 0; i < size; ++i) bytes[i] = Memory::Read8(buffer + i);
+    NetplayLobby::Send(aid, bytes.data(), size);
+    ctx->gpr[3] = 1;
+}
+REGISTER_NATIVE_WRAPPER_AS(0x800E8654, Netplay_WfcSendUnreliable_800e8654, "Netplay_WfcSendUnreliable_800e8654");
