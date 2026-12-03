@@ -521,7 +521,7 @@ private:
         }
         if (body.build != 0 && body.build != options_.build) {
             RT_LOGF("netplay-relay", "refused %s: a different exe\n", Describe(from).c_str());
-            Refuse(from, lagged, "this game's exe differs from the host's: both need the same MKW100 build");
+            Refuse(from, lagged, "this game's MKW100 build differs from the host's: both need the same version (the same commit of the online-lockstep branch, built with no local changes)");
             return;
         }
         if (body.build != 0 && body.pack != options_.pack) {

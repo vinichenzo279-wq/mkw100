@@ -319,6 +319,17 @@ try {
     }
     InvokeTool $dotnet.Source $shardArgs '05_shards'
     $cmake = Join-Path $Toolkit 'CMake\bin\cmake.exe'
+    # Netplay matches games by the commit they were built from (each PC builds its own exe, so the
+    # exe files differ). A checkout with changes (line endings aside) gets no id: netplay then
+    # compares the exe itself.
+    $sourceId = ''
+    $gitTool = Get-Command git.exe -ErrorAction SilentlyContinue
+    if ($gitTool) {
+        $head = (& $gitTool.Source -C $Repo rev-parse HEAD 2>$null | Out-String).Trim()
+        & $gitTool.Source -C $Repo diff --quiet --ignore-cr-at-eol --ignore-submodules=dirty HEAD -- 2>$null
+        if ($LASTEXITCODE -eq 0 -and $head -match '^[0-9a-f]{40}$') { $sourceId = $head }
+    }
+    Record ('Netplay build id: ' + $(if ($sourceId) { $sourceId } else { '(changed checkout: the exe hash)' }))
     $configure = Get-MkwNativeConfigureArguments `
         -SourceDirectory (Join-Path $Repo 'runtime') -BuildDirectory $NativeBuild `
         -Ninja (Join-Path $Toolkit 'Ninja\ninja.exe') `
@@ -326,7 +337,7 @@ try {
         -CxxCompiler (Join-Path $bin 'x86_64-w64-mingw32-clang++.exe') `
         -ResourceCompiler (Join-Path $bin 'x86_64-w64-mingw32-windres.exe') `
         -DependenciesDirectory (Join-Path $Repo 'Dependencies') -NativePrebuiltDirectory $prebuilt `
-        -AdditionalArguments @('-DMKW_TRANSLATED_COMPILE_JOBS=4','-DMKW_X86_CPU_PROFILE=v3',('-DMKW_AURORA_DIR=' + $auroraDir.Replace('\','/')))
+        -AdditionalArguments @('-DMKW_TRANSLATED_COMPILE_JOBS=4','-DMKW_X86_CPU_PROFILE=v3',('-DMKW_AURORA_DIR=' + $auroraDir.Replace('\','/')),('-DMKW100_SOURCE_ID=' + $sourceId))
     InvokeTool $cmake $configure '06_configure'
     $targets = @('WiiCompiled') + $(if ($ModPack) { @('RetroRewind') } else { @() })
     InvokeTool $cmake (@('--build',$NativeBuild,'--target') + $targets + @('--parallel',"$threads")) '07_compile'

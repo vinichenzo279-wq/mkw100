@@ -810,9 +810,20 @@ void NetplayApplyLocalVs(const std::vector<std::pair<std::string, std::string>>&
     }
 }
 
-// A hash of this game's exe: clients with different builds can't share a race. 1 when the exe can't
-// be read (never 0, which marks a test tool).
+#ifndef MKW100_SOURCE_ID
+#define MKW100_SOURCE_ID ""
+#endif
+
+// This game's build for netplay: games built from the same commit (each on its own PC) match. A
+// build from a changed checkout has no commit and is matched by a hash of its exe. Never 0, which
+// marks a test tool; 1 when the exe can't be read.
 uint64_t NetplayBuildHash() {
+    constexpr std::string_view source = MKW100_SOURCE_ID;
+    if (!source.empty()) {
+        const std::string text = "mkw100 netplay source " + std::string(source);
+        const uint64_t hash = NetplayWire::Fnv1a(text.data(), text.size());
+        return hash > 1 ? hash : 2;
+    }
 #ifdef _WIN32
     std::wstring path(32768, L'\0');
     const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
