@@ -466,6 +466,18 @@ Steps, each with a headless test and a play-test:
 5. **Friends**: friend codes from our lobby (a code per licence), the friend list, joining a friend's
    room, the friend room page with its host start.
 
+Play-tested (04.12.2026, ww-play-a, `play-netplay-menu.ps1 -Windows 1 -Bot worldwide`): the bot
+joined the user's Worldwide room and both voted. In the stock race section 0x68 MKW100's racer count
+filled the empty slots with CPUs the stock race treats as players: the two humans started 11th and
+12th, a CPU (Waluigi) showed as a player head on the minimap and got VR on the stock results page;
+the race dropped after 30 s. All of it goes with step 4's lockstep race.
+
+Decided (user, 04.12.2026): racer count in online rooms. Friend rooms: the host picks the total
+racers (2-100, or no CPUs at all) on the room page; every game in the room uses it. Worldwide: a
+fixed safe default the lobby sends with the group, 24 racers (humans plus CPUs to fill), so no
+stranger forces a heavy room; later maybe a lobby setting or a room vote. CPUs cost no network in
+lockstep, but every PC simulates every racer and the slowest PC sets the pace.
+
 Open questions: which free hosting for the lobby; VR/BR (probably just shown, not kept); how many
 players the stock pages can list (12 per room on the pages; bigger rooms need a changed list).
 
