@@ -8,6 +8,7 @@
 #include "hle/custom_messages.h"
 #include "hle/teams.h"
 #include "hle/rank_icons.h"
+#include "hle/base_skins.h"
 #include "hle/mod_build.h"
 #include "hle/netplay.h"
 #include "hle/splitscreen8.h"
@@ -281,7 +282,7 @@ void DrawSettings() {
             RuntimeConfigFile::WriteSetting("local_vs", "laps", std::to_string(lapCount));
         }
         ImGui::TextUnformatted("Offline GP and VS races, from the next race.");
-    } else if (ModBuild::IsKnownRetroRewind()) {
+    } else if (ModBuild::HasKnownRetroRewindCode()) {
         int perLap = lapKoPerLap.load();
         ImGui::SetNextItemWidth(240);
         if (ImGui::SliderInt("Lap KO knockouts per lap", &perLap, 0, kMaxLapKoPerLap,
@@ -296,6 +297,7 @@ void DrawSettings() {
         diversity = varied;
         RuntimeConfigFile::WriteSetting("local_vs", "diverse_roster", varied ? "true" : "false");
     }
+    BaseSkins::DrawSetting();
     bool all = unlocks.load();
     if (ImGui::Checkbox("All characters, vehicles and cups available", &all)) {
         unlocks = all;
@@ -1569,12 +1571,13 @@ bool TeamColouredKart(uint32_t kart) { return kart <= 2 || (kart >= 18 && kart <
 void KartLod_OnLoadKartArchive(CpuContext* ctx);  // kart_lod.cpp: CPUs' low-detail models
 extern "C" void LocalVs_BattleKartArchive_80540e3c(CpuContext* ctx) {
     if (ctx->gpr[7] < 2 && !TeamColouredKart(ctx->gpr[5])) ctx->gpr[7] = 2;
-    KartLod_OnLoadKartArchive(ctx);
+    if (!BaseSkins::OnLoadKartArchive(ctx)) KartLod_OnLoadKartArchive(ctx);  // a skin has no low-detail set
     MKW_GUEST_NEXT(80540E3C)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80540E3C, LocalVs_BattleKartArchive_80540e3c, "LocalVs_BattleKartArchive_80540e3c");
 extern "C" void LocalVs_BattleKartArchive2_80540f90(CpuContext* ctx) {
     if (ctx->gpr[7] < 2 && !TeamColouredKart(ctx->gpr[5])) ctx->gpr[7] = 2;
+    BaseSkins::OnLoadKartArchive(ctx);
     MKW_GUEST_NEXT(80540F90)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80540F90, LocalVs_BattleKartArchive2_80540f90, "LocalVs_BattleKartArchive2_80540f90");
@@ -1648,7 +1651,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8059098C, LocalVs_BalloonsPosition_8059098c, "Local
 // the one this page shows in it. Known Retro Rewind build only.
 extern "C" void LocalVs_RrFillLeaderboardResult_81859fdc(CpuContext* ctx) {
     using namespace results_scroll;
-    if (ModBuild::IsKnownRetroRewind() && page != 0 && count > kRows) {
+    if (ModBuild::HasKnownRetroRewindCode() && page != 0 && count > kRows) {
         for (uint32_t row = 0; row < kRows; ++row) {
             if (Control(page, row) == ctx->gpr[3]) {
                 static uint32_t logged = 0;

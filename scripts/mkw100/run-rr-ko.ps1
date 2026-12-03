@@ -9,7 +9,7 @@ param(
     [int]$Laps=0,
     [int]$Minutes=10,
     [string]$Extra='',
-    [string]$Stage='',       # default: <repo>/play-rr-ko (a Retro Rewind stage with RetroRewind.exe)
+    [string]$Stage='',       # default: <repo>/play-rr-ko (a Retro Rewind or RR+IF stage)
     [string]$SeedNand=''     # default: <repo>/../Work/OracleSeedNAND
 )
 # Headless Retro Rewind KO / Lap KO / KO Royale cases (docs/mkw100/rr-ko-modes.md). Evidence goes
@@ -17,6 +17,9 @@ param(
 $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $stage=if ($Stage) { $Stage } else { Join-Path $repo 'play-rr-ko' }
+# RetroRewind.exe, or RetroRewindItemFever.exe in an RR+IF stage (Install-MKW100.ps1 names the exe per mod).
+$exe=@('RetroRewind.exe','RetroRewindItemFever.exe') | ForEach-Object { Join-Path $stage $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (!$exe) { throw "No RetroRewind.exe or RetroRewindItemFever.exe in $stage" }
 $logs=Join-Path $repo 'build-logs/ko'
 New-Item -ItemType Directory -Force $logs | Out-Null
 $seed=if ($SeedNand) { $SeedNand } else { Join-Path $repo '../Work/OracleSeedNAND' }
@@ -47,7 +50,7 @@ try {
     if ($Extra) { $arguments+=$Extra.Split(' ') }
     $stdout=Join-Path $logs "$Name.stdout.txt"
     $stderr=Join-Path $logs "$Name.stderr.txt"
-    $p=Start-Process (Join-Path $stage 'RetroRewind.exe') -WorkingDirectory $stage -WindowStyle Hidden -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+    $p=Start-Process $exe -WorkingDirectory $stage -WindowStyle Hidden -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
     $handle=$p.Handle
     if (!$p.WaitForExit($Minutes*60000)) { $p.Kill(); "TIMEOUT after $Minutes min" }
     $code=$p.ExitCode

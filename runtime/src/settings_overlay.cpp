@@ -382,7 +382,8 @@ void ApplyConfiguredMappings() {
                                   ? std::optional<std::string>(preset->gamecube[i])
                                   : RuntimeConfigFile::ControllerRowButton(port, kControllerButtons[i].configKey);
             if (!configured) {
-                configured = RuntimeConfigFile::ControllerButton(i);
+                // Upstream 0.9.5's per-port [controller] "<key>_<port + 1>", else the shared binding.
+                configured = RuntimeConfigFile::PortControllerButton(port, i);
             }
             if (!configured) {
                 continue;

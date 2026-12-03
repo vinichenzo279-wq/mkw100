@@ -96,8 +96,22 @@ namespace {
 // Defined below, beside the fatal-log machinery.
 std::string FormatHostStackTrace(unsigned framesToSkip = 0);
 
+// Set only on the thread running guest code, while it runs. Guest fibers switch on this thread.
+constinit thread_local bool t_runningGuest = false;
+
+struct GuestThreadScope {
+    GuestThreadScope() { t_runningGuest = true; }
+    ~GuestThreadScope() { t_runningGuest = false; }
+    GuestThreadScope(const GuestThreadScope&) = delete;
+    GuestThreadScope& operator=(const GuestThreadScope&) = delete;
+};
+
 void ServiceGuestTimingDuringAuroraFrameWait() {
-    if (GxWorker::OnWorker()) {
+    // Aurora calls this from any thread that blocks on its render worker, including its FIFO
+    // processor and the GX worker. The pumps below run guest callbacks on the guest stack and
+    // touch the alarm queue and other single-threaded guest state, so only the guest thread may
+    // run them.
+    if (!t_runningGuest) {
         return;
     }
     // Aurora can block inside FIFO drains before control returns to GX HLE, for as long as a
@@ -1038,6 +1052,12 @@ LONG CALLBACK SehLogger(EXCEPTION_POINTERS* info) {
             info->ExceptionRecord->ExceptionInformation[0] != 0)) {
         return EXCEPTION_CONTINUE_EXECUTION;
     }
+    // First-chance software exceptions belong to their frame handlers.
+    if (info->ExceptionRecord->ExceptionCode == kCppExceptionCodeGcc ||
+        info->ExceptionRecord->ExceptionCode == kCppExceptionCodeMsvc ||
+        (info->ExceptionRecord->ExceptionCode & 0x20000000u) != 0) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     if (g_suppressSehReporting && g_sehJumpTarget) {
         g_sehLastExceptionCode = info->ExceptionRecord->ExceptionCode;
         g_sehLastExceptionAddress = reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress);
@@ -1052,22 +1072,10 @@ LONG CALLBACK SehLogger(EXCEPTION_POINTERS* info) {
     if (g_suppressSehReporting) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    // Let C++ exceptions propagate to std::terminate so we can log their what().
-    if (info->ExceptionRecord->ExceptionCode == kCppExceptionCodeGcc ||
-        info->ExceptionRecord->ExceptionCode == kCppExceptionCodeMsvc) {
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
     if (info->ExceptionRecord->ExceptionCode == 0x40010006 || // DBG_PRINTEXCEPTION_C
         info->ExceptionRecord->ExceptionCode == 0x4001000A || // DBG_PRINTEXCEPTION_WIDE_C (OutputDebugStringW)
         info->ExceptionRecord->ExceptionCode == 0x406D1388 || // SetThreadName
         info->ExceptionRecord->ExceptionCode == kAsanFatalAppExit) { // ASan reporting - let it print first
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
-    // Software-raised exceptions (customer bit set) are used for internal control flow by
-    // system DLLs (e.g. msxml6 while mscms parses a display colour profile) and are caught
-    // by their own frame handlers. Only hardware faults are fatal at first chance; anything
-    // else that truly goes unhandled reaches UnhandledSehFilter.
-    if ((info->ExceptionRecord->ExceptionCode & 0x20000000u) != 0) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     return ReportFatalSehAndExit(info);
@@ -1340,6 +1348,22 @@ static void TerminateHandler() {
     std::_Exit(EXIT_FAILURE);
 }
 
+// Teardown for RuntimeMain's error paths, which can run before any subsystem started.
+// Every step is a no-op on a subsystem that never started except aurora_shutdown: it
+// dereferences renderer state that only aurora_initialize creates, so a startup error
+// used to fault there (read at 0xB0) and leave a crash report after its own message.
+static void ShutDownAfterRuntimeError() {
+    Fiber::GuestFiberManager::Shutdown();
+    WindowPlacementPersistence::Flush(true);
+    Wiimote::Shutdown();
+    if (g_auroraInitialized.load(std::memory_order_acquire)) {
+        GxWorker::Stop();
+        aurora_shutdown();
+    }
+    DiscordPresence::Shutdown();
+    ShutdownProcessTranscript();
+}
+
 // Runtime entry point: loads the configuration, brings up aurora and runs the game.
 int RuntimeMain(int argc, char** argv) {
     // Must run before the transcript duplicates stdout/stderr: it decides what
@@ -1359,6 +1383,9 @@ int RuntimeMain(int argc, char** argv) {
     std::set_terminate(TerminateHandler);
     
     std::string currentEntryLabel;
+    // Set just before the guest entry runs. An exception before that is a startup error
+    // (bad argument, refused netplay join, no graphics backend): no guest state exists yet.
+    bool guestStarted = false;
 
     // `--headless`: with a boot race, run without a window, sound or dialogs.
     g_headless = std::any_of(argv + 1, argv + argc,
@@ -1548,7 +1575,11 @@ int RuntimeMain(int argc, char** argv) {
         currentEntryLabel = label;
         g_lastEntryLabel = currentEntryLabel;
 
-        InvokeIndirectCpu(entry->address, &cpu);
+        guestStarted = true;
+        {
+            GuestThreadScope guestThreadScope;
+            InvokeIndirectCpu(entry->address, &cpu);
+        }
         const uint32_t result = cpu.gpr[3];
         RT_LOG(RT_TAG_RUNTIME) << label << " => 0x" << std::hex << result << std::dec << " (" << result << ")" << std::endl;
         
@@ -1575,28 +1606,26 @@ int RuntimeMain(int argc, char** argv) {
         ShowRuntimeFatalPopup("a guest memory access was out of bounds", details.str());
         WriteFatalLogImpl("access_violation", details.str());
         SetRuntimeExitCodeImpl(1);
-        Fiber::GuestFiberManager::Shutdown();
-        WindowPlacementPersistence::Flush(true);
-        Wiimote::Shutdown();
-        GxWorker::Stop();
-        aurora_shutdown();
-        DiscordPresence::Shutdown();
-        ShutdownProcessTranscript();
+        ShutDownAfterRuntimeError();
         return 1;
     } catch (const std::exception& ex) {
         std::cerr << "Runtime error: " << ex.what() << std::endl;
+        if (!guestStarted) {
+            // The message is the whole report: there are no registers or guest memory to
+            // dump, and marking it reported keeps AtExitHandler from writing crash_exitcode.
+            SteamInputLayout::Release();
+            ShowRuntimeFatalPopup("it could not start", ex.what());
+            g_fatalErrorReported.store(true, std::memory_order_release);
+            SetRuntimeExitCodeImpl(1);
+            ShutDownAfterRuntimeError();
+            return 1;
+        }
         SystemBridge::DumpCpuState(TryGetCpuContext());
         SteamInputLayout::Release();
         ShowRuntimeFatalPopup("a runtime exception occurred", ex.what());
         WriteFatalLogImpl("exception");
         SetRuntimeExitCodeImpl(1);
-        Fiber::GuestFiberManager::Shutdown();
-        WindowPlacementPersistence::Flush(true);
-        Wiimote::Shutdown();
-        GxWorker::Stop();
-        aurora_shutdown();
-        DiscordPresence::Shutdown();
-        ShutdownProcessTranscript();
+        ShutDownAfterRuntimeError();
         return 1;
     }
 }
