@@ -814,8 +814,8 @@ void NetplayApplyLocalVs(const std::vector<std::pair<std::string, std::string>>&
 #define MKW100_SOURCE_ID ""
 #endif
 
-// This game's build for netplay: games built from the same commit (each on its own PC) match. A
-// build from a changed checkout has no commit and is matched by a hash of its exe. Never 0, which
+// This game's build for netplay: games built from the same source (each on its own PC) match. A
+// build from a changed checkout has no source id and is matched by a hash of its exe. Never 0, which
 // marks a test tool; 1 when the exe can't be read.
 uint64_t NetplayBuildHash() {
     constexpr std::string_view source = MKW100_SOURCE_ID;

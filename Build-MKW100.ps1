@@ -319,15 +319,20 @@ try {
     }
     InvokeTool $dotnet.Source $shardArgs '05_shards'
     $cmake = Join-Path $Toolkit 'CMake\bin\cmake.exe'
-    # Netplay matches games by the commit they were built from (each PC builds its own exe, so the
-    # exe files differ). A checkout with changes (line endings aside) gets no id: netplay then
-    # compares the exe itself.
+    # Netplay matches games by the source they were built from (each PC builds its own exe, so the
+    # exe files differ): git's ids of the folders that make the exe, so a docs-only commit keeps it.
+    # A checkout with changes there (line endings aside) gets no id: netplay then compares the exe.
     $sourceId = ''
+    $codePaths = @('Build-MKW100.ps1','aurora-main','patches','projects','runtime','translator')
     $gitTool = Get-Command git.exe -ErrorAction SilentlyContinue
     if ($gitTool) {
-        $head = (& $gitTool.Source -C $Repo rev-parse HEAD 2>$null | Out-String).Trim()
-        & $gitTool.Source -C $Repo diff --quiet --ignore-cr-at-eol --ignore-submodules=dirty HEAD -- 2>$null
-        if ($LASTEXITCODE -eq 0 -and $head -match '^[0-9a-f]{40}$') { $sourceId = $head }
+        $trees = (& $gitTool.Source -C $Repo ls-tree HEAD -- @codePaths 2>$null | Out-String).Trim()
+        & $gitTool.Source -C $Repo diff --quiet --ignore-cr-at-eol --ignore-submodules=dirty HEAD -- @codePaths 2>$null
+        if ($LASTEXITCODE -eq 0 -and $trees) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($trees -replace "`r", ''))
+            $sha = [Security.Cryptography.SHA256]::Create()
+            $sourceId = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').Substring(0, 16).ToLowerInvariant()
+        }
     }
     Record ('Netplay build id: ' + $(if ($sourceId) { $sourceId } else { '(changed checkout: the exe hash)' }))
     $configure = Get-MkwNativeConfigureArguments `
