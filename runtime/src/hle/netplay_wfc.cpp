@@ -21,6 +21,7 @@
 #include "memory.h"
 #include "runtime_log.h"
 
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -473,8 +474,17 @@ void RaceRoomFrame(uint32_t section) {
     if (!linked || section != kSectionWfcVote || group.myAid != group.hostAid || started || !GuestRam(handler)) return;
     // The course of this vote: a course still decided from the last one is not it.
     const int8_t course = int8_t(Memory::Read8(handler + kSelectCourse));
-    if (course < 0) sawUndecided = true;
+    static std::chrono::steady_clock::time_point decidedAt;
+    if (course < 0) {
+        sawUndecided = true;
+        decidedAt = {};
+    }
     if (course < 0 || !sawUndecided) return;
+    // The roulette plays out first: the race starts once the host's vote page asks for the race
+    // (Netplay::WfcVoteDone), or 20 s after the course was decided if it never does.
+    const auto now = std::chrono::steady_clock::now();
+    if (decidedAt == std::chrono::steady_clock::time_point{}) decidedAt = now;
+    if (!Netplay::WfcVoteDone() && now - decidedAt < std::chrono::seconds(20)) return;
     const Netplay::PanelState room = Netplay::PanelSnapshot();
     if (!room.welcomed || !room.roomOpen || room.starting || Netplay::WfcRoomMembers() < members) return;
     started = true;
@@ -604,3 +614,17 @@ extern "C" void Netplay_WfcSendUnreliable_800e8654(CpuContext* ctx) {
     ctx->gpr[3] = 1;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x800E8654, Netplay_WfcSendUnreliable_800e8654, "Netplay_WfcSendUnreliable_800e8654");
+
+// Pages::SELECTStageMgr::SetModeTypes writes the stock online race into Racedata (online VS mode, the
+// RKNet players); the vote pages need it while they run (wfc8-modes: skipping it always crashed the
+// vote page). Once the room's own race was set up (BootRace::StartMenuRace) a later call would turn
+// that race into an online VS race of 14 players (wfc7-hold, the joiner's race 2: GMDataOnlineVS
+// crashed), so from then on it is skipped.
+extern "C" void Netplay_WfcSetModeTypes_80651854(CpuContext* ctx) {
+    if (Netplay::WfcRoom() && Netplay::MenuRace()) {
+        RT_LOGF("netplay", "wfc: the vote's stock race setup is skipped (the room's race is set up)\n");
+        return;
+    }
+    MKW_GUEST_NEXT(80651854)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80651854, Netplay_WfcSetModeTypes_80651854, "Netplay_WfcSetModeTypes_80651854");

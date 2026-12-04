@@ -314,6 +314,24 @@ void SendToLobby(const std::vector<uint8_t>& datagram) {
     if (g_client.socket != kNoSocket) SendTo(g_client.socket, datagram.data(), datagram.size(), g_client.lobby);
 }
 
+// The keepalive: a game whose thread waits (a lockstep race waiting for a human, up to 60 s; play-test
+// ww-play-c) does not Poll, and the lobby drops a member quiet for kGone. While this game is in a
+// group, a thread of its own pings when the game thread has not for two ping periods.
+std::atomic<bool> g_keepAlive{false};
+std::atomic<int64_t> g_lastPing{0};  // Clock ticks of the last Ping or Search sent
+
+void KeepAliveThread() {
+    const int64_t late = std::chrono::duration_cast<Clock::duration>(kPingEvery * 2).count();
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (!g_keepAlive.load()) continue;
+        const int64_t now = Clock::now().time_since_epoch().count();
+        if (now - g_lastPing.load() < late) continue;
+        g_lastPing.store(now);
+        SendToLobby(Datagram<SearchBody>(LobbyKind::Ping, kNoAid, 0, nullptr));
+    }
+}
+
 }  // namespace NetplayLobbyDetail
 
 namespace NetplayLobby {
@@ -335,6 +353,8 @@ bool Serve(uint16_t port, uint64_t build) {
 void Search(const std::string& host, uint16_t port, Mode mode, uint8_t localPlayers, uint64_t build, const std::string& name,
             uint16_t roomPort) {
     Leave();
+    static std::once_flag keepAlive;
+    std::call_once(keepAlive, [] { std::thread(KeepAliveThread).detach(); });
     if (!Resolve(host, port, g_client.lobby)) {
         RT_LOGF("netplay", "lobby: %s could not be resolved\n", host.c_str());
         return;
@@ -360,6 +380,7 @@ void Leave() {
     if (!g_client.active) return;
     const auto out = Datagram<SearchBody>(LobbyKind::Leave, kNoAid, 0, nullptr);
     for (int i = 0; i < 3; ++i) SendToLobby(out);
+    g_keepAlive.store(false);
     g_client.active = false;
     g_client.group = Group{};
     RT_LOGF("netplay", "lobby: left\n");
@@ -376,6 +397,7 @@ void Poll(std::vector<Packet>& received) {
     const bool inGroup = g_client.group.id != 0;
     if (now - g_client.lastSent >= (inGroup ? std::chrono::duration_cast<Clock::duration>(kPingEvery) : kSearchEvery)) {
         g_client.lastSent = now;
+        g_lastPing.store(now.time_since_epoch().count());
         SendToLobby(inGroup ? Datagram<SearchBody>(LobbyKind::Ping, kNoAid, 0, nullptr)
                             : Datagram(LobbyKind::Search, kNoAid, 0, &g_client.search));
     }
@@ -415,6 +437,7 @@ void Poll(std::vector<Packet>& received) {
             g_client.group = Group{};
         }
     }
+    g_keepAlive.store(g_client.active && g_client.group.id != 0);
 }
 
 uint32_t ServedMembers() { return g_servedMembers.load(); }

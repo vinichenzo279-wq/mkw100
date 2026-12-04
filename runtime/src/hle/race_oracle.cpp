@@ -74,6 +74,12 @@ const uint32_t kTraceFrames = [] {
     const char* text = std::getenv("MKW100_TEST_TRACE_FRAMES");
     return text ? uint32_t(std::strtoul(text, nullptr, 0)) : 0u;
 }();
+// Diagnostic: MKW100_TEST_TRACE_EVERY=<n> prints every racer's state every n race frames for the
+// whole race (play-tests: a desync's first racer and frame, at n-frame resolution). 0 in normal use.
+const uint32_t kTraceEvery = [] {
+    const char* text = std::getenv("MKW100_TEST_TRACE_EVERY");
+    return text ? uint32_t(std::strtoul(text, nullptr, 0)) : 0u;
+}();
 // Diagnostic: sleep this long in every race frame to simulate a host too slow for 60 fps, the
 // situation 100 karts will create. At 40000 both hashes matched the baseline with and without
 // --lockstep (10.11.2026). 0 in normal use.
@@ -323,7 +329,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
         Fold(g_trajectory, Memory::Read16(player + kPlayerLap));
         Fold(g_trajectory, FloatBits(Memory::ReadFloat32(player + kPlayerCompletion)));
         Fold(g_trajectory, Memory::Read32(player + kPlayerStateFlags));
-        if (g_framesSeen < kTraceFrames) {
+        if (g_framesSeen < kTraceFrames || (kTraceEvery != 0 && g_framesSeen % kTraceEvery == 0)) {
             std::printf("[race-trace] f%u r%u pos %u lap %u comp %08x flags %08x\n", g_framesSeen, id,
                         Memory::Read8(player + kPlayerPosition), Memory::Read16(player + kPlayerLap),
                         FloatBits(Memory::ReadFloat32(player + kPlayerCompletion)),
@@ -435,6 +441,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80601AEC, RaceOracle_PageActivate_80601aec, "RaceOr
 extern "C" void RaceOracle_SetNextSection_80635a3c(CpuContext* ctx) {
     // Netplay: the online buttons open the in-game room's panel; after a race of the room, back to it.
     if (const uint32_t routed = Netplay::RouteSection(ctx->gpr[4]); routed != ctx->gpr[4]) {
+        if (routed == Netplay::kRouteHold) return;
         ctx->gpr[4] = routed;
         MKW_GUEST_NEXT(80635A3C)(ctx);
         return;

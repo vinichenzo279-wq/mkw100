@@ -45,6 +45,9 @@ param(
     # The fakes copy the last client's input (a scripted driver) instead of weaving: they drive the course.
     [switch]$Mirror,
     [int]$GiveItem = -1,
+    # With -GiveItem: only racers 0..GiveRacers-1 get it (e.g. -GiveItem 15 -GiveRacers 1: bullets for
+    # client 0's racer, to put a human in the lead). 0: every racer.
+    [int]$GiveRacers = 0,
     # Extra game arguments for every client (e.g. --race-very-hard).
     [string[]]$Extra = @(),
     # Through a host, as across PCs: client 0 hosts (--netplay-host on -BasePort, its own game slot 0),
@@ -90,6 +93,7 @@ $env:MKW100_TEST_TRACE_FRAMES = if ($TraceFrames -gt 0) { "$TraceFrames" } else 
 $env:MKW100_TEST_FINISH = if ($FinishAt -gt 0) { "$FinishAt" } else { $null }
 $env:MKW100_NETPLAY_PROBE = if ($Probe) { '1' } else { $null }
 $env:MKW100_NETPLAY_GIVE_ITEM = if ($GiveItem -ge 0) { "$GiveItem" } else { $null }
+$env:MKW100_NETPLAY_GIVE_RACERS = if ($GiveRacers -gt 0) { "$GiveRacers" } else { $null }
 $env:MKW100_NETPLAY_COUNTDOWN_INPUT = if ($CountdownInput) { '1' } else { $null }
 $env:MKW100_NETPLAY_RACE_ONLY = if ($RaceOnly) { '1' } else { $null }
 $processes = @()

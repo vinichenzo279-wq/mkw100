@@ -56,6 +56,9 @@ for ($n = 2; Test-Path $out; ++$n) { $out = Join-Path $repo "build-logs/netplay/
 New-Item -ItemType Directory -Force $out | Out-Null
 if ($Bot -eq 'worldwide') { $OnlinePages = $true }
 if ($OnlinePages) { $env:MKW100_NETPLAY_WFC = '1' }  # the games started below inherit it
+# Every racer's state every 30 race frames in each game's stdout: a play-test's desync can be
+# located afterwards (its first racer and frame). Not part of the race.
+$env:MKW100_TEST_TRACE_EVERY = '30'
 
 function New-Stage([string]$Dir, [bool]$Bindings) {
     New-Item -ItemType Directory -Force (Join-Path $Dir 'UserData') | Out-Null
@@ -113,3 +116,4 @@ if ($Bot -ne 'none') {
 }
 Write-Host "Logs: $out\<w0|w1|bot>\stderr.txt (netplay lines) and stdout.txt (race results)"
 if ($OnlinePages) { Remove-Item Env:MKW100_NETPLAY_WFC -ErrorAction SilentlyContinue }
+Remove-Item Env:MKW100_TEST_TRACE_EVERY -ErrorAction SilentlyContinue

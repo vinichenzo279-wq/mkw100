@@ -200,6 +200,8 @@ bool g_returning = false;    // after a race of the room: every section change g
 // The room races for the game's own online pages (netplay_wfc.cpp): its races start from the vote
 // section instead of the main menu, and the game goes back to the vote after each.
 bool g_wfcRoom = false;
+bool g_wfcVoteDone = false;  // the vote's page asked for the stock race: its roulette is over
+bool g_heldSceneChange = false;  // that SetNextSection was skipped: skip its RequestSceneChange too
 // After a race of the room, as online: its results pages stay this long, then the game goes back to
 // the room by itself, so nobody on them holds up the next race.
 constexpr auto kNetplayResultsTime = std::chrono::seconds(15);
@@ -655,13 +657,18 @@ void NetplayTrace(uint32_t frame, const char* what, uint32_t slot, const Netplay
 // player's human flag and held item and the kart's speed fields, to check that remote humans get
 // human treatment. MKW100_NETPLAY_GIVE_ITEM=<ItemId> (4: mushroom): from race frame 600, every 300
 // frames, every racer holding nothing gets that item (Item::PlayerInventory::SetItem), and the log
-// says which of last round's were used. Both run at the same race frame on every client, so the
-// lines are part of the race and must match across clients.
+// says which of last round's were used. MKW100_NETPLAY_GIVE_RACERS=<n>: only racers 0..n-1 get it
+// (e.g. bullets for the scripted drivers, to put a human in the lead). Both run at the same race
+// frame on every client, so the lines are part of the race and must match across clients.
 void NetplayProbe(CpuContext* ctx, uint32_t frame) {
     static const bool probe = std::getenv("MKW100_NETPLAY_PROBE") != nullptr;
     static const long give = [] {
         const char* text = std::getenv("MKW100_NETPLAY_GIVE_ITEM");
         return text && *text ? std::strtol(text, nullptr, 0) : -1L;
+    }();
+    static const uint32_t giveRacers = [] {
+        const char* text = std::getenv("MKW100_NETPLAY_GIVE_RACERS");
+        return text && *text ? uint32_t(std::strtoul(text, nullptr, 0)) : 0xFFFFFFFFu;
     }();
     if ((!probe && give < 0) || frame == 0) return;
     static std::vector<uint8_t> given;
@@ -709,7 +716,7 @@ void NetplayProbe(CpuContext* ctx, uint32_t frame) {
                          frame, r, kind, unsigned(Memory::Read8(item + 0x19)), held, Memory::Read32(item + 0x88 + 8),
                          f(0x14), f(0x18), f(0x1C), f(0x20), f(0x2C), f(0x158));
         }
-        if (give < 0 || frame < 600 || held != 0x14) continue;
+        if (give < 0 || frame < 600 || held != 0x14 || r >= giveRacers) continue;
         const CpuContext saved = *ctx;
         ctx->gpr[3] = uint32_t(give);
         InvokeIndirectCpu(0x80799BE8, ctx);  // Item::Manager::IsThereCapacityForItem
@@ -1184,6 +1191,7 @@ void NetplayRoomClose(bool tell) {
     g_menuRaceSeen = false;
     g_returning = false;
     g_wfcRoom = false;
+    g_wfcVoteDone = false;
     BootRace::ResetSetup();
     BootRace::EndMenuRace();
     if (g_localVsSaved) {
@@ -1233,6 +1241,8 @@ void NetplayMenuBeginRace(CpuContext* ctx) {
     g_netplayRequested = true;
     g_menuRace = true;
     g_menuRaceSeen = false;
+    g_wfcVoteDone = false;
+    g_heldSceneChange = false;
     RaceOracle::Reset();
     // The online pages' room plays GPs: kWfcGpRaces races whose points add up, then a new GP.
     BootRace::SetSeriesRace(g_wfcRoom && g_netplayRace > 0 ? int((g_netplayRace - 1) % Netplay::kWfcGpRaces) : -1);
@@ -2193,6 +2203,7 @@ void Netplay::PanelStartRace(const PanelRace& race) {
         std::snprintf(course, sizeof(course), "--race=0x%02X", unsigned(race.course));
         BootRace::ParseArgument(course);
         BootRace::ParseArgument("--race-players=" + std::to_string(racers));
+        if (race.varied) BootRace::ParseArgument("--race-roster=varied");
         g_netplayDelay = std::clamp<uint32_t>(race.delay, 1, kNetplayMaxDelay);
         NetplayBuildStart();
         g_room.sendStart = true;
@@ -2222,9 +2233,13 @@ uint32_t Netplay::RouteSection(uint32_t id) {
     if (g_returning && g_room.open) return NetplayRoomHome();  // a second section change after the race
     if (g_wfcRoom && id == kNetplaySectionWfcRace) {
         // The vote's result page leaves for the stock online race; the room's own race goes instead.
+        // Until the room's race starts the page stays as it is, the roulette's course showing; the
+        // host starts the race once its own roulette is over (netplay_wfc.cpp).
         if (g_menuRace) return BootRace::Section();
-        RT_LOGF("netplay", "wfc: the stock online race was asked for before the room's race started\n");
-        return id;
+        if (!g_wfcVoteDone) RT_LOGF("netplay", "wfc: the vote's roulette is over; waiting for the room's race\n");
+        g_wfcVoteDone = true;
+        g_heldSceneChange = true;
+        return Netplay::kRouteHold;
     }
     if (g_menuRace) {
         if (!g_menuRaceSeen) return id;  // the race is still loading
@@ -2268,11 +2283,22 @@ void Netplay::WfcRoomStart(uint32_t course, uint32_t racers) {
     race.course = course;
     race.racers = racers;
     race.delay = kWfcRoomDelay;
+    race.varied = true;
     PanelStartRace(race);
 }
 
 bool Netplay::WfcRoom() {
     return g_wfcRoom && g_room.open;
+}
+
+bool Netplay::TakeHeldSceneChange() {
+    const bool held = g_heldSceneChange;
+    g_heldSceneChange = false;
+    return held;
+}
+
+bool Netplay::WfcVoteDone() {
+    return g_wfcVoteDone;
 }
 
 uint32_t Netplay::WfcRoomMembers() {

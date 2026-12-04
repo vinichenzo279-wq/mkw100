@@ -7,6 +7,7 @@
 
 #include "hle/insane_kart.h"
 #include "hle/mod_build.h"
+#include "hle/netplay.h"
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "memory.h"
@@ -99,6 +100,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80634E44, InsaneKart_SectionMgrInit_80634e44, "Insa
 
 extern "C" void InsaneKart_RequestSceneChange_80635ac8(CpuContext* ctx) {
     if (TraceSections()) RT_LOGF("insane-kart", "RequestSceneChange(%d) from 0x%08X\n", int(ctx->gpr[4]), ctx->lr);
+    if (Netplay::TakeHeldSceneChange()) return;  // netplay held the section this change is for
     MKW_GUEST_NEXT(80635AC8)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80635AC8, InsaneKart_RequestSceneChange_80635ac8, "InsaneKart_RequestSceneChange_80635ac8");

@@ -214,6 +214,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8052FB90, RaceConfigScenario_InitRace_8052fb90, "Ra
 // among them the start rank at +0xE1 that Raceinfo's ctor indexes its position table with.
 extern "C" void RaceConfig_InitRace_805302c4(CpuContext* ctx) {
     const uint32_t racedata = ctx->gpr[3];
+    BootRace::ReapplyMenuRace();
     LocalVs::PrepareRace(racedata);
     MKW_GUEST_NEXT(805302C4)(ctx);
     Cc200::OnInitRace(racedata);

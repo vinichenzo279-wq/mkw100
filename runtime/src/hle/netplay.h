@@ -83,6 +83,7 @@ struct PanelRace {
     uint32_t course = 0x08;
     uint32_t racers = 12;  // humans and CPUs (at least the humans)
     uint32_t delay = 4;    // input delay in race frames
+    bool varied = false;   // CPUs: every character once, none of the humans' (--race-roster=varied)
 };
 struct PanelMember {
     uint32_t slot = 0;
@@ -117,6 +118,11 @@ bool PanelOpenRequested();
 // SectionMgr::SetNextSection (race_oracle.cpp): the online buttons (Nintendo WFC) go back to the main
 // menu and open the panel; after a race of the room the game goes back to the main menu and the room.
 uint32_t RouteSection(uint32_t id);
+constexpr uint32_t kRouteHold = 0xFFFFFFFF;  // RouteSection: skip this SetNextSection (stay on the page)
+// SectionMgr::RequestSceneChange (insane_kart.cpp's wrapper): true once after a held SetNextSection,
+// whose page then asks for the change; skipping it too keeps the page (wfc6-fixes: the change went
+// ahead with no next section and the game panicked loading it).
+bool TakeHeldSceneChange();
 // A race of the in-game room runs: the race oracle reports it but the game goes on after it.
 bool MenuRace();
 // --netplay-auto-host / --netplay-auto-join (with --boot-menu): this game plays the in-game room by
@@ -145,6 +151,7 @@ void WfcRoomJoin(const std::string& address, const PanelPlayer& player);
 void WfcRoomStart(uint32_t course, uint32_t racers);  // host
 bool WfcRoom();             // the room is open for the online pages (game thread)
 uint32_t WfcRoomMembers();  // members in it, back from their races (0 before this game is in)
+bool WfcVoteDone();         // the vote's roulette is over (its page asked for the stock race)
 void WfcFrame(CpuContext* ctx);
 // MKW100_NETPLAY_WFC_TEST=1: pad 0 stays connected (-1: no test) and presses A now (1) on the
 // character, kart, drift, cup and course pages of the online pages (their default choices).

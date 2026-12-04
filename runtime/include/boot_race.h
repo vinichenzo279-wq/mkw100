@@ -50,6 +50,11 @@ uint32_t Section();
 // False when no race is set up. EndMenuRace: back to no boot race once the game is in the menus again.
 bool StartMenuRace(CpuContext* ctx);
 void EndMenuRace();
+// Racedata::InitRace (player_slots.cpp), before it copies the menu scenario: a race of netplay's
+// online-pages room writes its setup again, as the stock vote pages may have written their online
+// race over it after StartMenuRace (wfc9-modes: page 0x90 opened as the race began; GMDataOnlineVS
+// with 14 players crashed).
+void ReapplyMenuRace();
 // Netplay's online-pages room: the next menu race is race `index` (from 0) of a series whose points
 // add up (a GP of the room's races). Race 0 clears every racer's points; a later race carries the
 // totals on as the game does between offline VS races (RacedataScenario::AdvanceRace). -1: not a

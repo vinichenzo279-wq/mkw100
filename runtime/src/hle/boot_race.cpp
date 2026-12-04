@@ -100,6 +100,9 @@ constexpr std::array<std::array<uint32_t, 12>, 3> kDiverseVehicles{{
     {{0x02, 0x05, 0x08, 0x0B, 0x0E, 0x11, 0x14, 0x17, 0x1A, 0x1D, 0x20, 0x23}},
 }};
 bool g_diverseRoster = false;
+// --race-roster=varied: the diverse roster without the characters the --race-player racers drive
+// (netplay rooms: the humans' picks), so the CPUs all differ from them and, up to 24, from each other.
+bool g_variedRoster = false;
 // --race-player=N:CHAR:VEHICLE (repeatable): racer N drives this character and vehicle (game ids,
 // e.g. 0:0x16:0x17 is Funky Kong on the Flame Runner). Netplay clients all get the host's, and each
 // human's own choice for its racer (BootRace::SetRacer).
@@ -191,9 +194,25 @@ void SetUpMenuScenario(uint32_t course) {
     const bool netplayOwn = Netplay::Active() && g_locals == 1;
     const uint32_t localRacer = netplayOwn ? Netplay::LocalRacer() : 0;
     // Players 12+ live in the overflow slots (guest_abi/player_slots.h); the roster repeats.
+    std::vector<DiverseRacer> varied;
+    if (g_variedRoster) {
+        for (const DiverseRacer& candidate : kDiverseCharacters) {
+            bool taken = false;
+            for (const auto& override : g_racerOverrides) taken = taken || (override && override->character == candidate.character);
+            if (!taken) varied.push_back(candidate);
+        }
+        if (varied.empty()) varied.assign(kDiverseCharacters.begin(), kDiverseCharacters.end());
+    }
+    uint32_t cpu = 0;  // the varied roster's CPUs so far
     for (uint32_t i = 0; i < std::max(g_players, kPlayerCount); ++i) {
         const uint32_t player = PlayerSlots::PlayerAddress(racedata, scenario, i);
         Racer racer = g_diverseRoster ? SelectDiverseRacer(i) : kRacers[i % kRacers.size()];
+        if (g_variedRoster && !(i < g_racerOverrides.size() && g_racerOverrides[i])) {
+            // Every character once, then again with the next kart or bike of its weight class.
+            const DiverseRacer& pick = varied[cpu % varied.size()];
+            racer = Racer{pick.character, kDiverseVehicles[pick.weight][(cpu * 5u + cpu / varied.size()) % 12u]};
+            ++cpu;
+        }
         if (i < g_racerOverrides.size() && g_racerOverrides[i]) racer = *g_racerOverrides[i];
         Memory::Write32(player + kPlayerKartOffset, racer.kart);
         Memory::Write32(player + kPlayerCharacterOffset, racer.character);
@@ -229,6 +248,11 @@ bool ParseArgument(std::string_view arg) {
     }
     if (arg == "--race-roster=standard") {
         g_diverseRoster = false;
+        g_variedRoster = false;
+        return true;
+    }
+    if (arg == "--race-roster=varied") {
+        g_variedRoster = true;
         return true;
     }
     if (arg.starts_with(kPlayersOption)) {
@@ -368,6 +392,7 @@ std::vector<std::string> SetupArguments() {
     args.emplace_back(text);
     args.push_back("--race-players=" + std::to_string(g_players));
     if (g_diverseRoster) args.emplace_back("--race-roster=diverse");
+    if (g_variedRoster) args.emplace_back("--race-roster=varied");
     if (g_mirror) args.emplace_back("--race-mirror");
     if (g_teams) args.emplace_back("--race-teams");
     if (g_gp) args.emplace_back("--race-gp");
@@ -388,6 +413,7 @@ void ResetSetup() {
     g_players = kPlayerCount;
     std::fill(g_racerOverrides.begin(), g_racerOverrides.end(), std::nullopt);
     g_diverseRoster = false;
+    g_variedRoster = false;
     g_mirror = false;
     g_teams = false;
     g_gp = false;
@@ -522,6 +548,18 @@ bool StartMenuRace(CpuContext* ctx) {
 
 void EndMenuRace() {
     g_course.reset();
+}
+
+void ReapplyMenuRace() {
+    if (!g_course || !Netplay::WfcRoom() || !Netplay::MenuRace()) return;
+    const uint32_t racedata = Memory::Read32(MKW_GADDR(809BD728));
+    if (racedata == 0) return;
+    const uint32_t settings = racedata + kMenuScenarioOffset + kSettingsOffset;
+    const uint32_t mode = Memory::Read32(settings + 0x08);
+    SetUpMenuScenario(*g_course);
+    if (mode != Memory::Read32(settings + 0x08)) {
+        RT_LOGF("boot-race", "netplay: the menus had changed the race (game mode %u); set up again\n", mode);
+    }
 }
 
 } // namespace BootRace
