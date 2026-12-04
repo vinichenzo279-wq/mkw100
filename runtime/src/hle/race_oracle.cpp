@@ -36,6 +36,7 @@
 #include <cstring>
 #include <chrono>
 #include <thread>
+#include <vector>
 
 void TestProfiler_Start();  // test_profiler.cpp
 void TestProfiler_Dump();
@@ -323,13 +324,25 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     g_lastRetrace = retrace;
     const uint32_t playerCount = PlayerCount();
     const uint32_t players = Memory::Read32(raceinfo + kRaceinfoPlayers);
+    // With MKW100_TEST_TRACE_EVERY: every racer every frame for 2 s after any racer finishes (the
+    // play-test desyncs began at a human's finish).
+    static uint32_t traceUntil = 0;
+    static std::vector<uint32_t> lastFlags;
+    if (g_framesSeen == 0) {
+        traceUntil = 0;
+        lastFlags.assign(playerCount, 0);
+    }
+    if (lastFlags.size() < playerCount) lastFlags.resize(playerCount, 0);
     for (uint32_t id = 0; id < playerCount; ++id) {
         const uint32_t player = Memory::Read32(players + id * 4);
         Fold(g_trajectory, Memory::Read8(player + kPlayerPosition));
         Fold(g_trajectory, Memory::Read16(player + kPlayerLap));
         Fold(g_trajectory, FloatBits(Memory::ReadFloat32(player + kPlayerCompletion)));
         Fold(g_trajectory, Memory::Read32(player + kPlayerStateFlags));
-        if (g_framesSeen < kTraceFrames || (kTraceEvery != 0 && g_framesSeen % kTraceEvery == 0)) {
+        const uint32_t flags = Memory::Read32(player + kPlayerStateFlags);
+        if (kTraceEvery != 0 && (flags & 2) && !(lastFlags[id] & 2)) traceUntil = g_framesSeen + 120;
+        lastFlags[id] = flags;
+        if (g_framesSeen < kTraceFrames || (kTraceEvery != 0 && (g_framesSeen % kTraceEvery == 0 || g_framesSeen < traceUntil))) {
             std::printf("[race-trace] f%u r%u pos %u lap %u comp %08x flags %08x\n", g_framesSeen, id,
                         Memory::Read8(player + kPlayerPosition), Memory::Read16(player + kPlayerLap),
                         FloatBits(Memory::ReadFloat32(player + kPlayerCompletion)),

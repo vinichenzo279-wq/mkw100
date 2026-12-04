@@ -342,6 +342,12 @@ void RoomPump(CpuContext* ctx) {
         RT_LOGF("netplay", "wfc: room type %u: searching through the lobby\n", roomType);
         return;
     }
+    if (state == kStateShutdown && NetplayLobby::Active()) {
+        // The game logged out (a results page's Quit after a room race): out of the lobby's room too.
+        RT_LOGF("netplay", "wfc: logged out; leaving the lobby's room\n");
+        NetplayLobby::Leave();
+        return;
+    }
     if (state != kStateRoom || !NetplayLobby::Active()) return;
     switch (Memory::Read32(controller + kControllerAction)) {
     case 1:  // leave the room

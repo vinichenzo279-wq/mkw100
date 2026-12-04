@@ -200,6 +200,7 @@ bool g_returning = false;    // after a race of the room: every section change g
 // The room races for the game's own online pages (netplay_wfc.cpp): its races start from the vote
 // section instead of the main menu, and the game goes back to the vote after each.
 bool g_wfcRoom = false;
+constexpr uint32_t kNetplaySectionNextRace = 0x4B;  // a results page's "next race"
 bool g_wfcVoteDone = false;  // the vote's page asked for the stock race: its roulette is over
 bool g_heldSceneChange = false;  // that SetNextSection was skipped: skip its RequestSceneChange too
 // After a race of the room, as online: its results pages stay this long, then the game goes back to
@@ -1484,6 +1485,51 @@ extern "C" void Netplay_CanRaceEnd(CpuContext* ctx) {
 }
 REGISTER_NATIVE_FUNCTION_AS(0x819FF200, Netplay_CanRaceEnd, "Netplay_CanRaceEnd");
 
+// The finish. RaceinfoPlayer::EndRace gives a racer with a screen on this game (race scenario player
+// +0x6, s8, -1: none) a real controller holder at +0x48, and AI::Player::UpdatePostRaceDriving then
+// copies the AI's post-race inputs into it (RaceinfoPlayer::CopyCPUInputs); Raceinfo::EndPlayerRace
+// ends that screen's ghost writing. Each game's screen shows its own racer, so a finish differed per
+// game: play-test ww-play-d desynced at the race frame the host's human won, in 2 of 4 races, racer 0
+// first. During both calls the racer counts as having a screen exactly when it is racer 0 (the real
+// local racer on every game, Netplay::LocalRacer), screen 0, the same everywhere.
+namespace {
+constexpr uint32_t kNetplayPlayerScreen = 0x6;  // race scenario RacedataPlayer, s8
+
+struct NetplayCanonicalScreen {
+    uint32_t field = 0;
+    uint8_t saved = 0;
+    explicit NetplayCanonicalScreen(uint32_t racer) {
+        const uint32_t racedata = Memory::Read32(PlayerSlots::kRacedataGlobal);
+        if (!g_netplayRequested || !NetplayGuestRam(racedata) || racer >= PlayerSlots::kMaxPlayers) return;
+        field = PlayerSlots::PlayerAddress(racedata, racedata + PlayerSlots::kScenarioOffsets[0], racer) + kNetplayPlayerScreen;
+        saved = Memory::Read8(field);
+        const uint8_t canonical = racer == Netplay::LocalRacer() ? 0 : 0xFF;
+        if (saved != canonical) {
+            RT_LOGF("netplay", "finish: racer %u's screen is %d on this game, %d on every game\n", racer, int(int8_t(saved)),
+                    int(int8_t(canonical)));
+        }
+        Memory::Write8(field, canonical);
+    }
+    ~NetplayCanonicalScreen() {
+        if (field) Memory::Write8(field, saved);
+    }
+};
+}  // namespace
+
+// RaceinfoPlayer::EndRace(this, timer, ...): this +0x8 is the racer.
+extern "C" void Netplay_EndRace_805347f4(CpuContext* ctx) {
+    NetplayCanonicalScreen screen(Memory::Read8(ctx->gpr[3] + 0x8));
+    MKW_GUEST_NEXT(805347F4)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805347F4, Netplay_EndRace_805347f4, "Netplay_EndRace_805347f4");
+
+// Raceinfo::EndPlayerRace(this, racer).
+extern "C" void Netplay_EndPlayerRace_80533c6c(CpuContext* ctx) {
+    NetplayCanonicalScreen screen(ctx->gpr[4] & 0xFF);
+    MKW_GUEST_NEXT(80533C6C)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80533C6C, Netplay_EndPlayerRace_80533c6c, "Netplay_EndPlayerRace_80533c6c");
+
 void NetplayCameraLog(uint32_t frame);  // below, with the camera hooks
 void NetplayPatchOwnViewVtables();  // below, with the camera hooks
 
@@ -2243,6 +2289,15 @@ uint32_t Netplay::RouteSection(uint32_t id) {
     }
     if (g_menuRace) {
         if (!g_menuRaceSeen) return id;  // the race is still loading
+        if (g_wfcRoom && id != kNetplaySectionNextRace) {
+            // The online pages' room: the results' Quit (play-test ww-play-d: section 0x41, the game
+            // logged out of its online state) leaves the room instead of going back to the vote.
+            RT_LOGF("netplay", "race %u over and the player quit (next section 0x%02X): leaving the room\n",
+                    unsigned(g_netplayRace), id);
+            NetplayMenuRaceOver();
+            NetplayRoomClose(true);
+            return id;
+        }
         RT_LOGF("netplay", "race %u over (next section 0x%02X): back to the room\n", unsigned(g_netplayRace), id);
         NetplayMenuRaceOver();
         return NetplayRoomHome();

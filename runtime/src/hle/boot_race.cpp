@@ -490,27 +490,36 @@ void SetSeriesRace(int index) {
 // Player fields of the menu scenario the results pages score with (local_vs.cpp: UpdatePoints,
 // AdvanceRace): the total before this race (+0xD8, u16), the total after it (+0xDA, u16); the race
 // number of the series at scenario +0xB6C.
-static void SetUpSeriesRace(CpuContext* ctx) {
+// The series' totals and last places after each race, kept here: between the room's races the stock
+// vote pages write their own online room's points into the same fields (play-test ww-play-d: totals
+// went 0 -> 18 -> 11), so AdvanceRace's +0xDA -> +0xD8 would carry those on.
+std::vector<uint16_t> g_seriesTotals;
+std::vector<uint8_t> g_seriesPlaces;
+
+// The series so far into the menu scenario: each racer's previous score (+0xD8) and total (+0xDA),
+// the start position from the last race (+0xE1), and the race number (+0xB6C).
+static void WriteSeriesPoints(uint32_t racedata) {
+    const uint32_t scenario = racedata + kMenuScenarioOffset;
+    for (uint32_t i = 0; i < std::max(g_players, kPlayerCount); ++i) {
+        const uint32_t player = PlayerSlots::PlayerAddress(racedata, scenario, i);
+        const uint16_t total = g_seriesRace > 0 && i < g_seriesTotals.size() ? g_seriesTotals[i] : 0;
+        Memory::Write16(player + 0xD8, total);
+        Memory::Write16(player + 0xDA, total);
+        if (g_seriesRace > 0 && i < g_seriesPlaces.size() && g_seriesPlaces[i] != 0) Memory::Write8(player + 0xE1, g_seriesPlaces[i]);
+    }
+    Memory::Write8(scenario + 0xB6C, uint8_t(g_seriesRace));
+}
+
+static void SetUpSeriesRace(CpuContext*) {
     if (g_seriesRace < 0) return;
     const uint32_t racedata = Memory::Read32(MKW_GADDR(809BD728));
     if (racedata == 0) return;
     const uint32_t scenario = racedata + kMenuScenarioOffset;
     if (g_seriesRace == 0) {
-        for (uint32_t i = 0; i < std::max(g_players, kPlayerCount); ++i) {
-            const uint32_t player = PlayerSlots::PlayerAddress(racedata, scenario, i);
-            Memory::Write16(player + 0xD8, 0);
-            Memory::Write16(player + 0xDA, 0);
-        }
-        Memory::Write8(scenario + 0xB6C, 0);
-    } else {
-        const CpuContext saved = *ctx;
-        ctx->gpr[3] = scenario;
-        MKW_GUEST_FUNC(8052E770)(ctx);  // RacedataScenario::AdvanceRace (LocalVs wraps it past 12)
-        *ctx = saved;
-        // AdvanceRace counts on from the scenario's race number, which the game resets after a race
-        // that did not end through its own "next race" page.
-        Memory::Write8(scenario + 0xB6C, uint8_t(g_seriesRace));
+        g_seriesTotals.clear();
+        g_seriesPlaces.clear();
     }
+    WriteSeriesPoints(racedata);
     RT_LOGF("boot-race", "netplay series: race %d (race number %u), points so far: racer 0 %u, racer 1 %u, racer 2 %u\n",
             g_seriesRace + 1, Memory::Read8(scenario + 0xB6C),
             Memory::Read16(PlayerSlots::PlayerAddress(racedata, scenario, 0) + 0xD8),
@@ -547,6 +556,21 @@ bool StartMenuRace(CpuContext* ctx) {
 }
 
 void EndMenuRace() {
+    // A series race's results are in the menu scenario now (LocalVs's UpdatePoints): keep them.
+    const uint32_t racedata = Memory::Read32(MKW_GADDR(809BD728));
+    if (g_seriesRace >= 0 && g_course && racedata != 0) {
+        const uint32_t scenario = racedata + kMenuScenarioOffset;
+        const uint32_t count = std::max(g_players, kPlayerCount);
+        g_seriesTotals.assign(count, 0);
+        g_seriesPlaces.assign(count, 0);
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t player = PlayerSlots::PlayerAddress(racedata, scenario, i);
+            g_seriesTotals[i] = Memory::Read16(player + 0xDA);
+            g_seriesPlaces[i] = Memory::Read8(player + 0xE2);
+        }
+        RT_LOGF("boot-race", "netplay series: after race %d, totals racer 0 %u, racer 1 %u, racer 2 %u\n", g_seriesRace + 1,
+                g_seriesTotals[0], g_seriesTotals[1], g_seriesTotals[2]);
+    }
     g_course.reset();
 }
 
@@ -557,6 +581,7 @@ void ReapplyMenuRace() {
     const uint32_t settings = racedata + kMenuScenarioOffset + kSettingsOffset;
     const uint32_t mode = Memory::Read32(settings + 0x08);
     SetUpMenuScenario(*g_course);
+    if (g_seriesRace >= 0) WriteSeriesPoints(racedata);
     if (mode != Memory::Read32(settings + 0x08)) {
         RT_LOGF("boot-race", "netplay: the menus had changed the race (game mode %u); set up again\n", mode);
     }
