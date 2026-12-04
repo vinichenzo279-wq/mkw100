@@ -93,6 +93,7 @@ struct Delayed {
 struct Member {
     std::array<char, kNameBytes> name{};
     uint8_t character = kNoChoice, vehicle = kNoChoice;
+    uint16_t vr = 0;  // the Join's (0: none)
     bool tool = false;
 };
 
@@ -453,12 +454,14 @@ private:
         if (humans == 0) return;
         body.humans = uint16_t(humans);
         body.textLength = uint16_t(text);
-        start_.assign(sizeof(Header) + sizeof(body) + text + humans * 2, 0);
+        start_.assign(sizeof(Header) + sizeof(body) + text + humans * 4, 0);
         std::memcpy(start_.data() + sizeof(Header), &body, sizeof(body));
         std::memcpy(start_.data() + sizeof(Header) + sizeof(body), data + sizeof(Header) + sizeof(body), text);
         for (uint32_t slot = 0; slot < humans; ++slot) {
             start_[sizeof(Header) + sizeof(body) + text + slot * 2] = members_[slot].character;
             start_[sizeof(Header) + sizeof(body) + text + slot * 2 + 1] = members_[slot].vehicle;
+            start_[sizeof(Header) + sizeof(body) + text + humans * 2 + slot * 2] = uint8_t(members_[slot].vr);
+            start_[sizeof(Header) + sizeof(body) + text + humans * 2 + slot * 2 + 1] = uint8_t(members_[slot].vr >> 8);
         }
         humans_ = humans;
         started_ = true;
@@ -498,6 +501,7 @@ private:
             member->address = from;
             if (!started_ && member->count == 1) {
                 Member& entry = members_[member->first];
+                entry.vr = body.vr;
                 if (std::memcmp(entry.name.data(), body.name, kNameBytes) != 0 || entry.character != body.character ||
                     entry.vehicle != body.vehicle) {
                     std::memcpy(entry.name.data(), body.name, kNameBytes);
@@ -569,6 +573,7 @@ private:
             std::memcpy(member.name.data(), body.name, kNameBytes);
             member.character = count == 1 ? body.character : kNoChoice;
             member.vehicle = count == 1 ? body.vehicle : kNoChoice;
+            member.vr = count == 1 ? body.vr : 0;
             member.tool = client.tool;
         }
         clients_.push_back(client);

@@ -463,7 +463,7 @@ void DrawSettings() {
         for (const auto& e : copy) {
             ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::Text("%u", e.place);
             ImGui::TableNextColumn(); ImGui::Text("%s #%u%s", e.character < names.size() ? names[e.character] : "Mii", e.id+1, e.id == 0 ? " (you)" : "");
-            ImGui::TableNextColumn(); ImGui::Text("+%u", e.earned);
+            ImGui::TableNextColumn(); ImGui::Text("%+d", int32_t(e.earned));
             ImGui::TableNextColumn(); ImGui::Text("%u", e.total);
         }
         ImGui::EndTable();
@@ -808,6 +808,68 @@ extern "C" void LocalVs_AdvanceRace_8052e770(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052E770, LocalVs_AdvanceRace_8052e770, "LocalVs_AdvanceRace_8052e770");
 
+// Worldwide (Netplay::VrRace): the race scores VR, as the game's online modes do in UpdatePoints. For
+// every other racer a racer gets RKSYS::Rating's win points (0x8052D118) when ahead of it and its loss
+// points (0x8052D1C0) when behind; the sum (floats, from the game's own start value at 0x8088FFA8) is
+// cut to an integer, the winner gains at least 1, and the VR stays 1..9999. The ratings are the menu
+// scenario players' own (+0xE4, VR at +0xE8), as the game's. Every game has the same VRs (the host's
+// Start) and places, so the same changes. The results pages show VR before, the change and VR after
+// (+0xD8, the "+N", +0xDA). Once per race: this function runs again from the results page.
+namespace {
+void ScoreVr(CpuContext* ctx, uint32_t menu, uint32_t rd, uint32_t info, std::vector<local_vs_detail::Entry>& rows) {
+    using namespace local_vs_detail;
+    static uint64_t scored = 0;
+    static std::vector<std::pair<uint16_t, int32_t>> result;  // VR before, change
+    // The room's race number: the scenario's stayed the same between the room's races (wfc15-vr).
+    const uint64_t key = (uint64_t(info) << 32) | Netplay::RoomRace();
+    if (key != scored || result.size() != rows.size()) {
+        scored = key;
+        result.assign(rows.size(), {0, 0});
+        for (const Entry& e : rows) {
+            result[e.id].first = Netplay::RacerVr(e.id);
+            Memory::Write16(Player(menu, e.id) + 0xE8, result[e.id].first);
+        }
+        const CpuContext saved = *ctx;
+        const float start = Memory::ReadFloat32(0x8088FFA8);
+        for (const Entry& a : rows) {
+            float sum = start;
+            for (const Entry& b : rows) {
+                if (a.id == b.id || a.place == b.place || a.place == 0 || b.place == 0) continue;
+                *ctx = saved;
+                ctx->gpr[3] = Player(menu, a.id) + 0xE4;
+                ctx->gpr[4] = Player(menu, b.id) + 0xE4;
+                InvokeIndirectCpu(a.place < b.place ? 0x8052D118 : 0x8052D1C0, ctx);
+                sum += float(int32_t(int16_t(ctx->gpr[3] & 0xFFFF)));
+            }
+            int32_t change = int32_t(sum);
+            if (a.place == 1 && change < 1) change = 1;
+            result[a.id].second = change;
+        }
+        *ctx = saved;
+        const uint32_t own = Netplay::LocalSlot();
+        if (own < result.size()) {
+            const auto& [before, change] = result[own];
+            Netplay::SetOwnVr(uint16_t(std::clamp<int32_t>(before + change, 1, 9999)));
+        }
+        for (const Entry& e : rows) {
+            if (!Netplay::IsRemoteHuman(e.id) && e.id != own) continue;
+            RT_LOGF("local-vs", "worldwide: racer %u place %u, VR %u -> %d (%+d)\n", e.id, e.place, result[e.id].first,
+                    std::clamp<int32_t>(result[e.id].first + result[e.id].second, 1, 9999), result[e.id].second);
+        }
+    }
+    for (Entry& e : rows) {
+        const auto& [before, change] = result[e.id];
+        const int32_t after = std::clamp<int32_t>(before + change, 1, 9999);
+        const uint32_t p = Player(menu, e.id);
+        Memory::Write16(p + 0xD8, before);
+        Memory::Write16(p + 0xDA, uint16_t(after));
+        Memory::Write16(p + 0xE8, uint16_t(after));
+        e.earned = uint32_t(after - int32_t(before));  // signed, as the "+N" message (1315) shows it
+        e.total = uint32_t(after);
+    }
+}
+} // namespace
+
 extern "C" void LocalVs_UpdatePoints_8052e950(CpuContext* ctx) {
     using namespace local_vs_detail;
     if (ExpandedOfflineBattle() && Memory::Read32(ctx->gpr[3] + 0xB54) == 0) {
@@ -842,6 +904,7 @@ extern "C" void LocalVs_UpdatePoints_8052e950(CpuContext* ctx) {
         Memory::Write8(p+0xE2,place);
         rows.push_back({i,Memory::Read32(raceP+0xC),place,earned,total});
     }
+    if (Netplay::VrRace()) ScoreVr(ctx, menu, rd, info, rows);
     std::stable_sort(rows.begin(),rows.end(),[](const Entry& a,const Entry& b){return a.place<b.place;});
     { std::lock_guard lock(standingsMutex); standings=std::move(rows); }
     RT_LOGF("local-vs", "scored %u racers without vanilla 12-player table\n",count);
@@ -956,8 +1019,11 @@ void FillRaceRow(CpuContext* ctx, const CpuContext& saved, uint32_t pg, uint32_t
     const uint32_t after = e.total;
     const uint32_t before = e.total - e.earned;
     FillPlace(ctx, saved, control, place, player);
-    Call(ctx, saved, 0x807F56D4, control, animate ? before : after, kNumberMessage);  // FillScore
-    if (animate) Call(ctx, saved, 0x807F579C, control, after - before, row == 0 ? 1 : 0);  // FillScoreDiff
+    // A Worldwide VR that went down shows its new value at once: the offline modes' score animation
+    // only counts up, and a row counting down never let the page end (wfc15-vr).
+    const bool down = int32_t(after - before) < 0;
+    Call(ctx, saved, 0x807F56D4, control, animate && !down ? before : after, kNumberMessage);  // FillScore
+    if (animate) Call(ctx, saved, 0x807F579C, control, down ? 0 : after - before, row == 0 ? 1 : 0);  // FillScoreDiff
     SetPaneMessage(ctx, saved, control, kPointsPane, kSignedMessage, e.earned);  // "+N" of this racer
     Call(ctx, saved, Memory::Read32(rd + 0xB70) == 0 ? 0x807F595C : 0x807F52F4, control, player);  // time or name
     rowPlayer[row] = player;

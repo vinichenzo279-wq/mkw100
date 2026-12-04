@@ -125,6 +125,13 @@ constexpr uint32_t kRouteHold = 0xFFFFFFFF;  // RouteSection: skip this SetNextS
 bool TakeHeldSceneChange();
 // A race of the in-game room runs: the race oracle reports it but the game goes on after it.
 bool MenuRace();
+// Worldwide (the online pages' room): its races score VR, not the series' points (local_vs.cpp's
+// UpdatePoints). RacerVr: a racer's VR before the race (a human's from its license, through the
+// host's Start; 5000 for a CPU). SetOwnVr: this game's human's VR after it, into the license.
+bool VrRace();
+uint16_t RacerVr(uint32_t racer);
+void SetOwnVr(uint16_t vr);
+uint32_t RoomRace();  // through a host: the room's race number (its Start's)
 // --netplay-auto-host / --netplay-auto-join (with --boot-menu): this game plays the in-game room by
 // itself (tests, the play-test bot). Its scripted driver then taps nothing in the menus.
 bool AutoMenu();

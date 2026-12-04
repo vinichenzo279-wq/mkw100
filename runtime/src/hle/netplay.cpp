@@ -42,6 +42,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cstdio>
@@ -135,6 +136,7 @@ std::string g_netplayName = "Player";                         // --netplay-name,
 std::optional<std::pair<uint32_t, uint32_t>> g_netplayRacer;  // --netplay-racer: this human's character, vehicle
 uint32_t g_netplayComplete = UINT32_MAX;  // every human's state is known up to this race frame
 std::array<bool, kNetplaySlots> g_netplayHuman{};    // slot is a human (own or a peer's)
+std::array<uint16_t, kNetplaySlots> g_netplayVr{};   // each human's VR for this race (the host's Start)
 std::array<bool, kNetplaySlots> g_netplayDropped{};  // gave up on this human (no input from it)
 uint32_t g_netplayHumans = 0;                        // highest human slot + 1
 
@@ -911,6 +913,12 @@ void NetplayApplyStart(const uint8_t* data, size_t size) {
         if (character != NetplayWire::kNoChoice && vehicle != NetplayWire::kNoChoice) BootRace::SetRacer(slot, character, vehicle);
     }
     for (uint32_t slot = 0; slot < body.humans; ++slot) g_netplayHuman[slot] = true;
+    // Each human's VR (Worldwide scores it): after the racers when the host's relay sent them.
+    const bool vrs = sizeof(body) + textLength + body.humans * 4u <= size;
+    for (uint32_t slot = 0; slot < body.humans; ++slot) {
+        const uint8_t* vr = choices + body.humans * 2 + slot * 2;
+        g_netplayVr[slot] = vrs ? uint16_t(vr[0] | (vr[1] << 8)) : 0;
+    }
     g_netplayHumans = body.humans;
     if (!g_netplayDelayGiven) g_netplayDelay = std::min<uint32_t>(body.delay, kNetplayMaxDelay);
     for (const std::string& arg : BootRace::SetupArguments()) race += " " + arg;
@@ -941,6 +949,36 @@ NetplayWire::Where NetplayWhere() {
                                                                            : NetplayWire::Where::Racing;
 }
 
+// The license's VR (RKSYS::LicenseMgr::GetVR: the current license's Rating at +0x9014, its points
+// at +0x9018; licenses at RKSYS::Mgr +0x38, 0x93F0 apart, the current one at +0x36), which the
+// Worldwide races score. The game saves it with the license.
+constexpr uint32_t kNetplaySaveManager = 0x809BD748;  // RKSYS::Mgr*
+constexpr uint32_t kNetplayLicenses = 0x38, kNetplayLicenseSize = 0x93F0, kNetplayLicenseVr = 0x9018;
+constexpr uint16_t kNetplayStartVr = 5000, kNetplayMaxVr = 9999;
+
+uint32_t NetplayLicense() {
+    const uint32_t save = Memory::Read32(kNetplaySaveManager);
+    if (!NetplayGuestRam(save)) return 0;
+    const int16_t license = int16_t(Memory::Read16(save + 0x36));
+    if (license < 0 || license > 3) return 0;
+    return save + kNetplayLicenses + uint32_t(license) * kNetplayLicenseSize;
+}
+
+// The license's VR as the menus last saw it (game thread): a command line's Join is built before the
+// game's memory exists (wfc14-vr: reading the save manager then crashed every command-line race).
+std::atomic<uint16_t> g_netplayOwnVr{0};
+
+void NetplayReadOwnVr() {
+    const uint32_t license = NetplayLicense();
+    const uint16_t vr = license ? Memory::Read16(license + kNetplayLicenseVr) : 0;
+    if (vr >= 1 && vr <= kNetplayMaxVr) g_netplayOwnVr = vr;
+}
+
+uint16_t NetplayOwnVr() {
+    const uint16_t vr = g_netplayOwnVr;
+    return vr >= 1 && vr <= kNetplayMaxVr ? vr : kNetplayStartVr;
+}
+
 // The Join datagram: this game's exe and pack, name and racer. Sent again with the token (a member
 // already), it changes this member's name and racer.
 std::vector<uint8_t> NetplayJoinDatagram(uint32_t wanted) {
@@ -956,6 +994,7 @@ std::vector<uint8_t> NetplayJoinDatagram(uint32_t wanted) {
     std::memcpy(body.name, g_netplayName.data(), std::min(g_netplayName.size(), sizeof(body.name) - 1));
     body.character = racer ? uint8_t(racer->first) : NetplayWire::kNoChoice;
     body.vehicle = racer ? uint8_t(racer->second) : NetplayWire::kNoChoice;
+    body.vr = NetplayOwnVr();
     std::memcpy(join.data(), &header, sizeof(header));
     std::memcpy(join.data() + sizeof(header), &body, sizeof(body));
     return join;
@@ -1329,6 +1368,22 @@ void NetplayResultsFrame(CpuContext* ctx) {
 
 // Every game frame (Input::Manager::Update): the panel's actions, the room, and the start of its races.
 void NetplayMenuFrame(CpuContext* ctx) {
+    NetplayReadOwnVr();
+    // A new VR after a Worldwide race: the relay takes the member's Join again once the room is open
+    // (not during a race), so the next race's Start has it.
+    static uint16_t sentVr = 0;
+    if (g_room.open && g_room.welcomed && g_wfcRoom && g_room.roomRace != 0 && g_room.roomRace != g_room.playedRace) {
+        const uint16_t vr = NetplayOwnVr();
+        if (sentVr == 0) sentVr = vr;
+        if (vr != sentVr) {
+            sentVr = vr;
+            g_room.join = NetplayJoinDatagram(g_netplaySlot);  // with the token: this member's new VR
+            for (int i = 0; i < 3; ++i) NetplaySendTo(g_room.join.data(), int(g_room.join.size()));
+            RT_LOGF("netplay", "wfc: VR %u for the next race\n", unsigned(vr));
+        }
+    } else if (!g_room.open) {
+        sentVr = 0;
+    }
     std::vector<std::function<void()>> commands;
     {
         std::lock_guard lock(g_panelMutex);
@@ -2362,6 +2417,27 @@ uint32_t Netplay::WfcRoomMembers() {
 
 bool Netplay::MenuRace() {
     return g_room.menu && g_menuRace;
+}
+
+bool Netplay::VrRace() {
+    return g_wfcRoom && g_room.menu && g_menuRace;
+}
+
+uint32_t Netplay::RoomRace() {
+    return g_netplayRace;
+}
+
+uint16_t Netplay::RacerVr(uint32_t racer) {
+    // Racer = slot for the humans (IsRemoteHuman); a Join without one (a test tool) and the CPUs: 5000.
+    const uint16_t vr = racer < g_netplayHumans && g_netplayHuman[racer] ? g_netplayVr[racer] : 0;
+    return vr >= 1 && vr <= kNetplayMaxVr ? vr : kNetplayStartVr;
+}
+
+void Netplay::SetOwnVr(uint16_t vr) {
+    const uint32_t license = NetplayLicense();
+    if (license == 0) return;
+    Memory::Write16(license + kNetplayLicenseVr, std::clamp<uint16_t>(vr, 1, kNetplayMaxVr));
+    g_netplayOwnVr = std::clamp<uint16_t>(vr, 1, kNetplayMaxVr);
 }
 
 bool Netplay::AutoMenu() {

@@ -99,7 +99,7 @@ struct JoinBody {
     char name[kNameBytes];  // shown in the room, NUL-terminated
     uint8_t character;      // the player's racer (game ids), kNoChoice for the host's roster
     uint8_t vehicle;
-    uint16_t reserved;
+    uint16_t vr;  // the player's VR (its license's), 0: none (5000 is used)
 };
 struct WelcomeBody {
     uint16_t capacity;  // the most humans the host takes (0: up to 255)
@@ -119,7 +119,8 @@ struct RoomEntry {
 };
 static_assert(sizeof(RoomEntry) == 20);
 // Start: StartBody, then textLength bytes of text (the race: one boot-race argument per line, then
-// "local_vs:KEY=VALUE" lines), then humans pairs of (character, vehicle).
+// "local_vs:KEY=VALUE" lines), then humans pairs of (character, vehicle), then humans VRs (u16, the
+// Join's, little-endian).
 constexpr size_t kStartTextMax = 640;
 struct StartBody {
     uint16_t humans;  // slots 0..humans-1
