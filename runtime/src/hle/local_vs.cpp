@@ -959,6 +959,8 @@ constexpr uint32_t kRows = 12;
 constexpr uint32_t kPositionPane = 0x808AA470;  // "position", CtrlRaceResult's place text box
 constexpr uint32_t kGetPointPane = 0x808AF204;  // "get_point", hidden on the standings page
 constexpr uint32_t kNumberMessage = 1313;       // FillScore's style message ("pts")
+constexpr uint32_t kVrMessage = 1343;           // "VR", as WWLeaderboardUpdate::FillRows (1344: BR)
+constexpr uint32_t kOnlineVs = 8;               // Racedata game mode: online VS
 constexpr uint32_t kIntegerMessage = 1314;      // Race.bmg: just integer 0 (the score's number)
 constexpr uint32_t kPointsPane = 0x808AA416;     // "get_point", the "+N" text box
 constexpr uint32_t kSignedMessage = 1315;       // Race.bmg: signed integer 0 ("+N")
@@ -1019,11 +1021,17 @@ void FillRaceRow(CpuContext* ctx, const CpuContext& saved, uint32_t pg, uint32_t
     const uint32_t after = e.total;
     const uint32_t before = e.total - e.earned;
     FillPlace(ctx, saved, control, place, player);
-    // A Worldwide VR that went down shows its new value at once: the offline modes' score animation
-    // only counts up, and a row counting down never let the page end (wfc15-vr).
-    const bool down = int32_t(after - before) < 0;
-    Call(ctx, saved, 0x807F56D4, control, animate && !down ? before : after, kNumberMessage);  // FillScore
-    if (animate) Call(ctx, saved, 0x807F579C, control, down ? 0 : after - before, row == 0 ? 1 : 0);  // FillScoreDiff
+    const bool vr = Netplay::VrRace();
+    Call(ctx, saved, 0x807F56D4, control, animate ? before : after, vr ? kVrMessage : kNumberMessage);  // FillScore
+    if (animate) {
+        // Worldwide: FillScoreDiff's online timing (game modes 7..10: the change over a set time, up
+        // or down). Its offline step is a fixed amount a frame, so +289 VR was cut off by the results
+        // pages' timeout (ww-play-f) and a change down never ended the page (wfc15-vr).
+        const uint32_t mode = Memory::Read32(rd + 0xB70);
+        if (vr) Memory::Write32(rd + 0xB70, kOnlineVs);
+        Call(ctx, saved, 0x807F579C, control, after - before, row == 0 ? 1 : 0);  // FillScoreDiff
+        if (vr) Memory::Write32(rd + 0xB70, mode);
+    }
     SetPaneMessage(ctx, saved, control, kPointsPane, kSignedMessage, e.earned);  // "+N" of this racer
     Call(ctx, saved, Memory::Read32(rd + 0xB70) == 0 ? 0x807F595C : 0x807F52F4, control, player);  // time or name
     rowPlayer[row] = player;
@@ -1060,7 +1068,7 @@ void FillStandingsRows(CpuContext* ctx, const CpuContext& saved, uint32_t pg,
         const uint32_t entry = Memory::Read32(pg + 0x1A4) + 12 * row;
         Memory::Write32(entry, e.total); Memory::Write32(entry + 4, e.earned); Memory::Write8(entry + 8, e.id);
         FillPlace(ctx, saved, control, index + 1, e.id);
-        Call(ctx, saved, 0x807F56D4, control, e.total, kNumberMessage);
+        Call(ctx, saved, 0x807F56D4, control, e.total, Netplay::VrRace() ? kVrMessage : kNumberMessage);
         Call(ctx, saved, 0x8063DEEC, control, kGetPointPane);  // as the game's standings page does
         Call(ctx, saved, 0x807F52F4, control, e.id);           // FillName
         rowPlayer[row] = e.id;
