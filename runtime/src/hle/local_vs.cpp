@@ -1511,10 +1511,13 @@ REGISTER_NATIVE_WRAPPER_AS(0x8051AF84, LocalVs_Framerate_8051af84, "LocalVs_Fram
 
 // GPVSLeaderboardUpdate::GetNextPage (0x8085C974): the Team VS sections go on to the team columns
 // page (0x32, TeamVSLeaderboardTotal: six rows a team); a teams race past 12 goes to the scrolling
-// standings page (0x30) instead, which lists the teams first (FillStandingsRows).
+// standings page (0x30) instead, which lists the teams first (FillStandingsRows). A Worldwide race
+// (Netplay::VrRace) has no series total, as the game's online results (one VR page): it goes on to
+// the next race / quit menu (0x22, GPVSLeaderboardTotal::GetNextPage's) at once.
 extern "C" void LocalVs_NextPage_8085c974(CpuContext* ctx) {
     MKW_GUEST_NEXT(8085C974)(ctx);
     if (ctx->gpr[3] == 0x32 && Teams::Active()) ctx->gpr[3] = 0x30;
+    if (ctx->gpr[3] == 0x30 && Netplay::VrRace()) ctx->gpr[3] = 0x22;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8085C974, LocalVs_NextPage_8085c974, "LocalVs_NextPage_8085c974");
 
