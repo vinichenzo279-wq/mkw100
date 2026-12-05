@@ -2419,6 +2419,12 @@ bool Netplay::MenuRace() {
     return g_room.menu && g_menuRace;
 }
 
+float Netplay::ResultsSecondsLeft() {
+    if (!g_menuRace || g_resultsSince == NetplayClock::time_point{}) return -1.0f;
+    const std::chrono::duration<float> left = kNetplayResultsTime - (NetplayClock::now() - g_resultsSince);
+    return std::max(0.0f, left.count());
+}
+
 bool Netplay::VrRace() {
     return g_wfcRoom && g_room.menu && g_menuRace;
 }

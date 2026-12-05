@@ -21,8 +21,10 @@
 #include "memory.h"
 #include "runtime_log.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -522,9 +524,12 @@ bool Netplay::WfcMenus() {
     return on;
 }
 
+void NetplayWfcShowCountDown(CpuContext* ctx);  // below, with the countdown page
+
 void Netplay::WfcFrame(CpuContext* ctx) {
     using namespace NetplayWfcImpl;
     if (!WfcMenus()) return;
+    NetplayWfcShowCountDown(ctx);
     uint32_t section = 0, page = 0;
     Where(section, page);
     TestFrame(ctx, section);
@@ -626,6 +631,114 @@ REGISTER_NATIVE_WRAPPER_AS(0x800E8654, Netplay_WfcSendUnreliable_800e8654, "Netp
 // vote page). Once the room's own race was set up (BootRace::StartMenuRace) a later call would turn
 // that race into an online VS race of 14 players (wfc7-hold, the joiner's race 2: GMDataOnlineVS
 // crashed), so from then on it is skipped.
+// The results' countdown. Worldwide shows the race end menu (WWRaceEnd 0x46, its quit question
+// WWRaceEndQuit 0x47) with a countdown page over it (WWRaceEndCountDown 0x45: a
+// CountDownTimerControl showing the page's Countdown {float seconds; bool running; s32 shown} at
+// +0x1D0). The room's races end in the offline results instead, whose last page (0x22, next race or
+// quit) times out after Netplay's results time: the countdown page goes over that one and shows the
+// time left. Its OnActivate hands its Countdown to pages 0x46 and 0x47 (+0xB1C, +0x8B8), which the
+// offline section has not: with them missing it would write at 0xB1C, so that part is done here.
+namespace {
+constexpr uint32_t kSectionPagesAt = 0x8;  // Section: Page* pages[id] at +0x8 + id * 4
+constexpr uint32_t kPageCountDown = 0x45, kPageRaceEnd = 0x46, kPageRaceEndQuit = 0x47, kPageResultsMenu = 0x22;
+constexpr uint32_t kCountDown = 0x1D0;      // WWRaceEndCountDown: Countdown
+constexpr uint32_t kCountDownRunning = kCountDown + 4, kCountDownShown = kCountDown + 8;
+constexpr uint32_t kCountDownPageTimer = 0x1DC;  // WWRaceEndCountDown +0x1DC, -1 on activation
+
+uint32_t PageOf(uint32_t section, uint32_t id) {
+    return section ? Memory::Read32(section + kSectionPagesAt + id * 4) : 0;
+}
+
+uint32_t CurrentSection() {
+    const uint32_t mgr = Memory::Read32(NetplayWfcImpl::kSectionMgr);
+    return mgr ? Memory::Read32(mgr) : 0;
+}
+
+bool OwnCountDown(uint32_t section) {
+    return PageOf(section, kPageRaceEnd) == 0 || PageOf(section, kPageRaceEndQuit) == 0;
+}
+}  // namespace
+
+void Netplay::WfcSectionPages(CpuContext* ctx, uint32_t section) {
+    if (!Netplay::WfcRoom() || PageOf(section, kPageResultsMenu) == 0 || PageOf(section, kPageCountDown) != 0) return;
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = section;
+    ctx->gpr[4] = kPageCountDown;
+    InvokeIndirectCpu(MKW_GADDR(80622D08), ctx);  // Section::CreateAndInitPage
+    *ctx = saved;
+    RT_LOGF("netplay", "wfc: the room race's section has the results countdown\n");
+}
+
+// The results menu's activation only asks for the countdown; NetplayWfcShowCountDown adds it a frame
+// later, once the menu is the section's top layer (not from inside the section's own layer change).
+bool g_countDownWanted = false;
+
+void Netplay::WfcPageActivated(CpuContext*, uint32_t page) {
+    if (Memory::Read32(page + 4) != kPageResultsMenu || !Netplay::WfcRoom() || !Netplay::MenuRace()) return;
+    g_countDownWanted = true;
+}
+
+// Once a frame (WfcFrame, outside the section's update): the countdown over the results menu once it
+// is the top layer (Section: Page* layers[] at +0x354, their count at +0x37C).
+void NetplayWfcShowCountDown(CpuContext* ctx) {
+    if (!g_countDownWanted) return;
+    const uint32_t section = CurrentSection();
+    const uint32_t countDown = PageOf(section, kPageCountDown);
+    const uint32_t layers = section ? Memory::Read32(section + 0x37C) : 0;
+    if (!Netplay::MenuRace() || countDown == 0 || Netplay::ResultsSecondsLeft() < 0.0f) {
+        g_countDownWanted = false;
+        return;
+    }
+    if (layers == 0 || layers >= 10) return;  // ten layers at most
+    if (Memory::Read32(section + 0x354 + (layers - 1) * 4) != PageOf(section, kPageResultsMenu)) return;
+    g_countDownWanted = false;
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = section;
+    ctx->gpr[4] = kPageCountDown;
+    ctx->gpr[5] = 0;
+    InvokeIndirectCpu(MKW_GADDR(80622DA0), ctx);  // Section::AddPageLayer
+    *ctx = saved;
+    // The countdown goes under the menu, as Worldwide's (its race end menu is pushed over it): the top
+    // layer (the last one, Section::GetTopLayerPage) takes the input, and with the countdown on top the
+    // menu's next race and quit buttons did nothing (wfc22-countdown: every race timed out).
+    const uint32_t count = Memory::Read32(section + 0x37C);
+    const uint32_t top = section + 0x354 + (count - 1) * 4;
+    if (count == layers + 1 && Memory::Read32(top) == countDown) {
+        Memory::Write32(top, Memory::Read32(top - 4));
+        Memory::Write32(top - 4, countDown);
+    }
+    RT_LOGF("netplay", "wfc: results countdown shown, %.0f s left, %u layers, top page 0x%X\n",
+            double(Netplay::ResultsSecondsLeft()), count, Memory::Read32(Memory::Read32(top) + 4));
+}
+
+// WWRaceEndCountDown::OnActivate.
+extern "C" void Netplay_CountDownActivate_8064d994(CpuContext* ctx) {
+    const uint32_t page = ctx->gpr[3];
+    if (!OwnCountDown(CurrentSection())) {
+        MKW_GUEST_NEXT(8064D994)(ctx);
+        return;
+    }
+    Memory::Write32(page + kCountDownPageTimer, 0xFFFFFFFFu);
+    Memory::WriteFloat32(page + kCountDown, std::max(Netplay::ResultsSecondsLeft(), 0.0f));
+    Memory::Write8(page + kCountDownRunning, 1);
+    Memory::Write32(page + kCountDownShown, 0xFFFFFFFFu);
+    // The game's OnActivate ends by pushing the race end menu (vtable +0x24 with page 70, 0x46), which
+    // this section has not: an empty layer, and the next Section::Update called through it
+    // (wfc21-diag: 4 layers, the last one null). The results menu is already under the countdown.
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8064D994, Netplay_CountDownActivate_8064d994, "Netplay_CountDownActivate_8064d994");
+
+// WWRaceEndCountDown::BeforeControlUpdate: the Countdown counts 1/60 s a call; it follows the
+// results' own clock instead (frame skip, and the time already gone on the leaderboards).
+extern "C" void Netplay_CountDownUpdate_8064db00(CpuContext* ctx) {
+    const float left = Netplay::ResultsSecondsLeft();
+    if (left >= 0.0f && OwnCountDown(CurrentSection())) {
+        Memory::WriteFloat32(ctx->gpr[3] + kCountDown, left + 1.0f / 60.0f);
+    }
+    MKW_GUEST_NEXT(8064DB00)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8064DB00, Netplay_CountDownUpdate_8064db00, "Netplay_CountDownUpdate_8064db00");
+
 extern "C" void Netplay_WfcSetModeTypes_80651854(CpuContext* ctx) {
     if (Netplay::WfcRoom() && Netplay::MenuRace()) {
         RT_LOGF("netplay", "wfc: the vote's stock race setup is skipped (the room's race is set up)\n");

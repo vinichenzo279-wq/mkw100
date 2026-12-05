@@ -160,6 +160,12 @@ bool WfcRoom();             // the room is open for the online pages (game threa
 uint32_t WfcRoomMembers();  // members in it, back from their races (0 before this game is in)
 bool WfcVoteDone();         // the vote's roulette is over (its page asked for the stock race)
 void WfcFrame(CpuContext* ctx);
+// The room race's results: seconds left before they time out (-1: not on them).
+float ResultsSecondsLeft();
+// The results' countdown (netplay_wfc.cpp): Section::CreateSectionPages (local_vs.cpp's wrapper) adds
+// its page to a room race's section; a page's activation (race_oracle.cpp's wrapper) shows it.
+void WfcSectionPages(CpuContext* ctx, uint32_t section);
+void WfcPageActivated(CpuContext* ctx, uint32_t page);
 // MKW100_NETPLAY_WFC_TEST=1: pad 0 stays connected (-1: no test) and presses A now (1) on the
 // character, kart, drift, cup and course pages of the online pages (their default choices).
 int WfcTestPad();

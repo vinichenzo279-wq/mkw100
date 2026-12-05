@@ -446,7 +446,9 @@ extern "C" void RaceOracle_PageActivate_80601aec(CpuContext* ctx) {
         // Past 12 racers every page change is logged, to place a stuck screen (battle results).
         RT_LOGF("pages", "page 0x%02X activated\n", Memory::Read32(ctx->gpr[3] + 4));
     }
+    const uint32_t page = ctx->gpr[3];
     MKW_GUEST_NEXT(80601AEC)(ctx);
+    Netplay::WfcPageActivated(ctx, page);  // a room race's results countdown over the last results page
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80601AEC, RaceOracle_PageActivate_80601aec, "RaceOracle_PageActivate_80601aec");
 

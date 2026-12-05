@@ -1525,6 +1525,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8085C974, LocalVs_NextPage_8085c974, "LocalVs_NextP
 extern "C" void LocalVs_SectionPages_8062c3a4(CpuContext* ctx) {
     const uint32_t section = ctx->gpr[3];
     MKW_GUEST_NEXT(8062C3A4)(ctx);
+    Netplay::WfcSectionPages(ctx, section);  // a room race's results countdown
     constexpr uint32_t kPages = 0x8;
     if (section == 0 || Memory::Read32(section + kPages + 0x32 * 4) == 0 || Memory::Read32(section + kPages + 0x30 * 4) != 0) return;
     const CpuContext saved = *ctx;
