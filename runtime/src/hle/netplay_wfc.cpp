@@ -234,6 +234,7 @@ uint32_t g_recvBuffer = 0;  // a guest buffer for received packets (ProcessRACEP
 constexpr uint32_t kRecvBufferBytes = 0x800;
 uint16_t g_lastAids = 0;
 uint32_t g_lastGroup = 0;
+bool g_openForNewcomers = false;  // the host reopened the lobby's room during a race (RaceRoomFrame)
 
 std::string LobbyHost(uint16_t& port) {
     std::string host = "127.0.0.1";
@@ -367,7 +368,9 @@ void RoomPump(CpuContext* ctx) {
         RT_LOGF("netplay", "wfc: left the room\n");
         return;
     case 2:
-        NetplayLobby::Suspend(true);
+        // The stock host closes the room 40 s after its search; while a room race runs it stays open
+        // for newcomers (RaceRoomFrame), who join at the next vote.
+        if (!g_openForNewcomers) NetplayLobby::Suspend(true);
         Memory::Write32(controller + kControllerAction, 0);
         break;
     case 3:
@@ -473,6 +476,20 @@ void RaceRoomFrame(uint32_t section) {
             RT_LOGF("netplay", "wfc: racing as character 0x%02X, vehicle 0x%02X\n", character, vehicle);
             Netplay::PanelSetPlayer(player);
         }
+    }
+    // Newcomers between races: while a room race runs (from its start to its results' end) the host
+    // reopens the lobby's room, as the stock host reopens matching once a race starts. A newcomer
+    // waits on its search page; when the race is over the host closes the room again, the newcomer's
+    // search page sees it closed and goes to the vote with everyone, and joins the race room (open by
+    // then), so the host's start waits for it.
+    uint32_t players = 0;
+    for (uint32_t aid = 0; aid < NetplayLobby::kMaxAids; ++aid) players += (group.aids >> aid) & 1 ? group.players[aid] : 0;
+    const bool open = linked && group.myAid == group.hostAid && Netplay::MenuRace() && players < NetplayLobby::kMaxAids;
+    if (open != g_openForNewcomers) {
+        g_openForNewcomers = open;
+        NetplayLobby::Suspend(!open);
+        RT_LOGF("netplay", "wfc: %s\n", open ? "the race is on; the room takes newcomers for the next race"
+                                             : "the room takes no newcomers (vote)");
     }
     if (section != lastSection) {
         lastSection = section;

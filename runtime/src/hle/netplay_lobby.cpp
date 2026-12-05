@@ -195,9 +195,11 @@ private:
             if (known) Remove(*group, aid, "left");
             return;
         case LobbyKind::Suspend:
-            if (known && group->suspended != (header.flags != 0)) {
+            // The host's only: a newcomer's stock pages asked too (wfc25-late) and closed the room.
+            if (known && aid == group->host && group->suspended != (header.flags != 0)) {
                 group->suspended = header.flags != 0;
                 RT_LOGF("netplay", "lobby: group %u %s\n", group->id, group->suspended ? "takes no new players" : "is open again");
+                SendGroup(*group);  // its members' pages follow it (a newcomer's search page goes on to the vote)
             }
             return;
         default:
@@ -304,6 +306,7 @@ struct ClientState {
     bool active = false;
     bool suspended = false;       // this game asked for it
     bool groupSuspended = false;  // the lobby says the group takes no new members
+    bool toldSuspend = false;     // this game sent Suspend (the host repeats it with its pings)
     SearchBody search;
     NetplayLobby::Group group;
     Clock::time_point lastSent{};
@@ -371,6 +374,7 @@ void Search(const std::string& host, uint16_t port, Mode mode, uint8_t localPlay
     g_client.active = true;
     g_client.suspended = false;
     g_client.groupSuspended = false;
+    g_client.toldSuspend = false;
     g_client.lastSent = Clock::time_point{};
     RT_LOGF("netplay", "lobby: searching (%s) at %s:%u\n", mode == Mode::Regional ? "regional" : "worldwide", host.c_str(),
             unsigned(port));
@@ -388,6 +392,7 @@ void Leave() {
 
 void Suspend(bool suspended) {
     g_client.suspended = suspended;
+    g_client.toldSuspend = true;
     if (g_client.active) SendToLobby(Datagram<SearchBody>(LobbyKind::Suspend, kNoAid, suspended ? 1 : 0, nullptr));
 }
 
@@ -400,6 +405,10 @@ void Poll(std::vector<Packet>& received) {
         g_lastPing.store(now.time_since_epoch().count());
         SendToLobby(inGroup ? Datagram<SearchBody>(LobbyKind::Ping, kNoAid, 0, nullptr)
                             : Datagram(LobbyKind::Search, kNoAid, 0, &g_client.search));
+        // The host's Suspend again: a lost one would leave the room open or closed for good.
+        if (inGroup && g_client.toldSuspend && g_client.group.myAid == g_client.group.hostAid) {
+            SendToLobby(Datagram<SearchBody>(LobbyKind::Suspend, kNoAid, g_client.suspended ? 1 : 0, nullptr));
+        }
     }
     uint8_t buffer[kMaxDatagram + 64];
     sockaddr_in from{};
@@ -444,7 +453,11 @@ uint32_t ServedMembers() { return g_servedMembers.load(); }
 
 bool Active() { return g_client.active; }
 const Group& Current() { return g_client.group; }
-bool Suspended() { return g_client.suspended || g_client.groupSuspended; }
+// The lobby's word, or this game's own Suspend while it is the host (the lobby takes no other's).
+bool Suspended() {
+    const bool host = g_client.group.id != 0 && g_client.group.myAid == g_client.group.hostAid;
+    return g_client.groupSuspended || (g_client.suspended && host);
+}
 
 void Send(uint8_t aid, const void* data, uint32_t size) {
     if (!g_client.active || g_client.group.id == 0 || size > kMaxDatagram) return;

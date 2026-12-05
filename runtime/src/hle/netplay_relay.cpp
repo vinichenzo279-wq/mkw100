@@ -534,6 +534,9 @@ private:
             return;
         }
         if (started_) {
+            // The host is back in the room and it reopens once no game is racing: no answer yet, the
+            // newcomer repeats its Join (a Worldwide newcomer from the lobby's room comes in then).
+            if (reopenAsked_ != Clock::time_point{}) return;
             Refuse(from, lagged, "the race has already started");
             return;
         }

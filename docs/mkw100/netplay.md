@@ -484,10 +484,19 @@ Steps, each with a headless test and a play-test:
      number, which the game resets after a race that did not end through its own "next race" page.
    - The headless test drives the races with `--race-auto` (the scripted driver; it taps nothing
      outside a race while `MKW100_NETPLAY_WFC_TEST` drives the pages).
-   Still open: the GP's end (an overall standings page after race 4), a player joining the lobby's
-   room between races (the stock host reopens matching once a race starts; the newcomer is not in
-   the race room), VR (shown, not kept), and other PCs: the lobby gives the host's address as it sees
-   it, so a host on the lobby's own PC shows as 127.0.0.1.
+   Still open: the GP's end (an overall standings page after race 4), VR (shown, not kept), and
+   other PCs: the lobby gives the host's address as it sees it, so a host on the lobby's own PC
+   shows as 127.0.0.1.
+   Later (05.12.2026): Worldwide scores VR (kept in the license); every Worldwide race is a series'
+   first, so no points or grid carry over. Newcomers between races (wfc28-late: a third game
+   searching during race 1 raced races 2-4 with the same results on all three games): while a room
+   race runs the host reopens the lobby's room (only the host's Suspend counts, repeated with its
+   pings); a newcomer waits on its search page, and when the race is over the host closes the room
+   again, so the newcomer goes to the vote with everyone and joins the race room, whose relay holds
+   its Join until the room reopens. Field items' redo rolls (item_limits.cpp) restart from their
+   seed at every race: carried over, they parted a newcomer's race from the others' (wfc26-late).
+   Not yet: watching the race while waiting (a newcomer sees its search page), friend rooms' GPs
+   for newcomers (they need the host's series in the Start).
 5. **Friends**: friend codes from our lobby (a code per licence), the friend list, joining a friend's
    room, the friend room page with its host start.
 

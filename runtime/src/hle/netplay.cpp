@@ -1284,8 +1284,11 @@ void NetplayMenuBeginRace(CpuContext* ctx) {
     g_wfcVoteDone = false;
     g_heldSceneChange = false;
     RaceOracle::Reset();
-    // The online pages' room plays GPs: kWfcGpRaces races whose points add up, then a new GP.
-    BootRace::SetSeriesRace(g_wfcRoom && g_netplayRace > 0 ? int((g_netplayRace - 1) % Netplay::kWfcGpRaces) : -1);
+    // The online pages' room (Worldwide) scores VR, not a GP's points: every race is a series' first,
+    // so nothing carries over from the last race (its places set the next grid otherwise). A newcomer
+    // between races (wfc25-late) has no last race: its grid differed and its race crashed ("racer 0
+    // has rank 0 of 24"). Friend rooms' GPs (kWfcGpRaces) will need the host's series in its Start.
+    BootRace::SetSeriesRace(g_wfcRoom && g_netplayRace > 0 ? 0 : -1);
     RT_LOGF("netplay", "race %u starts from the menu: slot %u, %u humans\n", unsigned(g_netplayRace), g_netplaySlot, g_netplayHumans);
     if (!BootRace::StartMenuRace(ctx)) throw std::runtime_error("netplay: the race could not be started from this menu");
 }
