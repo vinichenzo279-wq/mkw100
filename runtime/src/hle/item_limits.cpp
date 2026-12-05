@@ -56,6 +56,13 @@ bool ItemFeverPack() {
 }
 bool KeepsStockLimit(uint32_t id) { return IsFieldItem(id) || (id == 14 && ItemFeverPack()); }
 
+// The field items' redo rolls (ItemSlot_DecideItem): a fixed seed, again at every race's start
+// (ComputeCapacities), so the oracle race stays reproducible and every game of a room rolls the same:
+// a newcomer between races (wfc26-late) started from the seed while the others carried the last
+// race's state on, and their races parted at the first field item.
+constexpr uint32_t kFieldRollSeed = 0x9E3779B9u;
+uint32_t gFieldRollState = kFieldRollSeed;
+
 uint32_t ItemPlayerCount() {
     const uint32_t racedata = Memory::Read32(kItemRacedata);
     return racedata == 0 ? 0 : Memory::Read8(racedata + 0x24);
@@ -68,6 +75,7 @@ uint32_t ItemPlayerCount() {
 // are always the stock ones.
 extern "C" void ItemObjProperties_ComputeCapacities_80790fb8(CpuContext* ctx) {
     const uint32_t players = ItemPlayerCount();
+    gFieldRollState = kFieldRollSeed;
     if (kScaleItemLimits && players > kItemStockPlayers) {
         for (uint32_t i = 0; i < kItemObjKinds; ++i) {
             const uint32_t address = kItemObjProperties + i * kItemObjStride + kItemObjLimit;
@@ -101,7 +109,6 @@ REGISTER_NATIVE_WRAPPER_AS(0x807BB380, ItemSlot_CanItemNotBeObtained_807bb380, "
 namespace {
 // ItemId (not ItemObjId): 7 blue shell, 8 lightning, 12 blooper, 13 POW.
 constexpr bool IsFieldItemId(uint32_t id) { return id == 7 || id == 8 || id == 12 || id == 13; }
-uint32_t gFieldRollState = 0x9E3779B9u;  // fixed seed: the oracle race stays reproducible
 uint32_t NextFieldRoll() {
     gFieldRollState ^= gFieldRollState << 13;
     gFieldRollState ^= gFieldRollState >> 17;
