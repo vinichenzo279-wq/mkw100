@@ -439,8 +439,8 @@ void RaceRoomFrame(uint32_t section) {
         sentRacer = 0xFFFF;
     }
     if (!NetplayLobby::Active() || group.id == 0) return;
-    uint32_t members = 0;
-    for (uint32_t aid = 0; aid < NetplayLobby::kMaxAids; ++aid) members += (group.aids >> aid) & 1;
+    // The whole group, past this game's view of it (12 players at most; netplay_lobby.cpp).
+    const uint32_t members = group.totalMembers;
     const uint32_t handler = Memory::Read32(kSelectHandler);
     if (!linked && members >= 2 && NetplayLobby::Suspended() && GuestRam(handler)) {
         Netplay::PanelPlayer player;
@@ -482,9 +482,8 @@ void RaceRoomFrame(uint32_t section) {
     // waits on its search page; when the race is over the host closes the room again, the newcomer's
     // search page sees it closed and goes to the vote with everyone, and joins the race room (open by
     // then), so the host's start waits for it.
-    uint32_t players = 0;
-    for (uint32_t aid = 0; aid < NetplayLobby::kMaxAids; ++aid) players += (group.aids >> aid) & 1 ? group.players[aid] : 0;
-    const bool open = linked && group.myAid == group.hostAid && Netplay::MenuRace() && players < NetplayLobby::kMaxAids;
+    const bool open = linked && group.myAid == group.hostAid && Netplay::MenuRace() &&
+                      group.totalPlayers < NetplayLobby::kMaxGroupPlayers;
     if (open != g_openForNewcomers) {
         g_openForNewcomers = open;
         NetplayLobby::Suspend(!open);
@@ -511,7 +510,8 @@ void RaceRoomFrame(uint32_t section) {
     if (decidedAt == std::chrono::steady_clock::time_point{}) decidedAt = now;
     if (!Netplay::WfcVoteDone() && now - decidedAt < std::chrono::seconds(20)) return;
     const Netplay::PanelState room = Netplay::PanelSnapshot();
-    if (!room.welcomed || !room.roomOpen || room.starting || Netplay::WfcRoomMembers() < members) return;
+    // Every player of the lobby's room in the race room (its slots: a game's, or a test tool's many).
+    if (!room.welcomed || !room.roomOpen || room.starting || Netplay::WfcRoomMembers() < group.totalPlayers) return;
     started = true;
     RT_LOGF("netplay", "wfc: the vote chose course 0x%02X; starting the room's race (%u racers)\n", unsigned(course),
             Netplay::kWorldwideRacers);

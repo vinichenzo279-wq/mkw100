@@ -9,6 +9,10 @@ Direct play (every real client lists the hub as a peer for the fake slots):
     python -I scripts/mkw100/netplay_hub.py --port 7300 --slots 2-99 --peer 127.0.0.1:7100 --peer 127.0.0.1:7101
 Through a host (the hub joins the host's relay like a game, for all its slots at once):
     python -I scripts/mkw100/netplay_hub.py --join 127.0.0.1:7100 --slots 2-99
+Through the online lobby (netplay_lobby.cpp): one fake lobby member with N players, in no game's
+view; once the lobby's room closes it joins the host's race room (address from the lobby) for N
+slots, and races every race of the room (each Start gives its slots and race number):
+    python -I scripts/mkw100/netplay_hub.py --lobby 127.0.0.1:7200 --players 11
 """
 from __future__ import annotations
 
@@ -27,7 +31,16 @@ RECORD = struct.Struct("<BBHI")  # slot, count, reserved, newest
 WINDOW = 16
 NO_FRAME = 0xFFFFFFFF
 INPUT, READY, JOIN, WELCOME, REFUSE, BUNDLE = 1, 2, 3, 4, 5, 6
-START, START_ACK = 12, 13
+PING, START, START_ACK = 10, 12, 13
+WHERE_ROOM = 2
+ANY_SLOT = 0xFF
+# The online lobby (netplay_lobby.cpp): LobbyHeader, SearchBody, GroupBody.
+LOBBY_MAGIC, LOBBY_VERSION = 0x4C574B4D, 2
+LOBBY_HEADER = struct.Struct("<IBBBB")            # magic, version, kind, aid, flags
+LOBBY_SEARCH = struct.Struct("<QBBHB3x16s")       # build, mode, players, room port, flags, name
+LOBBY_GROUP = struct.Struct("<IBBH12sIHBB")       # id, my aid, host aid, aids, players, host address, room port, totals
+L_SEARCH, L_GROUP, L_PING = 1, 2, 6
+SEARCH_TOOL = 1
 NO_CHOICE = 0xFF  # the fakes race the host's roster
 
 
@@ -54,7 +67,9 @@ def state(slot: int, frame: int, mirror: bool) -> bytes:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--slots", required=True, help="FIRST-LAST")
+    parser.add_argument("--slots", help="FIRST-LAST")
+    parser.add_argument("--lobby", help="through the online lobby: HOST:PORT of the lobby")
+    parser.add_argument("--players", type=int, default=1, help="--lobby: the fake member's players")
     parser.add_argument("--port", type=int, help="direct play: this hub's UDP port")
     parser.add_argument("--peer", action="append", default=[], help="direct play: HOST:PORT of a real client")
     parser.add_argument("--join", help="through a host: HOST:PORT of the host's relay")
@@ -63,12 +78,69 @@ def main() -> int:
     parser.add_argument("--mirror", type=int, default=-1,
                         help="slot of a real client whose input every fake copies (drives better than weaving)")
     args = parser.parse_args()
-    if bool(args.join) == bool(args.port is not None and args.peer):
-        parser.error("give --join HOST:PORT, or --port with --peer")
+    if sum([bool(args.join), bool(args.port is not None and args.peer), bool(args.lobby)]) != 1:
+        parser.error("give --join HOST:PORT, --lobby HOST:PORT, or --port with --peer")
+    if not args.lobby and not args.slots:
+        parser.error("--slots FIRST-LAST is needed without --lobby")
     global PRESS_ITEM
     PRESS_ITEM = args.press_item
-    first, last = (int(x) for x in args.slots.split("-"))
+    if args.lobby:
+        first, last = ANY_SLOT, ANY_SLOT + args.players - 1  # the relay gives the slots
+    else:
+        first, last = (int(x) for x in args.slots.split("-"))
     slots = range(first, last + 1)
+
+    lobby_sock = None
+    lobby_addr = None
+    lobby_last = 0.0
+    lobby_group = None  # (suspended, host address, room port) once the lobby has put the fake in a group
+
+    def lobby_tick() -> None:
+        """Search until the lobby answers, then ping every second; take the group's host room."""
+        nonlocal lobby_last, lobby_group
+        if lobby_sock is None:
+            return
+        now = time.monotonic()
+        if now - lobby_last >= (1.0 if lobby_group else 0.5):
+            lobby_last = now
+            if lobby_group:
+                lobby_sock.sendto(LOBBY_HEADER.pack(LOBBY_MAGIC, LOBBY_VERSION, L_PING, 0xFF, 0), lobby_addr)
+            else:
+                search = LOBBY_SEARCH.pack(0, 1, args.players, 0, SEARCH_TOOL, b"fake players")
+                lobby_sock.sendto(LOBBY_HEADER.pack(LOBBY_MAGIC, LOBBY_VERSION, L_SEARCH, 0xFF, 0) + search, lobby_addr)
+        while True:
+            try:
+                data, _ = lobby_sock.recvfrom(2048)
+            except (BlockingIOError, ConnectionResetError):
+                break
+            if len(data) < LOBBY_HEADER.size + LOBBY_GROUP.size:
+                continue
+            magic, version, kind, _, flags = LOBBY_HEADER.unpack_from(data)
+            if magic != LOBBY_MAGIC or version != LOBBY_VERSION or kind != L_GROUP:
+                continue
+            gid, _, _, _, _, address, room_port, total_players, total_members = LOBBY_GROUP.unpack_from(data, LOBBY_HEADER.size)
+            host = socket.inet_ntoa(struct.pack("<I", address)) if address else ""
+            group = (flags != 0, host, room_port)
+            if group != lobby_group:
+                print(f"netplay hub: lobby group {gid}, {total_players} players in {total_members} games, "
+                      f"{'closed' if flags else 'open'}, host room {host}:{room_port}", flush=True)
+            lobby_group = group
+
+    if args.lobby:
+        host, port = args.lobby.rsplit(":", 1)
+        lobby_addr = (socket.gethostbyname(host), int(port))
+        lobby_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        lobby_sock.bind(("127.0.0.1" if lobby_addr[0].startswith("127.") else "0.0.0.0", 0))
+        lobby_sock.setblocking(False)
+        # The lobby's room closes (the host's vote): its race room is open then.
+        deadline = time.monotonic() + 600.0
+        while not (lobby_group and lobby_group[0] and lobby_group[1] and lobby_group[2]):
+            if time.monotonic() > deadline:
+                print("netplay hub: the lobby's room never closed", flush=True)
+                return 1
+            lobby_tick()
+            time.sleep(0.05)
+        args.join = f"{lobby_group[1]}:{lobby_group[2]}"
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 << 20)
@@ -89,13 +161,14 @@ def main() -> int:
         # Join for every fake slot at once; build 0 marks a test tool (no exe or pack check). JoinBody:
         # build, pack, name, character, vehicle, reserved.
         body = struct.pack("<QQ16sBBH", 0, 0, b"fake human", NO_CHOICE, NO_CHOICE, 0)
-        join = HEADER.pack(MAGIC, VERSION, JOIN, first, len(slots), 0, NO_FRAME, 0, 0) + body
+        join = HEADER.pack(MAGIC, VERSION, JOIN, ANY_SLOT if args.lobby else first, len(slots), 0, NO_FRAME, 0, 0) + body
         deadline = time.monotonic() + 120.0
         while not token:
             if time.monotonic() > deadline:
                 print("netplay hub: no answer from the host", flush=True)
                 return 1
             sock.sendto(join, relay)
+            lobby_tick()
             readable, _, _ = select.select([sock], [], [], 0.25)
             while readable:
                 try:
@@ -110,8 +183,10 @@ def main() -> int:
                 if kind == REFUSE:
                     print("netplay hub: the host refused: " + data[HEADER.size:].decode(errors="replace"), flush=True)
                     return 1
-                if kind == WELCOME and slot == first and count == len(slots):
+                if kind == WELCOME and (slot == first or args.lobby) and count == len(slots):
                     token = given
+                    first, last = slot, slot + count - 1
+                    slots = range(first, last + 1)
                     break
         print(f"netplay hub: slots {first}-{last} joined the host at {args.join}", flush=True)
     else:
@@ -123,6 +198,7 @@ def main() -> int:
     last_traffic = time.monotonic()
     last_resend = 0.0
     last_ready = 0.0
+    last_ping = 0.0
     # --mirror: a fake frame is sent only once the mirrored client's input for it is known, so the
     # fakes' input never depends on timing or loss (a frame sent as neutral would stay neutral).
     mirror_lo = None     # lowest mirrored race frame seen
@@ -194,8 +270,20 @@ def main() -> int:
                 if kind == READY and not args.join:
                     send_ready()
                 elif kind == START and args.join:
-                    # The host started the race: its race number goes on every race datagram from now.
+                    # The host started the race: its race number goes on every race datagram from now,
+                    # and the slots are this client's for the race (they close up at each start).
                     # Acknowledge, or the relay keeps sending it.
+                    if number != race and race != 0:
+                        # The room's next race: its frames start again from 0.
+                        newest, sent, racing = -1, -1, False
+                        MIRRORED.clear()
+                        sent_frames.clear()
+                        ready.clear()
+                        mirror_lo, frontier = None, -1
+                    if number != race:
+                        first, last = sender, sender + len(slots) - 1
+                        slots = range(first, last + 1)
+                        print(f"netplay hub: race {number}, slots {first}-{last}", flush=True)
                     race = number
                     sock.sendto(HEADER.pack(MAGIC, VERSION, START_ACK, first, 0, 0, NO_FRAME, token, race), relay)
                 elif kind == INPUT and count > 0:
@@ -211,7 +299,12 @@ def main() -> int:
                         take(slot, n, last_frame, data[at:at + n * STATE_BYTES])
                         at += n * STATE_BYTES
         now = time.monotonic()
-        if args.join and not racing and now - last_ready > 0.1:
+        lobby_tick()
+        if args.join and now - last_ping > 1.0:
+            # In the room as far as the relay's start count goes (a test tool never blocks a reopen).
+            sock.sendto(HEADER.pack(MAGIC, VERSION, PING, first, WHERE_ROOM, 0, NO_FRAME, token, race), relay)
+            last_ping = now
+        if args.join and race != 0 and not racing and now - last_ready > 0.1:
             send_ready()  # through a host: until the race runs (the relay counts these slots as ready)
             last_ready = now
         if ready:

@@ -1,8 +1,10 @@
 // mkw100 online lobby: see netplay_lobby.h.
 //
 // Wire: every datagram starts with Header (little-endian, as everything in MKW100's netplay).
-//   Search  client -> lobby  SearchBody; repeated every 500 ms until a Group arrives
-//   Group   lobby -> client  GroupBody; on every change and every second
+//   Search  client -> lobby  SearchBody; repeated every 500 ms until a Group arrives (flags: a test
+//                            tool's fake member, any build, up to kMaxGroupPlayers players)
+//   Group   lobby -> client  GroupBody, the receiver's own view (aids 0-11) and the group's totals;
+//                            on every change and every second
 //   Packet  both ways        a room packet; aid = where it goes (to the lobby) or where it came from
 //   Leave   client -> lobby
 //   Suspend client -> lobby  flags 1: the group takes no new members (its vote started), 0: again
@@ -14,26 +16,31 @@
 #include "netplay_protocol.h"
 #include "runtime_log.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace NetplayLobbyDetail {
 
 using namespace NetplayWire;
 using NetplayLobby::kMaxAids;
+using NetplayLobby::kMaxGroupPlayers;
+using NetplayLobby::kMaxMembers;
 using NetplayLobby::kNoAid;
 using Clock = std::chrono::steady_clock;
 
 std::atomic<uint32_t> g_servedMembers{0};
 
 constexpr uint32_t kLobbyMagic = 0x4C574B4Du;  // "MKWL"
-constexpr uint8_t kLobbyVersion = 1;
+constexpr uint8_t kLobbyVersion = 2;  // 2: views past 12 players, test tools
 constexpr auto kGone = std::chrono::seconds(10);
 constexpr auto kGroupEvery = std::chrono::seconds(1);
 constexpr auto kSearchEvery = std::chrono::milliseconds(500);
@@ -56,7 +63,8 @@ struct SearchBody {
     uint8_t mode = 0;
     uint8_t players = 1;
     uint16_t roomPort = 0;
-    uint8_t pad[4] = {};
+    uint8_t flags = 0;  // kSearchTool
+    uint8_t pad[3] = {};
     char name[kLobbyNameBytes] = {};
 };
 static_assert(sizeof(SearchBody) == 32);
@@ -69,7 +77,8 @@ struct GroupBody {
     uint8_t players[kMaxAids] = {};
     uint32_t hostAddress = 0;  // network byte order
     uint16_t hostRoomPort = 0;
-    uint8_t pad[2] = {};
+    uint8_t totalPlayers = 0;  // the whole group, past the view
+    uint8_t totalMembers = 0;
 };
 static_assert(sizeof(GroupBody) == 28);
 
@@ -92,30 +101,64 @@ bool ParseLobby(const uint8_t* data, int size, LobbyHeader& header) {
 }
 
 // ---- the lobby (its own thread) ----
+//
+// Past 12 players. The stock pages and RKNet know 12 aids and 12 players a room; a group here keeps
+// up to kMaxGroupPlayers, and every game sees its own part of it, its view: itself, the host, then
+// the group's earliest other members, as long as they fit in 12 players (MKW100_NETPLAY_LOBBY_VIEW
+// on the lobby's game: fewer, for tests). A view numbers its members with aids of its own, which
+// stay while the member stays in it (as DWC's aids do). A room packet goes from the sender's view
+// to the receiver's (its aid there), and only to a receiver that sees the sender. A later member
+// sees the earliest ones, who don't see it: the packets they send the host (the host: its first
+// other member) are copied to every member that sees them but that they don't see, so its pages get
+// the host's vote and the others' USER data. Its own packets reach only those that see it. Test
+// tools' fake members (netplay_hub.py --lobby) count in the group but are in no view.
+
+constexpr uint8_t kNoMember = 0xFF;
+constexpr uint8_t kSearchTool = 1;  // SearchBody.flags: a test tool's fake member
 
 struct Member {
     sockaddr_in address{};
     uint8_t players = 1;
     uint16_t roomPort = 0;
+    bool tool = false;
     std::string name;
     Clock::time_point heard{};
+    std::array<uint8_t, kMaxAids> view{};  // this member's aids: aid -> member index (kNoMember: free)
+    Member() { view.fill(kNoMember); }
+    uint8_t AidOf(uint8_t member) const {
+        for (uint8_t a = 0; a < kMaxAids; ++a)
+            if (view[a] == member) return a;
+        return kNoAid;
+    }
 };
 struct LobbyGroup {
     uint32_t id = 0;
     uint8_t mode = 0;
     bool suspended = false;
-    uint8_t host = kNoAid;
-    std::array<std::unique_ptr<Member>, kMaxAids> members;
+    uint8_t host = kNoMember;  // member index: the earliest game (never a tool)
+    std::vector<std::unique_ptr<Member>> members = std::vector<std::unique_ptr<Member>>(kMaxMembers);
     uint32_t Players() const {
         uint32_t total = 0;
         for (const auto& m : members) total += m ? m->players : 0;
         return total;
     }
-    bool Empty() const {
-        for (const auto& m : members) if (m) return false;
-        return true;
+    uint32_t Count() const {
+        uint32_t count = 0;
+        for (const auto& m : members) count += m ? 1 : 0;
+        return count;
     }
+    bool Empty() const { return Count() == 0; }
 };
+
+// The most players a view shows: 12, the stock pages' room.
+uint32_t ViewPlayers() {
+    static const uint32_t players = [] {
+        const char* text = std::getenv("MKW100_NETPLAY_LOBBY_VIEW");
+        const int value = text ? std::atoi(text) : 0;
+        return value >= 1 && value <= int(kMaxAids) ? uint32_t(value) : kMaxAids;
+    }();
+    return players;
+}
 
 class Server {
 public:
@@ -144,12 +187,12 @@ private:
         }
     }
 
-    bool Find(const sockaddr_in& from, LobbyGroup*& group, uint8_t& aid) {
+    bool Find(const sockaddr_in& from, LobbyGroup*& group, uint8_t& member) {
         for (auto& [id, g] : groups_) {
-            for (uint8_t a = 0; a < kMaxAids; ++a) {
-                if (g.members[a] && SameAddress(g.members[a]->address, from)) {
+            for (size_t i = 0; i < g.members.size(); ++i) {
+                if (g.members[i] && SameAddress(g.members[i]->address, from)) {
                     group = &g;
-                    aid = a;
+                    member = uint8_t(i);
                     return true;
                 }
             }
@@ -163,9 +206,9 @@ private:
         const uint8_t* body = data + sizeof(header);
         const int bodySize = size - int(sizeof(header));
         LobbyGroup* group = nullptr;
-        uint8_t aid = kNoAid;
-        const bool known = Find(from, group, aid);
-        if (known) group->members[aid]->heard = Clock::now();
+        uint8_t member = kNoMember;
+        const bool known = Find(from, group, member);
+        if (known) group->members[member]->heard = Clock::now();
         switch (header.kind) {
         case LobbyKind::Search: {
             if (known) {
@@ -175,28 +218,25 @@ private:
             if (bodySize < int(sizeof(SearchBody))) return;
             SearchBody search;
             std::memcpy(&search, body, sizeof(search));
-            if (search.build != build_) {
+            const bool tool = (search.flags & kSearchTool) != 0;
+            if (!tool && search.build != build_) {
                 const auto refuse = Datagram<SearchBody>(LobbyKind::Refuse, kNoAid, 0, nullptr);
                 SendTo(socket_, refuse.data(), refuse.size(), from);
                 RT_LOGF("netplay", "lobby: %s has a different MKW100 build; refused\n", Describe(from).c_str());
                 return;
             }
-            Join(from, search);
+            Join(from, search, tool);
             return;
         }
-        case LobbyKind::Packet: {
-            if (!known || header.aid >= kMaxAids || !group->members[header.aid] || header.aid == aid) return;
-            std::vector<uint8_t> out(data, data + size);
-            reinterpret_cast<LobbyHeader*>(out.data())->aid = aid;
-            SendTo(socket_, out.data(), out.size(), group->members[header.aid]->address);
+        case LobbyKind::Packet:
+            if (known && !group->members[member]->tool) Forward(*group, member, header.aid, data, size);
             return;
-        }
         case LobbyKind::Leave:
-            if (known) Remove(*group, aid, "left");
+            if (known) Remove(*group, member, "left");
             return;
         case LobbyKind::Suspend:
             // The host's only: a newcomer's stock pages asked too (wfc25-late) and closed the room.
-            if (known && aid == group->host && group->suspended != (header.flags != 0)) {
+            if (known && member == group->host && group->suspended != (header.flags != 0)) {
                 group->suspended = header.flags != 0;
                 RT_LOGF("netplay", "lobby: group %u %s\n", group->id, group->suspended ? "takes no new players" : "is open again");
                 SendGroup(*group);  // its members' pages follow it (a newcomer's search page goes on to the vote)
@@ -207,10 +247,84 @@ private:
         }
     }
 
-    void Join(const sockaddr_in& from, const SearchBody& search) {
+    // The member that a sender's packets are copied from, for the members it doesn't see: the host,
+    // whom every view has (the host itself: its first other member).
+    static uint8_t CopiedFrom(const LobbyGroup& g, uint8_t sender) {
+        if (sender != g.host) return g.host;
+        for (uint8_t a = 0; a < kMaxAids; ++a) {
+            const uint8_t m = g.members[sender]->view[a];
+            if (m != kNoMember && m != sender) return m;
+        }
+        return kNoMember;
+    }
+
+    void Forward(LobbyGroup& g, uint8_t from, uint8_t aid, const uint8_t* data, int size) {
+        if (aid >= kMaxAids) return;
+        const Member& sender = *g.members[from];
+        const uint8_t to = sender.view[aid];
+        if (to == kNoMember || to == from || !g.members[to]) return;
+        std::vector<uint8_t> out(data, data + size);
+        const auto deliver = [&](uint8_t receiver) {
+            const Member& m = *g.members[receiver];
+            const uint8_t seen = m.AidOf(from);
+            if (seen == kNoAid) return;  // the receiver doesn't see the sender
+            reinterpret_cast<LobbyHeader*>(out.data())->aid = seen;
+            SendTo(socket_, out.data(), out.size(), m.address);
+        };
+        deliver(to);
+        if (to != CopiedFrom(g, from)) return;
+        for (size_t i = 0; i < g.members.size(); ++i) {
+            const uint8_t other = uint8_t(i);
+            if (other == from || other == to || !g.members[other] || g.members[other]->tool) continue;
+            if (sender.AidOf(other) != kNoAid) continue;  // the sender sends it its own
+            deliver(other);
+        }
+    }
+
+    // Every game's view after the group changed (see above). Aids stay with their members; a member
+    // that drops out of a view frees its aid, a new one takes the lowest free aid.
+    static void UpdateViews(LobbyGroup& g) {
+        const uint32_t limit = ViewPlayers();
+        for (size_t i = 0; i < g.members.size(); ++i) {
+            Member* viewer = g.members[i].get();
+            if (!viewer || viewer->tool) continue;
+            std::vector<bool> want(g.members.size(), false);
+            uint32_t players = 0;
+            const auto add = [&](size_t m) {
+                if (m >= g.members.size() || !g.members[m] || g.members[m]->tool || want[m]) return;
+                if (m != i && players + g.members[m]->players > limit) return;
+                want[m] = true;
+                players += g.members[m]->players;
+            };
+            add(i);
+            add(g.host);
+            for (size_t m = 0; m < g.members.size(); ++m) add(m);
+            for (uint8_t a = 0; a < kMaxAids; ++a)
+                if (viewer->view[a] != kNoMember && !want[viewer->view[a]]) viewer->view[a] = kNoMember;
+            for (size_t m = 0; m < g.members.size(); ++m) {
+                if (!want[m] || viewer->AidOf(uint8_t(m)) != kNoAid) continue;
+                for (uint8_t a = 0; a < kMaxAids; ++a) {
+                    if (viewer->view[a] == kNoMember) {
+                        viewer->view[a] = uint8_t(m);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    static uint8_t FirstGame(const LobbyGroup& g) {
+        for (size_t i = 0; i < g.members.size(); ++i)
+            if (g.members[i] && !g.members[i]->tool) return uint8_t(i);
+        return kNoMember;
+    }
+
+    void Join(const sockaddr_in& from, const SearchBody& search, bool tool) {
+        const uint32_t players = tool ? std::clamp<uint32_t>(search.players, 1, kMaxGroupPlayers)
+                                      : std::clamp<uint32_t>(search.players, 1, 4);
         LobbyGroup* target = nullptr;
         for (auto& [id, g] : groups_) {
-            if (g.mode == search.mode && !g.suspended && g.Players() + search.players <= kMaxAids) {
+            if (g.mode == search.mode && !g.suspended && g.Players() + players <= kMaxGroupPlayers && g.Count() < kMaxMembers) {
                 target = &g;
                 break;
             }
@@ -221,74 +335,76 @@ private:
             target->id = id;
             target->mode = search.mode;
         }
-        uint8_t aid = 0;
-        while (aid < kMaxAids && target->members[aid]) ++aid;
-        if (aid >= kMaxAids) return;
+        uint8_t index = 0;
+        while (index < kMaxMembers && target->members[index]) ++index;
+        if (index >= kMaxMembers) return;
         auto member = std::make_unique<Member>();
         member->address = from;
-        member->players = search.players ? search.players : 1;
+        member->players = uint8_t(players);
         member->roomPort = search.roomPort;
+        member->tool = tool;
         member->name.assign(search.name, strnlen(search.name, kLobbyNameBytes));
         member->heard = Clock::now();
-        target->members[aid] = std::move(member);
+        target->members[index] = std::move(member);
         ++g_servedMembers;
-        if (target->host == kNoAid) target->host = aid;
-        RT_LOGF("netplay", "lobby: %s (%s) joins group %u (%s) as aid %u; host aid %u\n", target->members[aid]->name.c_str(),
-                Describe(from).c_str(), target->id, search.mode == uint8_t(NetplayLobby::Mode::Regional) ? "regional" : "worldwide",
-                aid, target->host);
+        if (target->host == kNoMember) target->host = FirstGame(*target);
+        UpdateViews(*target);
+        RT_LOGF("netplay", "lobby: %s (%s) joins group %u (%s) as member %u%s, %u players in it; host member %u\n",
+                target->members[index]->name.c_str(), Describe(from).c_str(), target->id,
+                search.mode == uint8_t(NetplayLobby::Mode::Regional) ? "regional" : "worldwide", index,
+                tool ? " (a test tool's fake players)" : "", target->Players(), target->host);
         SendGroup(*target);
     }
 
-    void Remove(LobbyGroup& group, uint8_t aid, const char* why) {
-        RT_LOGF("netplay", "lobby: aid %u %s group %u\n", aid, why, group.id);
-        group.members[aid].reset();
+    void Remove(LobbyGroup& group, uint8_t member, const char* why) {
+        RT_LOGF("netplay", "lobby: member %u %s group %u\n", member, why, group.id);
+        group.members[member].reset();
         --g_servedMembers;
-        if (group.host == aid) {
-            group.host = kNoAid;
-            for (uint8_t a = 0; a < kMaxAids; ++a) {
-                if (group.members[a]) {
-                    group.host = a;
-                    break;
-                }
-            }
-        }
+        if (group.host == member) group.host = FirstGame(group);
         if (group.Empty()) {
             groups_.erase(group.id);
             return;
         }
+        UpdateViews(group);
         SendGroup(group);
     }
 
     void DropQuiet(Clock::time_point now) {
         std::vector<std::pair<uint32_t, uint8_t>> quiet;
         for (auto& [id, g] : groups_)
-            for (uint8_t a = 0; a < kMaxAids; ++a)
-                if (g.members[a] && now - g.members[a]->heard > kGone) quiet.emplace_back(id, a);
-        for (auto [id, a] : quiet) {
+            for (size_t i = 0; i < g.members.size(); ++i)
+                if (g.members[i] && now - g.members[i]->heard > kGone) quiet.emplace_back(id, uint8_t(i));
+        for (auto [id, m] : quiet) {
             auto it = groups_.find(id);
-            if (it != groups_.end() && it->second.members[a]) Remove(it->second, a, "timed out of");
+            if (it != groups_.end() && it->second.members[m]) Remove(it->second, m, "timed out of");
         }
     }
 
+    // Each member's own view of the group (a tool's: none, only the host's room and the totals).
     void SendGroup(const LobbyGroup& group) {
-        GroupBody body;
-        body.id = group.id;
-        body.hostAid = group.host;
-        if (group.host < kMaxAids && group.members[group.host]) {
-            body.hostAddress = group.members[group.host]->address.sin_addr.s_addr;
-            body.hostRoomPort = group.members[group.host]->roomPort;
+        GroupBody base;
+        base.id = group.id;
+        if (group.host != kNoMember && group.members[group.host]) {
+            base.hostAddress = group.members[group.host]->address.sin_addr.s_addr;
+            base.hostRoomPort = group.members[group.host]->roomPort;
         }
-        for (uint8_t a = 0; a < kMaxAids; ++a) {
-            if (group.members[a]) {
-                body.aids |= uint16_t(1u << a);
-                body.players[a] = group.members[a]->players;
+        base.totalPlayers = uint8_t(std::min<uint32_t>(group.Players(), 255));
+        base.totalMembers = uint8_t(std::min<uint32_t>(group.Count(), 255));
+        for (size_t i = 0; i < group.members.size(); ++i) {
+            const Member* m = group.members[i].get();
+            if (!m) continue;
+            GroupBody body = base;
+            if (!m->tool) {
+                body.myAid = m->AidOf(uint8_t(i));
+                body.hostAid = group.host != kNoMember ? m->AidOf(group.host) : kNoAid;
+                for (uint8_t a = 0; a < kMaxAids; ++a) {
+                    if (m->view[a] == kNoMember) continue;
+                    body.aids |= uint16_t(1u << a);
+                    body.players[a] = group.members[m->view[a]]->players;
+                }
             }
-        }
-        for (uint8_t a = 0; a < kMaxAids; ++a) {
-            if (!group.members[a]) continue;
-            body.myAid = a;
             const auto out = Datagram(LobbyKind::Group, kNoAid, group.suspended ? 1 : 0, &body);
-            SendTo(socket_, out.data(), out.size(), group.members[a]->address);
+            SendTo(socket_, out.data(), out.size(), m->address);
         }
     }
 
@@ -432,9 +548,12 @@ void Poll(std::vector<Packet>& received) {
                 next.hostAddress = text;
             }
             next.hostRoomPort = body.hostRoomPort;
-            if (next.id != g_client.group.id || next.aids != g_client.group.aids || next.hostAid != g_client.group.hostAid) {
-                RT_LOGF("netplay", "lobby: group %u, aid %u, host aid %u, aids 0x%03X\n", next.id, next.myAid, next.hostAid,
-                        unsigned(next.aids));
+            next.totalPlayers = body.totalPlayers;
+            next.totalMembers = body.totalMembers;
+            if (next.id != g_client.group.id || next.aids != g_client.group.aids || next.hostAid != g_client.group.hostAid ||
+                next.totalPlayers != g_client.group.totalPlayers) {
+                RT_LOGF("netplay", "lobby: group %u, aid %u, host aid %u, aids 0x%03X; %u players in %u games\n", next.id,
+                        next.myAid, next.hostAid, unsigned(next.aids), unsigned(next.totalPlayers), unsigned(next.totalMembers));
             }
             g_client.group = next;
             g_client.groupSuspended = header.flags != 0;

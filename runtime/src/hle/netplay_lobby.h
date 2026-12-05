@@ -8,18 +8,22 @@
 // Nintendo WFC's matchmaking and DWC's transport did for the game's own online pages.
 //
 // A game that searches (Worldwide or Regional) asks the lobby for a group; the lobby puts it in the
-// open group of that kind (a new one when there is none or it is full) and gives it an aid (the
-// game's player slot in the group, 0-11). Every member gets the group (its aids, the host's aid, the
-// players at each console) whenever it changes and every second. The game's own room packets (RACE
-// packets: USER, SELECT, RH1, ...) go aid to aid through the lobby, which is all the stock pages need:
-// they show the found players, run the vote and choose the course themselves.
+// open group of that kind (a new one when there is none or it is full). A group holds up to
+// kMaxGroupPlayers; each game sees its own view of it, at most 12 players (the stock pages' room),
+// with aids 0-11 of its own (netplay_lobby.cpp). Every member gets its view (its aids, the host's
+// aid, the players at each console) and the group's totals whenever it changes and every second. The
+// game's own room packets (RACE packets: USER, SELECT, RH1, ...) go aid to aid through the lobby,
+// which is all the stock pages need: they show the found players, run the vote and choose the
+// course themselves.
 //
 // The lobby runs in one game (MKW100_NETPLAY_LOBBY_SERVE=PORT, or the bot of a play-test) on its own
 // thread; later on free hosting. Games find it at MKW100_NETPLAY_LOBBY=HOST:PORT (127.0.0.1:7200).
 namespace NetplayLobby {
 
 constexpr uint16_t kDefaultPort = 7200;
-constexpr uint32_t kMaxAids = 12;
+constexpr uint32_t kMaxAids = 12;           // a game's view: the stock pages' 12 aids (and 12 players)
+constexpr uint32_t kMaxGroupPlayers = 24;   // a Worldwide group: Netplay::kWorldwideRacers
+constexpr uint32_t kMaxMembers = 100;       // games (and test tools) in a group
 constexpr uint8_t kNoAid = 0xFF;
 
 // The controller's room type: 1 VS worldwide, 2 VS regional, 3 battle worldwide, 4 battle regional.
@@ -39,6 +43,8 @@ struct Group {
     uint8_t players[kMaxAids] = {};  // players at each aid's console
     std::string hostAddress;  // the host's IPv4 address as the lobby sees it
     uint16_t hostRoomPort = 0;  // the UDP port of the host's race room (step 4)
+    uint8_t totalPlayers = 0;   // the whole group's players, past this game's view
+    uint8_t totalMembers = 0;   // the whole group's games (and test tools' fake members)
 };
 struct Packet {
     uint8_t aid;  // the sender

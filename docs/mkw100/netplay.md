@@ -497,6 +497,30 @@ Steps, each with a headless test and a play-test:
    seed at every race: carried over, they parted a newcomer's race from the others' (wfc26-late).
    Not yet: watching the race while waiting (a newcomer sees its search page), friend rooms' GPs
    for newcomers (they need the host's series in the Start).
+   Past 12 players (05.12.2026): the stock pages have room for 12 aids and 12 players, so a lobby
+   group (up to `NetplayLobby::kMaxGroupPlayers` = 24 players in up to 100 games) shows each game
+   its own view of at most 12 players: itself, the host, then the earliest others. Each view has
+   its own aids, which stay put while the member is in the group. The lobby passes a room packet
+   only to a member that sees its sender. What a sender sends the host (the host: its first other
+   member) is copied to the members that see the sender but whom the sender doesn't see, so
+   everyone hears the host and the votes. The Group also carries the whole group's players and
+   games (lobby version 2): the host keeps the room open for newcomers while it has fewer than 24
+   players, and its start waits until that many players are in the race room. The stock pages
+   list only the view. `MKW100_NETPLAY_LOBBY_VIEW=N` (on the lobby's game) makes views smaller for
+   tests. `netplay_hub.py --lobby HOST:PORT --players N` is a cheap test member: N fake players that
+   count in the group's totals and join the race room, but are in no game's view. Tests:
+   wfc29-view / wfc30-view (3 games with views of 2, so the third game is outside the others'
+   views): races 1-3 agree on all three. wfc29-hub (2 games plus 11 fake players: 13 humans and
+   11 CPUs) raced in lockstep, then crashed the host at the race end. AutoCameraMoverRace, the
+   auto camera once the camera's racer has finished, keeps 12 per-kart entries on a type-4 course
+   camera but walks every kart, and karts past 12 wrote past its object. The crash dump showed
+   kart 16's weight (0.027) as the current action of the camera's action machine, the next heap
+   block (`race_camera.cpp` leaves those karts out). The bug was there for every race past 12
+   racers, but only on a type-4 course camera, and only when the heap's leftovers in the
+   never-initialized timers were nonzero, so a headless test rarely meets it. wfc30-hub with the
+   fix: 4 races, 13 humans, the relay's checks agree. wfc30-view: races 1-3 agree.
+   Regressions: wfcreg-a `e3cd9bc633793b17`, the room of 3 games the same on all three, cd
+   `18cd88d952fb4da2`, lobby `2652a4555bd5254b`.
 5. **Friends**: friend codes from our lobby (a code per licence), the friend list, joining a friend's
    room, the friend room page with its host start.
 
@@ -513,7 +537,8 @@ stranger forces a heavy room; later maybe a lobby setting or a room vote. CPUs c
 lockstep, but every PC simulates every racer and the slowest PC sets the pace.
 
 Open questions: which free hosting for the lobby; VR/BR (probably just shown, not kept); how many
-players the stock pages can list (12 per room on the pages; bigger rooms need a changed list).
+players the stock pages can list (12 per room on the pages; a bigger room shows each game a view
+of 12, step 4's "Past 12 players"; listing everyone would need changed pages).
 
 Related work: MKW-Server (github.com/mkw-server: an MKW-SP fork for Wii and Dolphin, a Go relay
 `mkw-server`, and a wfc-server fork; GPL-3.0 / AGPL-3.0; work in progress as of 15.11.2026). It moves
