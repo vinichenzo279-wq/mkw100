@@ -207,7 +207,7 @@ bool g_wfcVoteDone = false;  // the vote's page asked for the stock race: its ro
 bool g_heldSceneChange = false;  // that SetNextSection was skipped: skip its RequestSceneChange too
 // After a race of the room, as online: its results pages stay this long, then the game goes back to
 // the room by itself, so nobody on them holds up the next race.
-constexpr auto kNetplayResultsTime = std::chrono::seconds(15);
+constexpr auto kNetplayResultsTime = std::chrono::seconds(30);  // 15 s was too short (ww-play-g)
 NetplayClock::time_point g_resultsSince{};  // the race ended (Raceinfo stage 4) at
 std::string g_savedLocalVs;  // a joiner's own [local_vs] race settings while the host's apply
 bool g_localVsSaved = false;

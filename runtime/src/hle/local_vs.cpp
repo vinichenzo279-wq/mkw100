@@ -122,6 +122,12 @@ uint32_t RaceCount() {
     const auto rd = Memory::Read32(MKW_GADDR(809BD728));
     return rd ? Memory::Read8(rd + 0x24) : 0;
 }
+// This game's own racer: racer 0, or in netplay its slot (racer 0 is slot 0's human on every game; a
+// joiner whose own racer is another slot saw the results open around slot 0's, ww-play-g).
+uint32_t OwnRacer() {
+    return Netplay::Active() ? Netplay::LocalSlot() : 0;
+}
+
 bool ExpandedOffline() {
     const auto rd = Memory::Read32(MKW_GADDR(809BD728));
     return rd && RaceCount() > 12 && RaceCount() <= PlayerSlots::kMaxPlayers &&
@@ -462,7 +468,7 @@ void DrawSettings() {
         ImGui::TableSetupColumn("Earned"); ImGui::TableSetupColumn("Total"); ImGui::TableHeadersRow();
         for (const auto& e : copy) {
             ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::Text("%u", e.place);
-            ImGui::TableNextColumn(); ImGui::Text("%s #%u%s", e.character < names.size() ? names[e.character] : "Mii", e.id+1, e.id == 0 ? " (you)" : "");
+            ImGui::TableNextColumn(); ImGui::Text("%s #%u%s", e.character < names.size() ? names[e.character] : "Mii", e.id+1, e.id == local_vs_detail::OwnRacer() ? " (you)" : "");
             ImGui::TableNextColumn(); ImGui::Text("%+d", int32_t(e.earned));
             ImGui::TableNextColumn(); ImGui::Text("%u", e.total);
         }
@@ -1103,7 +1109,7 @@ extern "C" void LocalVs_UpdateRows_8085c858(CpuContext* ctx) {
     LocalVs_UpdatePoints_8052e950(ctx);
     const auto byPlace = StandingsByPlace();
     uint32_t mine = 0;
-    for (const auto& e : byPlace) if (e.id == 0) mine = e.place;
+    for (const auto& e : byPlace) if (e.id == local_vs_detail::OwnRacer()) mine = e.place;
     page = pg; standingsPage = false; count = uint32_t(byPlace.size()); repeat = 0;
     offset = OffsetAround(mine, count);
     for (uint32_t row = 0; row < kRows && row < count; ++row) FillRaceRow(ctx, saved, pg, row, true, byPlace);
@@ -1126,7 +1132,7 @@ extern "C" void LocalVs_TotalRows_8085cae8(CpuContext* ctx) {
         RrKoModes::OnSeriesStandings(ctx, standings);
     }
     uint32_t mine = 0;
-    for (uint32_t i = 0; i < rows.size(); ++i) if (rows[i].id == 0) mine = i + 1;
+    for (uint32_t i = 0; i < rows.size(); ++i) if (rows[i].id == local_vs_detail::OwnRacer()) mine = i + 1;
     page = pg; standingsPage = true; repeat = 0;
     count = uint32_t(rows.size() + (Teams::Active() ? Teams::LastStandings().size() : 0));
     {
@@ -1151,9 +1157,12 @@ constexpr uint32_t kCountLeft = 384, kCountStep = 388, kCountShown = 392, kCount
 void LocalVsFinishCounting(uint32_t pg, bool showFinal) {
     for (uint32_t row = 0; row < results_scroll::kRows; ++row) {
         const uint32_t c = results_scroll::Control(pg, row);
-        if (!(Memory::ReadFloat32(c + kCountLeft) > 0.0f)) continue;
+        // Counting up (points, VR) or down (VR, Worldwide): left and step have the change's sign.
+        const float left = Memory::ReadFloat32(c + kCountLeft);
+        if (!(left != 0.0f)) continue;
         if (!showFinal) { Memory::WriteFloat32(c + kCountLeft, 0.0f); continue; }
-        const float step = std::max(Memory::ReadFloat32(c + kCountStep), 1.0f);
+        const float raw = Memory::ReadFloat32(c + kCountStep);
+        const float step = left > 0.0f ? std::max(raw, 1.0f) : std::min(raw, -1.0f);
         Memory::WriteFloat32(c + kCountShown, float(int32_t(Memory::Read32(c + kCountTarget))) - step);
         Memory::WriteFloat32(c + kCountLeft, step);
     }
