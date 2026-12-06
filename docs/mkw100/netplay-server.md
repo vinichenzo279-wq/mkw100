@@ -25,7 +25,35 @@ other humans' inputs (netplay.md, "Bandwidth"). While a room races:
 Out of a 10 TB monthly allowance, that is about 2,000 hours of 24-human racing a month. The relay
 needs little CPU: one thread per room, which mostly copies datagrams.
 
-## Free hosting: Oracle Cloud Always Free (suggested)
+## Hosting on your own PC (Windows)
+
+The host's PC runs the server next to its own game. A 24-human room needs about 10 Mbit/s of
+upload while it races, so a usual home connection carries one or two rooms.
+
+1. Install MKW100 from this checkout as usual (`Install-MKW100.cmd`). Everyone needs the same
+   version: the same commit, without local changes.
+2. Double-click **Host-OnlineServer.cmd**. It builds the server the first time (with the
+   WiiCompiled toolkit the install remembers) and runs it in its window, which shows this PC's
+   address on your network and what to set up. Close the window to stop the server. Each run's
+   log is in `build-server\logs`.
+3. Set up once, for players on other networks:
+   - **Router:** forward UDP 7200 and UDP 7110-7125 to this PC's network address (the router's
+     "port forwarding" or "virtual server" settings).
+   - **Windows Firewall:** when Windows asks about `mkw100-server`, allow it. If it never asks,
+     the server's window shows a `New-NetFirewallRule` line to run once in PowerShell as
+     administrator.
+   - **Your public address:** your router's status page shows it, or search "what is my IP" in a
+     browser. If the router's own internet address differs from it, your provider shares one
+     address among customers (CGNAT) and forwarding can't work. Use Tailscale then: players join
+     with your Tailscale address (100.x), and nothing needs forwarding.
+4. Every player, you included, double-clicks **Play-Online.cmd** and types the server's address:
+   `127.0.0.1` on the server's own PC, your public (or Tailscale) address everywhere else. It
+   remembers the address. In the game: Nintendo WFC, then Worldwide.
+
+`Play-Online.cmd` sets `MKW100_NETPLAY_WFC=1` (the WFC button opens the game's online pages) and
+`MKW100_NETPLAY_LOBBY=HOST:7200` for the game it starts (`scripts/mkw100/play-online.ps1`).
+
+## Hosting in the cloud for free: Oracle Cloud Always Free
 
 Oracle's Always Free tier has small VMs that don't expire. It also includes 10 TB of outbound
 traffic a month, more than the other free tiers. The others charge for traffic past a few GB,
@@ -74,15 +102,13 @@ a July 2026 report said the Arm (Ampere A1) allowance dropped from 4 cores / 24 
    sudo systemctl daemon-reload && sudo systemctl enable --now mkw100-server
    journalctl -u mkw100-server -f   # its log: groups, rooms, joins, each room's traffic
    ```
-5. Players: start MKW100 with `MKW100_NETPLAY_WFC=1` and `MKW100_NETPLAY_LOBBY=<the VM's public
-   IP>:7200`, then go to Nintendo WFC, then Worldwide.
-
-A home PC works the same way: run `mkw100-server.exe` there and forward UDP 7200 and 7110-7125 on
-the router to it. Players then use the router's public address.
+5. Players start **Play-Online.cmd** and type the VM's public IP, then go to Nintendo WFC, then
+   Worldwide.
 
 ## Building on Windows
 
-With the bundled toolchain (`G:\WW\Recomp\Install\Toolkit` on the dev PC), or any C++17 compiler:
+`Host-OnlineServer.cmd` builds it. By hand, with the WiiCompiled toolkit's compiler
+(`<install>\Toolkit\llvm-mingw\bin`) or any C++17 compiler:
 
 ```powershell
 x86_64-w64-mingw32-clang++ -std=c++17 -O2 -Iruntime/netplay-server/include -Iruntime/src/hle runtime/netplay-server/main.cpp runtime/src/hle/netplay_lobby.cpp runtime/src/hle/netplay_relay.cpp -o build-server/mkw100-server.exe -static -lws2_32
@@ -107,7 +133,7 @@ x86_64-w64-mingw32-clang++ -std=c++17 -O2 -Iruntime/netplay-server/include -Irun
 - No authentication: any program that knows a room's port can ask for slot 0 before the host
   does, or join as a test tool. Fine among friends; a public server needs a token from the lobby.
 - A host that leaves mid-race ends the race for everyone.
-- One UDP port per group, so the firewall opens a range. Many rooms on one port would need the
+- One UDP port per group, so the firewall and router open a range. Many rooms on one port would need the
   relay to tell rooms apart by a room id.
 - `MKW100_NETPLAY_RELAY_LAG` / `_LOSS` and `MKW100_NETPLAY_LOBBY_VIEW` are test settings. They work
   on the server too, but leave them unset there.

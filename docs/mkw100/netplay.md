@@ -542,6 +542,10 @@ Steps, each with a headless test and a play-test:
    - wfc31-srv / wfc31-view: the lobby in a game, as before. 13 humans, and races 1-3 agree on
      all three games.
    Regressions unchanged.
+   Hosting (user, 06.12.2026): on the host's own PC. `Host-OnlineServer.cmd` builds and runs the
+   server and shows the router and firewall steps (UDP 7200 and 7110-7125). `Play-Online.cmd`
+   starts the game with the online pages and the server's address, which it remembers. Not tested
+   across the internet yet: that needs a player on another network, with the same version.
 5. **Friends**: friend codes from our lobby (a code per licence), the friend list, joining a friend's
    room, the friend room page with its host start.
 

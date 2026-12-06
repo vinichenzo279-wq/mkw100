@@ -52,6 +52,20 @@ allows it.
    `100.101.102.103:7100`) and press **Join**.
 5. Wait in the room; the host starts each race. After a race the game goes back to the room.
 
+## 3b. Or: the game's own online pages (Worldwide), through the host's server
+
+When the host runs **Host-OnlineServer.cmd** (an online server for the game's own online pages;
+[netplay-server.md](netplay-server.md)), you need no room address and no panel:
+
+1. Start **Play-Online.cmd** (not Play-MKW100.cmd) and type the host's address when it asks: their
+   public address, or their Tailscale address (100.x). It remembers it; press Enter next time.
+2. In the main menu: **Nintendo WFC**, then **Worldwide**, then VS. You find the host (and anyone
+   else searching), vote on the course together, and race; after each race you go back to the
+   vote.
+
+The host forwards UDP 7200 and 7110-7125 instead of 7100 (or uses Tailscale). Nothing needs
+forwarding on your side.
+
 ## 4. What to tell the host
 
 - Did joining work? If the game showed a red message, what did it say?
