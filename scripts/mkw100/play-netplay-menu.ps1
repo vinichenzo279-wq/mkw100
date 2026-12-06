@@ -44,7 +44,7 @@ $configPath = Join-Path $Stage 'UserData/Config.toml'
 foreach ($path in @($Exe, $Stage, $configPath)) {
     if (!(Test-Path -LiteralPath $path)) { throw "Missing: $path" }
 }
-$busy = Get-Process | Where-Object { $_.ProcessName -match '^(WiiCompiled|RetroRewind|ItemFever|FormulaKart|InsaneKart|SplitScreen8|MKW100)' }
+$busy = Get-Process | Where-Object { $_.ProcessName -match '^(WiiCompiled|RetroRewind|ItemFever|FormulaKart|InsaneKart|SplitScreen8|MKW100(?!-server))' }
 if ($busy) { throw ('A game is running (' + (($busy | ForEach-Object ProcessName) -join ', ') + '); not starting.') }
 
 $configText = [IO.File]::ReadAllText($configPath)

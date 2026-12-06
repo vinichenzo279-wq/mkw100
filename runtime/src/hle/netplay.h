@@ -143,18 +143,20 @@ std::string BuildId();
 // The build hash games compare when they join (same source or same exe), and the player's name
 // (--netplay-name).
 uint64_t BuildHash();
+uint64_t PackHash();  // of the pack's name, which games compare too
 std::string PlayerName();
 // MKW100_NETPLAY_WFC=1: the Nintendo WFC button opens the game's own online pages on MKW100's online
 // (netplay_wfc.cpp) instead of the online panel. WfcFrame runs once per frame (Input::Manager::Update).
 bool WfcMenus();
-// The online pages' room races (step 4): once the lobby's room closes, its host opens an in-game room
-// (the panel's, on another UDP port) and the others join it; the host starts each race with the
-// vote's course, every game races it from the vote section, and goes back to the vote after it.
+// The online pages' room races (step 4): once the lobby's room closes, its games join the group's
+// race room, which the lobby runs (netplay_lobby.cpp), the host's game for slot 0; the host starts
+// each race with the vote's course, every game races it from the vote section, and goes back to the
+// vote after it.
 constexpr uint32_t kWfcRoomDelay = 4;           // input delay in race frames
 constexpr uint32_t kWorldwideRacers = 24;       // Worldwide rooms: humans and CPUs to fill (user, 04.12.2026)
 constexpr uint32_t kWfcGpRaces = 4;             // races per GP (their points add up), like a cup
-void WfcRoomHost(uint16_t port, const PanelPlayer& player);
-void WfcRoomJoin(const std::string& address, const PanelPlayer& player);
+// Joins the race room at HOST:PORT; host: as the room's host (slot 0, it starts the races).
+void WfcRoomJoin(const std::string& address, const PanelPlayer& player, bool host);
 void WfcRoomStart(uint32_t course, uint32_t racers);  // host
 bool WfcRoom();             // the room is open for the online pages (game thread)
 uint32_t WfcRoomMembers();  // members in it, back from their races (0 before this game is in)

@@ -126,6 +126,7 @@ std::vector<NetplayPeer> g_netplayPeers;
 // Playing through a host's relay (--netplay-host / --netplay-join): the one peer is the relay.
 bool g_netplayRelay = false;
 bool g_netplayHosting = false;
+bool g_netplayRelayElsewhere = false;  // hosting a room another program runs (the online lobby's)
 std::string g_netplayHostBind = "0.0.0.0";
 uint16_t g_netplayHostPort = 0;
 uint32_t g_netplayHumansWanted = 0;  // --netplay-humans (the host's room size)
@@ -1006,10 +1007,10 @@ void NetplayRoomOpen(bool menu) {
     if (!g_netplayPeers.empty()) {
         throw std::invalid_argument("--netplay-peer is for direct play; with --netplay-host or --netplay-join the host passes inputs on");
     }
-    if (g_netplayHosting && !g_netplayJoinHost.empty()) {
+    if (g_netplayHosting && !g_netplayRelayElsewhere && !g_netplayJoinHost.empty()) {
         throw std::invalid_argument("use --netplay-host or --netplay-join, not both");
     }
-    if (g_netplayHosting) {
+    if (g_netplayHosting && !g_netplayRelayElsewhere) {
         const std::string packName(RuntimeProduct::Active().displayName);
         NetplayRelay::Start({g_netplayHostBind, g_netplayHostPort, g_netplayHumansWanted, g_netplayDelay, NetplayBuildHash(),
                              NetplayWire::Fnv1a(packName.data(), packName.size()), packName});
@@ -1022,7 +1023,7 @@ void NetplayRoomOpen(bool menu) {
     relay.host = g_netplayJoinHost;
     relay.port = g_netplayJoinPort;
     if (!NetplayWire::Resolve(relay.host, relay.port, relay.address)) {
-        if (g_netplayHosting) NetplayRelay::Stop();
+        if (g_netplayHosting && !g_netplayRelayElsewhere) NetplayRelay::Stop();
         throw std::runtime_error("netplay: cannot find the host " + relay.host);
     }
     NetplayOpenSocket(NetplayWire::IsLoopback(relay.address));
@@ -1210,16 +1211,18 @@ void NetplayJoin() {
 // Leaves the room (telling the host, or closing the room for everyone when hosting) and puts this
 // game's own race settings back.
 void NetplayRoomClose(bool tell) {
-    if (g_room.open && tell && g_room.welcomed && !g_netplayHosting) {
+    // A room another program runs closes for everyone when its host leaves (netplay_relay.cpp).
+    if (g_room.open && tell && g_room.welcomed && (!g_netplayHosting || g_netplayRelayElsewhere)) {
         const NetplayHeader leave = NetplayMakeHeader(NetplayKind::Leave);
         for (int i = 0; i < 3; ++i) NetplaySendTo(&leave, int(sizeof(leave)));
     }
-    if (g_netplayHosting) NetplayRelay::Stop();
+    if (g_netplayHosting && !g_netplayRelayElsewhere) NetplayRelay::Stop();
     if (g_room.open) RT_LOGF("netplay", "left the room\n");
     NetplayCloseSocket();
     g_netplayPeers.clear();
     g_netplayRelay = false;
     g_netplayHosting = false;
+    g_netplayRelayElsewhere = false;
     g_netplayJoinHost.clear();
     g_netplayToken = 0;
     g_netplaySlot = 0;
@@ -2264,17 +2267,24 @@ void Netplay::PanelHost(uint16_t port, bool thisPcOnly, uint32_t delay, const Pa
     });
 }
 
+// The room's address typed in the panel (HOST or HOST:PORT), trimmed.
+void NetplayParseRoomAddress(const std::string& address, std::string& host, uint16_t& port) {
+    host = address;
+    port = Netplay::kPanelDefaultPort;
+    while (!host.empty() && host.back() == ' ') host.pop_back();
+    while (!host.empty() && host.front() == ' ') host.erase(host.begin());
+    if (host.find(':') != std::string::npos && !NetplayWire::ParseHostPort(host, host, port)) {
+        throw std::invalid_argument("the host's address is HOST or HOST:PORT, e.g. 100.64.1.2:7100");
+    }
+    if (host.empty()) throw std::invalid_argument("type the host's address first");
+}
+
 void Netplay::PanelJoin(const std::string& address, const PanelPlayer& player) {
     NetplayPanelCommand([=] {
         if (g_room.open) NetplayRoomClose(true);
-        std::string host = address;
-        uint16_t port = kPanelDefaultPort;
-        while (!host.empty() && host.back() == ' ') host.pop_back();
-        while (!host.empty() && host.front() == ' ') host.erase(host.begin());
-        if (host.find(':') != std::string::npos && !NetplayWire::ParseHostPort(host, host, port)) {
-            throw std::invalid_argument("the host's address is HOST or HOST:PORT, e.g. 100.64.1.2:7100");
-        }
-        if (host.empty()) throw std::invalid_argument("type the host's address first");
+        std::string host;
+        uint16_t port = 0;
+        NetplayParseRoomAddress(address, host, port);
         g_netplayHosting = false;
         g_netplayJoinHost = host;
         g_netplayJoinPort = port;
@@ -2381,13 +2391,29 @@ uint32_t Netplay::RouteSection(uint32_t id) {
     return id;
 }
 
-void Netplay::WfcRoomHost(uint16_t port, const PanelPlayer& player) {
-    PanelHost(port, false, kWfcRoomDelay, player);
-    NetplayPanelCommand([] { g_wfcRoom = g_room.open; });
-}
-
-void Netplay::WfcRoomJoin(const std::string& address, const PanelPlayer& player) {
-    PanelJoin(address, player);
+void Netplay::WfcRoomJoin(const std::string& address, const PanelPlayer& player, bool host) {
+    if (!host) {
+        PanelJoin(address, player);
+    } else {
+        // The host of a room the online lobby runs: slot 0, and it starts the races (PanelStartRace).
+        NetplayPanelCommand([=] {
+            if (g_room.open) NetplayRoomClose(true);
+            std::string relayHost;
+            uint16_t relayPort = 0;
+            NetplayParseRoomAddress(address, relayHost, relayPort);
+            g_netplayHosting = true;
+            g_netplayRelayElsewhere = true;
+            g_netplayJoinHost = relayHost;
+            g_netplayJoinPort = relayPort;
+            g_netplayHumansWanted = 0;
+            g_netplaySlot = 0;
+            g_netplaySlotGiven = true;
+            g_netplayDelay = kWfcRoomDelay;
+            g_netplayDelayGiven = true;
+            NetplaySetPlayer(player);
+            NetplayRoomOpen(true);
+        });
+    }
     NetplayPanelCommand([] { g_wfcRoom = g_room.open; });
 }
 
@@ -2461,6 +2487,11 @@ std::string Netplay::BuildId() {
 uint64_t Netplay::BuildHash() {
     static const uint64_t build = NetplayBuildHash();
     return build;
+}
+
+uint64_t Netplay::PackHash() {
+    const std::string packName(RuntimeProduct::Active().displayName);
+    return NetplayWire::Fnv1a(packName.data(), packName.size());
 }
 
 std::string Netplay::PlayerName() {

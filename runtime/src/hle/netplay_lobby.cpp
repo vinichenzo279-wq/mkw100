@@ -3,17 +3,20 @@
 // Wire: every datagram starts with Header (little-endian, as everything in MKW100's netplay).
 //   Search  client -> lobby  SearchBody; repeated every 500 ms until a Group arrives (flags: a test
 //                            tool's fake member, any build, up to kMaxGroupPlayers players)
-//   Group   lobby -> client  GroupBody, the receiver's own view (aids 0-11) and the group's totals;
-//                            on every change and every second
+//   Group   lobby -> client  GroupBody, the receiver's own view (aids 0-11), the group's totals and
+//                            its race room's port (at the lobby's address); on every change and every
+//                            second
 //   Packet  both ways        a room packet; aid = where it goes (to the lobby) or where it came from
 //   Leave   client -> lobby
 //   Suspend client -> lobby  flags 1: the group takes no new members (its vote started), 0: again
 //   Ping    client -> lobby  every second while in a group (a member quiet for kGone is dropped)
-//   Refuse  lobby -> client  a different MKW100 build
+//   Refuse  lobby -> client  (unused since version 3: games of another build or pack get groups of
+//                            their own)
 
 #include "netplay_lobby.h"
 
 #include "netplay_protocol.h"
+#include "netplay_relay.h"
 #include "runtime_log.h"
 
 #include <algorithm>
@@ -40,7 +43,7 @@ using Clock = std::chrono::steady_clock;
 std::atomic<uint32_t> g_servedMembers{0};
 
 constexpr uint32_t kLobbyMagic = 0x4C574B4Du;  // "MKWL"
-constexpr uint8_t kLobbyVersion = 2;  // 2: views past 12 players, test tools
+constexpr uint8_t kLobbyVersion = 3;  // 2: views past 12 players, test tools; 3: the lobby runs the rooms
 constexpr auto kGone = std::chrono::seconds(10);
 constexpr auto kGroupEvery = std::chrono::seconds(1);
 constexpr auto kSearchEvery = std::chrono::milliseconds(500);
@@ -59,15 +62,16 @@ struct LobbyHeader {
 static_assert(sizeof(LobbyHeader) == 8);
 
 struct SearchBody {
-    uint64_t build = 0;
+    uint64_t build = 0;  // the game's build (the relay's): groups hold one build each
     uint8_t mode = 0;
     uint8_t players = 1;
-    uint16_t roomPort = 0;
+    uint16_t reserved = 0;  // version 2: the host's room port (the host ran the race room)
     uint8_t flags = 0;  // kSearchTool
     uint8_t pad[3] = {};
     char name[kLobbyNameBytes] = {};
+    uint64_t pack = 0;  // hash of the pack's name (the relay's): groups hold one pack each
 };
-static_assert(sizeof(SearchBody) == 32);
+static_assert(sizeof(SearchBody) == 40);
 
 struct GroupBody {
     uint32_t id = 0;
@@ -75,8 +79,8 @@ struct GroupBody {
     uint8_t hostAid = kNoAid;
     uint16_t aids = 0;
     uint8_t players[kMaxAids] = {};
-    uint32_t hostAddress = 0;  // network byte order
-    uint16_t hostRoomPort = 0;
+    uint32_t hostAddress = 0;  // the race room's address, network byte order; 0: the lobby's own
+    uint16_t hostRoomPort = 0;  // the race room's UDP port (0: none yet)
     uint8_t totalPlayers = 0;  // the whole group, past the view
     uint8_t totalMembers = 0;
 };
@@ -119,7 +123,6 @@ constexpr uint8_t kSearchTool = 1;  // SearchBody.flags: a test tool's fake memb
 struct Member {
     sockaddr_in address{};
     uint8_t players = 1;
-    uint16_t roomPort = 0;
     bool tool = false;
     std::string name;
     Clock::time_point heard{};
@@ -134,6 +137,9 @@ struct Member {
 struct LobbyGroup {
     uint32_t id = 0;
     uint8_t mode = 0;
+    uint64_t build = 0, pack = 0;  // its games' (set by the first game; tools join any group)
+    NetplayRelay::Room* room = nullptr;  // its race room, on roomPort of the lobby's own address
+    uint16_t roomPort = 0;
     bool suspended = false;
     uint8_t host = kNoMember;  // member index: the earliest game (never a tool)
     std::vector<std::unique_ptr<Member>> members = std::vector<std::unique_ptr<Member>>(kMaxMembers);
@@ -148,6 +154,11 @@ struct LobbyGroup {
         return count;
     }
     bool Empty() const { return Count() == 0; }
+    bool HasGame() const {
+        for (const auto& m : members)
+            if (m && !m->tool) return true;
+        return false;
+    }
 };
 
 // The most players a view shows: 12, the stock pages' room.
@@ -162,10 +173,11 @@ uint32_t ViewPlayers() {
 
 class Server {
 public:
-    bool Start(uint16_t port, uint64_t build) {
+    bool Start(uint16_t port, uint16_t firstRoomPort, uint16_t roomPorts) {
         socket_ = OpenUdp(INADDR_ANY, port);
         if (socket_ == kNoSocket) return false;
-        build_ = build;
+        firstRoomPort_ = firstRoomPort;
+        roomPorts_ = std::max<uint16_t>(roomPorts, 1);
         std::thread([this] { Run(); }).detach();
         return true;
     }
@@ -182,7 +194,10 @@ private:
             if (now - lastGroups >= kGroupEvery) {
                 lastGroups = now;
                 DropQuiet(now);
-                for (auto& [id, group] : groups_) SendGroup(group);
+                for (auto& [id, group] : groups_) {
+                    ReplaceClosedRoom(group);
+                    SendGroup(group);
+                }
             }
         }
     }
@@ -219,12 +234,6 @@ private:
             SearchBody search;
             std::memcpy(&search, body, sizeof(search));
             const bool tool = (search.flags & kSearchTool) != 0;
-            if (!tool && search.build != build_) {
-                const auto refuse = Datagram<SearchBody>(LobbyKind::Refuse, kNoAid, 0, nullptr);
-                SendTo(socket_, refuse.data(), refuse.size(), from);
-                RT_LOGF("netplay", "lobby: %s has a different MKW100 build; refused\n", Describe(from).c_str());
-                return;
-            }
             Join(from, search, tool);
             return;
         }
@@ -324,7 +333,9 @@ private:
                                       : std::clamp<uint32_t>(search.players, 1, 4);
         LobbyGroup* target = nullptr;
         for (auto& [id, g] : groups_) {
-            if (g.mode == search.mode && !g.suspended && g.Players() + players <= kMaxGroupPlayers && g.Count() < kMaxMembers) {
+            const bool sameGame = tool || !g.HasGame() || (g.build == search.build && g.pack == search.pack);
+            if (g.mode == search.mode && sameGame && !g.suspended && g.Players() + players <= kMaxGroupPlayers &&
+                g.Count() < kMaxMembers) {
                 target = &g;
                 break;
             }
@@ -341,13 +352,17 @@ private:
         auto member = std::make_unique<Member>();
         member->address = from;
         member->players = uint8_t(players);
-        member->roomPort = search.roomPort;
         member->tool = tool;
         member->name.assign(search.name, strnlen(search.name, kLobbyNameBytes));
         member->heard = Clock::now();
         target->members[index] = std::move(member);
         ++g_servedMembers;
         if (target->host == kNoMember) target->host = FirstGame(*target);
+        if (!tool && !target->room) {
+            target->build = search.build;
+            target->pack = search.pack;
+            OpenRoom(*target);
+        }
         UpdateViews(*target);
         RT_LOGF("netplay", "lobby: %s (%s) joins group %u (%s) as member %u%s, %u players in it; host member %u\n",
                 target->members[index]->name.c_str(), Describe(from).c_str(), target->id,
@@ -362,6 +377,7 @@ private:
         --g_servedMembers;
         if (group.host == member) group.host = FirstGame(group);
         if (group.Empty()) {
+            CloseRoom(group);
             groups_.erase(group.id);
             return;
         }
@@ -384,10 +400,7 @@ private:
     void SendGroup(const LobbyGroup& group) {
         GroupBody base;
         base.id = group.id;
-        if (group.host != kNoMember && group.members[group.host]) {
-            base.hostAddress = group.members[group.host]->address.sin_addr.s_addr;
-            base.hostRoomPort = group.members[group.host]->roomPort;
-        }
+        base.hostRoomPort = group.roomPort;  // at the lobby's own address (hostAddress 0)
         base.totalPlayers = uint8_t(std::min<uint32_t>(group.Players(), 255));
         base.totalMembers = uint8_t(std::min<uint32_t>(group.Count(), 255));
         for (size_t i = 0; i < group.members.size(); ++i) {
@@ -408,8 +421,55 @@ private:
         }
     }
 
+    // ---- the race rooms ----
+    //
+    // Every group gets its race room here, a relay (netplay_relay.cpp) on a port of the lobby's own
+    // address from firstRoomPort_ on: every game, the host's included, only sends to the lobby's PC
+    // or server, so no player needs a reachable port. The host's game joins it for slot 0 and starts
+    // the races; when it leaves, the relay closes the room for everyone, and the group gets a new room
+    // (on the next port, so its games see it is a new one) for its next host.
+    void OpenRoom(LobbyGroup& group) {
+        for (uint16_t tried = 0; tried < roomPorts_; ++tried) {
+            const uint16_t port = uint16_t(firstRoomPort_ + nextRoom_ % roomPorts_);
+            nextRoom_ = uint16_t((nextRoom_ + 1) % roomPorts_);
+            bool used = false;
+            for (const auto& [id, g] : groups_) used = used || (g.room && g.roomPort == port);
+            if (used) continue;
+            NetplayRelay::Options options;
+            options.bindHost = "0.0.0.0";
+            options.port = port;
+            options.delay = kRoomDelay;
+            options.build = group.build;
+            options.pack = group.pack;
+            options.packName = "the room's";
+            options.lobbyRoom = true;
+            group.room = NetplayRelay::OpenRoom(options);
+            if (!group.room) continue;  // the port is taken on this PC
+            group.roomPort = port;
+            RT_LOGF("netplay", "lobby: group %u's race room is on UDP port %u\n", group.id, unsigned(port));
+            return;
+        }
+        RT_LOGF("netplay", "lobby: no free race room port (%u from %u) for group %u\n", unsigned(roomPorts_),
+                unsigned(firstRoomPort_), group.id);
+    }
+
+    void CloseRoom(LobbyGroup& group) {
+        if (!group.room) return;
+        NetplayRelay::CloseRoom(group.room);
+        group.room = nullptr;
+        group.roomPort = 0;
+    }
+
+    void ReplaceClosedRoom(LobbyGroup& group) {
+        if (group.room ? !NetplayRelay::RoomClosed(group.room) : !group.HasGame()) return;
+        if (group.room) RT_LOGF("netplay", "lobby: group %u's race room closed (its host left)\n", group.id);
+        CloseRoom(group);
+        if (group.HasGame()) OpenRoom(group);
+    }
+
+    static constexpr uint32_t kRoomDelay = 4;  // Netplay::kWfcRoomDelay; the host's Start sets the race's
     Socket socket_ = kNoSocket;
-    uint64_t build_ = 0;
+    uint16_t firstRoomPort_ = 0, roomPorts_ = 1, nextRoom_ = 0;
     uint32_t nextId_ = 1;
     std::map<uint32_t, LobbyGroup> groups_;
 };
@@ -424,6 +484,7 @@ struct ClientState {
     bool groupSuspended = false;  // the lobby says the group takes no new members
     bool toldSuspend = false;     // this game sent Suspend (the host repeats it with its pings)
     SearchBody search;
+    std::string lobbyHost;  // as this game was given it: the race rooms are there too
     NetplayLobby::Group group;
     Clock::time_point lastSent{};
 };
@@ -456,21 +517,22 @@ void KeepAliveThread() {
 namespace NetplayLobby {
 using namespace NetplayLobbyDetail;
 
-bool Serve(uint16_t port, uint64_t build) {
+bool Serve(uint16_t port, uint16_t firstRoomPort, uint16_t roomPorts) {
     static std::unique_ptr<Server> server;
     if (server) return true;
     auto created = std::make_unique<Server>();
-    if (!created->Start(port, build)) {
+    if (!created->Start(port, firstRoomPort, roomPorts)) {
         RT_LOGF("netplay", "lobby: port %u could not be bound\n", unsigned(port));
         return false;
     }
     server = std::move(created);
-    RT_LOGF("netplay", "lobby: serving on UDP port %u\n", unsigned(port));
+    RT_LOGF("netplay", "lobby: serving on UDP port %u, race rooms on %u-%u\n", unsigned(port), unsigned(firstRoomPort),
+            unsigned(firstRoomPort + std::max<uint16_t>(roomPorts, 1) - 1));
     return true;
 }
 
-void Search(const std::string& host, uint16_t port, Mode mode, uint8_t localPlayers, uint64_t build, const std::string& name,
-            uint16_t roomPort) {
+void Search(const std::string& host, uint16_t port, Mode mode, uint8_t localPlayers, uint64_t build, uint64_t pack,
+            const std::string& name) {
     Leave();
     static std::once_flag keepAlive;
     std::call_once(keepAlive, [] { std::thread(KeepAliveThread).detach(); });
@@ -484,7 +546,8 @@ void Search(const std::string& host, uint16_t port, Mode mode, uint8_t localPlay
     g_client.search.build = build;
     g_client.search.mode = uint8_t(mode);
     g_client.search.players = localPlayers ? localPlayers : 1;
-    g_client.search.roomPort = roomPort;
+    g_client.search.pack = pack;
+    g_client.lobbyHost = host;
     std::strncpy(g_client.search.name, name.c_str(), kLobbyNameBytes - 1);
     g_client.group = Group{};
     g_client.active = true;
@@ -546,6 +609,8 @@ void Poll(std::vector<Packet>& received) {
                 char text[INET_ADDRSTRLEN] = {};
                 inet_ntop(AF_INET, &address, text, sizeof(text));
                 next.hostAddress = text;
+            } else if (body.hostRoomPort) {
+                next.hostAddress = g_client.lobbyHost;  // the lobby runs the room
             }
             next.hostRoomPort = body.hostRoomPort;
             next.totalPlayers = body.totalPlayers;
@@ -560,7 +625,7 @@ void Poll(std::vector<Packet>& received) {
         } else if (header.kind == LobbyKind::Packet && header.aid < kMaxAids) {
             received.push_back(Packet{header.aid, std::vector<uint8_t>(buffer + sizeof(header), buffer + size)});
         } else if (header.kind == LobbyKind::Refuse) {
-            RT_LOGF("netplay", "lobby: refused: this game's MKW100 build differs from the lobby's\n");
+            RT_LOGF("netplay", "lobby: refused\n");
             g_client.active = false;
             g_client.group = Group{};
         }

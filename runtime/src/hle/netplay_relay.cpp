@@ -104,8 +104,6 @@ struct CheckEntry {
     bool differs = false;
 };
 
-std::atomic<uint32_t> g_clientsKnow{0};  // NetplayRelay::ClientsKnowUpTo, written by the relay thread
-
 uint32_t EnvNumber(const char* name) {
     const char* text = std::getenv(name);
     return text ? uint32_t(std::max(std::atol(text), 0L)) : 0u;
@@ -162,7 +160,7 @@ public:
                 Resend(client, now);
                 if (!client.tool) known = std::min(known, client.ack == kNoFrame ? 0u : client.ack);
             }
-            g_clientsKnow.store(clients_.empty() ? 0u : known, std::memory_order_relaxed);
+            known_.store(clients_.empty() ? 0u : known, std::memory_order_relaxed);
             if (raceStarted_ && now - lastStats >= kStatsInterval) {
                 const double seconds = std::chrono::duration<double>(now - lastStats).count();
                 // Per game client (not a test tool) and race frame, as payload bytes: what each player's
@@ -198,7 +196,11 @@ public:
             }
         }
         RT_LOGF("netplay-relay", "the host closed the room\n");
+        ended_.store(true);
     }
+
+    uint32_t Known() const { return known_.load(std::memory_order_relaxed); }
+    bool Ended() const { return ended_.load(); }
 
 private:
     bool Lost() { return lossPercent_ != 0 && loss_() % 100 < lossPercent_; }
@@ -308,7 +310,11 @@ private:
             }
             break;
         case Kind::Leave:
-            if (!Owns(*client, 0)) {
+            if (Owns(*client, 0) && options_.lobbyRoom) {
+                if (!stop_.exchange(true)) {  // a game sends Leave three times
+                    RT_LOGF("netplay-relay", "the host (%s) left; the room closes\n", members_[0].name.data());
+                }
+            } else if (!Owns(*client, 0)) {
                 RT_LOGF("netplay-relay", "slot %u (%s) left\n", client->first, members_[client->first].name.data());
                 client->left = true;
                 if (!started_) RemoveLeft();
@@ -337,11 +343,17 @@ private:
     }
 
     // In the room: a client heard from no more for kGone (its game closed) is out. The host's own game
-    // is never dropped.
+    // is never dropped; in a lobby room the host's game going quiet closes the room.
     void DropGone(Clock::time_point now) {
         if (started_) return;
         bool any = false;
         for (Client& client : clients_) {
+            if (options_.lobbyRoom && Owns(client, 0) && now - client.lastHeard > kGone) {
+                RT_LOGF("netplay-relay", "the host (%s): nothing heard for %lld s; the room closes\n", members_[0].name.data(),
+                        (long long)std::chrono::duration_cast<std::chrono::seconds>(kGone).count());
+                stop_.store(true);
+                return;
+            }
             if (!Owns(client, 0) && !client.left && now - client.lastHeard > kGone) {
                 RT_LOGF("netplay-relay", "slot %u (%s): nothing heard for %lld s; out of the room\n", client.first,
                         members_[client.first].name.data(),
@@ -375,7 +387,7 @@ private:
             if (!Owns(client, 0) && now - client.lastHeard > kGone) client.left = true;  // a command-line game that exited
         }
         RemoveLeft();
-        g_clientsKnow.store(0, std::memory_order_relaxed);
+        known_.store(0, std::memory_order_relaxed);
         roomDirty_ = true;
         RT_LOGF("netplay-relay", "the room is open again (race %u next), %zu game(s) in it\n", unsigned(race_), clients_.size());
     }
@@ -752,6 +764,8 @@ private:
     std::vector<Member> members_;
     bool roomDirty_ = false, started_ = false;
     std::atomic<bool> stop_{false};
+    std::atomic<bool> ended_{false};      // Run has returned
+    std::atomic<uint32_t> known_{0};      // NetplayRelay::ClientsKnowUpTo, written by the relay thread
     uint8_t race_ = 1;                    // the race the room is in (or opens for next)
     Clock::time_point reopenAsked_{};     // the host's Reopen, waiting for racing games
     uint32_t humans_ = 0;  // set at the start
@@ -810,9 +824,42 @@ void NetplayRelay::Stop() {
     g_relay = nullptr;
     Close(g_socket);
     g_socket = kNoSocket;
-    g_clientsKnow.store(0, std::memory_order_relaxed);
 }
 
 uint32_t NetplayRelay::ClientsKnowUpTo() {
-    return NetplayRelayDetail::g_clientsKnow.load(std::memory_order_relaxed);
+    return NetplayRelayDetail::g_relay ? NetplayRelayDetail::g_relay->Known() : 0;
+}
+
+// The lobby's rooms.
+class NetplayRelay::Room {
+public:
+    NetplayRelayDetail::Relay* relay = nullptr;
+    std::thread* thread = nullptr;
+    NetplayWire::Socket socket = NetplayWire::kNoSocket;
+};
+
+NetplayRelay::Room* NetplayRelay::OpenRoom(const Options& options) {
+    using namespace NetplayRelayDetail;
+    const Socket socket = OpenUdp(INADDR_ANY, options.port);
+    if (socket == kNoSocket) return nullptr;
+    Room* room = new Room;
+    room->socket = socket;
+    room->relay = new Relay(options, socket);
+    room->thread = new std::thread([relay = room->relay] { relay->Run(); });
+    return room;
+}
+
+bool NetplayRelay::RoomClosed(const Room* room) {
+    return room && room->relay->Ended();
+}
+
+void NetplayRelay::CloseRoom(Room* room) {
+    using namespace NetplayRelayDetail;
+    if (!room) return;
+    room->relay->Stop();
+    room->thread->join();
+    delete room->thread;
+    delete room->relay;
+    Close(room->socket);
+    delete room;
 }

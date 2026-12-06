@@ -521,6 +521,27 @@ Steps, each with a headless test and a play-test:
    fix: 4 races, 13 humans, the relay's checks agree. wfc30-view: races 1-3 agree.
    Regressions: wfcreg-a `e3cd9bc633793b17`, the room of 3 games the same on all three, cd
    `18cd88d952fb4da2`, lobby `2652a4555bd5254b`.
+   A server anyone can reach (06.12.2026; netplay-server.md): the lobby now runs every group's
+   race room too. The room is a relay (`NetplayRelay::OpenRoom`) on a port of the lobby's own
+   address, from a range (7110-7125 by default). The host's game no longer runs a relay: it joins
+   the lobby's room for slot 0 (`g_netplayRelayElsewhere`, `WfcRoomJoin(address, player, host)`)
+   and starts the races from there. Every game sends only to the lobby's PC or server, so no
+   player needs a reachable port, and the old "the host shows as 127.0.0.1" problem is gone. The
+   Group carries the room's port with address 0, meaning "at the lobby's address". When the host
+   leaves the room (Leave, or quiet for 30 s outside a race), the room closes. The lobby opens a
+   new one on the next port, and the games rejoin when they see the port change. Lobby protocol 3:
+   Search also sends the pack's name hash, and the lobby groups games by mode, build and pack
+   (another build gets a group of its own instead of a refusal). `runtime/netplay-server` is the
+   lobby alone (lobby and relay sources, plus a logging stand-in), for Linux or Windows. Tests:
+   - A server smoke test, without games: room handout, slot 0 kept for the host, another pack
+     refused by the room but given its own group, the host's Leave closing the room, and a new
+     room on the next port.
+   - wfc32-srv: the server as its own process, 2 games plus 11 fake players. 13 humans raced in
+     lockstep through the server's room, and every relay check agreed.
+   - wfc32-view: the server, 3 games with views of 2. Races 1-3 agree on all three.
+   - wfc31-srv / wfc31-view: the lobby in a game, as before. 13 humans, and races 1-3 agree on
+     all three games.
+   Regressions unchanged.
 5. **Friends**: friend codes from our lobby (a code per licence), the friend list, joining a friend's
    room, the friend room page with its host start.
 
@@ -536,7 +557,8 @@ fixed safe default the lobby sends with the group, 24 racers (humans plus CPUs t
 stranger forces a heavy room; later maybe a lobby setting or a room vote. CPUs cost no network in
 lockstep, but every PC simulates every racer and the slowest PC sets the pace.
 
-Open questions: which free hosting for the lobby; VR/BR (probably just shown, not kept); how many
+Open questions: which free hosting for the lobby (the server runs anywhere, `runtime/netplay-server`;
+netplay-server.md suggests Oracle Cloud's Always Free tier; the user picks); VR/BR (probably just shown, not kept); how many
 players the stock pages can list (12 per room on the pages; a bigger room shows each game a view
 of 12, step 4's "Past 12 players"; listing everyone would need changed pages).
 

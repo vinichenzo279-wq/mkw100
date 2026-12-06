@@ -35,10 +35,10 @@ PING, START, START_ACK = 10, 12, 13
 WHERE_ROOM = 2
 ANY_SLOT = 0xFF
 # The online lobby (netplay_lobby.cpp): LobbyHeader, SearchBody, GroupBody.
-LOBBY_MAGIC, LOBBY_VERSION = 0x4C574B4D, 2
+LOBBY_MAGIC, LOBBY_VERSION = 0x4C574B4D, 3
 LOBBY_HEADER = struct.Struct("<IBBBB")            # magic, version, kind, aid, flags
-LOBBY_SEARCH = struct.Struct("<QBBHB3x16s")       # build, mode, players, room port, flags, name
-LOBBY_GROUP = struct.Struct("<IBBH12sIHBB")       # id, my aid, host aid, aids, players, host address, room port, totals
+LOBBY_SEARCH = struct.Struct("<QBBHB3x16sQ")      # build, mode, players, reserved, flags, name, pack
+LOBBY_GROUP = struct.Struct("<IBBH12sIHBB")       # id, my aid, host aid, aids, players, room address (0: the lobby's), room port, totals
 L_SEARCH, L_GROUP, L_PING = 1, 2, 6
 SEARCH_TOOL = 1
 NO_CHOICE = 0xFF  # the fakes race the host's roster
@@ -106,7 +106,7 @@ def main() -> int:
             if lobby_group:
                 lobby_sock.sendto(LOBBY_HEADER.pack(LOBBY_MAGIC, LOBBY_VERSION, L_PING, 0xFF, 0), lobby_addr)
             else:
-                search = LOBBY_SEARCH.pack(0, 1, args.players, 0, SEARCH_TOOL, b"fake players")
+                search = LOBBY_SEARCH.pack(0, 1, args.players, 0, SEARCH_TOOL, b"fake players", 0)
                 lobby_sock.sendto(LOBBY_HEADER.pack(LOBBY_MAGIC, LOBBY_VERSION, L_SEARCH, 0xFF, 0) + search, lobby_addr)
         while True:
             try:
@@ -119,7 +119,8 @@ def main() -> int:
             if magic != LOBBY_MAGIC or version != LOBBY_VERSION or kind != L_GROUP:
                 continue
             gid, _, _, _, _, address, room_port, total_players, total_members = LOBBY_GROUP.unpack_from(data, LOBBY_HEADER.size)
-            host = socket.inet_ntoa(struct.pack("<I", address)) if address else ""
+            # The race room: at the lobby's own address unless the group says otherwise.
+            host = socket.inet_ntoa(struct.pack("<I", address)) if address else (lobby_addr[0] if room_port else "")
             group = (flags != 0, host, room_port)
             if group != lobby_group:
                 print(f"netplay hub: lobby group {gid}, {total_players} players in {total_members} games, "

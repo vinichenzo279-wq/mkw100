@@ -74,7 +74,7 @@ foreach ($path in @($Exe, $Stage, $SeedNand, (Join-Path $Stage 'UserData/Config.
 }
 if ($Players -lt $Clients + $Fakes) { throw '-Players must be at least -Clients + -Fakes' }
 $hubPort = $BasePort + 200
-$busy = Get-Process | Where-Object { $_.ProcessName -match '^(WiiCompiled|RetroRewind|ItemFever|FormulaKart|InsaneKart|SplitScreen8|MKW100)' }
+$busy = Get-Process | Where-Object { $_.ProcessName -match '^(WiiCompiled|RetroRewind|ItemFever|FormulaKart|InsaneKart|SplitScreen8|MKW100(?!-server))' }
 if ($busy) { throw ('A game is running (' + (($busy | ForEach-Object ProcessName) -join ', ') + '); not starting a test.') }
 
 # Sets key = value in [local_vs], replacing it if present.
