@@ -6,6 +6,7 @@
 
 #include "abi_bridge.h"
 #include "hle/cc200.h"
+#include "hle/mii_racers.h"
 #include "hle/teams.h"
 #include "guest_function_imports.h"
 #include "memory.h"
@@ -216,6 +217,7 @@ extern "C" void RaceConfig_InitRace_805302c4(CpuContext* ctx) {
     const uint32_t racedata = ctx->gpr[3];
     BootRace::ReapplyMenuRace();
     LocalVs::PrepareRace(racedata);
+    MiiRacers::OnInitRace(ctx, racedata);
     MKW_GUEST_NEXT(805302C4)(ctx);
     Cc200::OnInitRace(racedata);
     for (uint32_t i = kInlineSlots; i < kMaxPlayers; ++i) {
@@ -353,6 +355,7 @@ void PrepareAwardSlots(uint32_t racedata) {
 
 extern "C" void Racedata_InitAwards_80530864(CpuContext* ctx) {
     const uint32_t racedata = ctx->gpr[3];
+    const MiiRacers::KeepSlots keepMiis;
     PrepareAwardSlots(racedata);
     MKW_GUEST_NEXT(80530864)(ctx);
     const uint32_t race = racedata + kScenarioOffsets[0];
