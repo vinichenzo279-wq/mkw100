@@ -29,6 +29,7 @@ struct Stats {
     std::vector<Later> later;  // WaitForEarlier by caller, the longest waits first
 };
 
+inline constexpr int kMaxThreads = 32;
 // How many threads run karts, the caller's included; 1: Run is a plain loop. Set between loops only.
 void SetThreads(int threads);
 int Threads();

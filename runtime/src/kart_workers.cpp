@@ -18,7 +18,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-constexpr int kMaxThreads = 32;
 constexpr int kSpinsBeforeYield = 4000;    // a neighbour is usually done within microseconds
 constexpr auto kSpinBetweenLoops = std::chrono::microseconds(200);  // the second loop follows the first at once
 

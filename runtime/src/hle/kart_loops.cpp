@@ -50,6 +50,8 @@
 #include <utility>
 #include <vector>
 
+void GxSendKartDmaWrites();  // gx_objects.cpp
+
 [[clang::require_constant_initialization]] thread_local uint32_t t_kartScratch = 0;  // guest_abi/kart_scratch.h
 
 namespace AccessTrace {  // kart_access_trace.cpp
@@ -550,6 +552,7 @@ void KartLoops_RunParallel(CpuContext* ctx, uint32_t mgr, const KartWorkers::Pla
     } else {
         KartWorkers::Run(plan, count, KartLoops_Kart, KartLoops_Around, nullptr, true);
     }
+    GxSendKartDmaWrites();
     g_kartRoutes.holder = 0;
     KartLoops_SetLights();
 }
