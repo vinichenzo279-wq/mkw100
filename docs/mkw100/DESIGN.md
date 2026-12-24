@@ -216,7 +216,7 @@ structs, so porting them before the engine layout settles means doing it twice.
 - Gameplay and visual caps past 12, by design until replaced natively: item
   probabilities spread the 12 file rows (position i gets row i * 12 / N), and
   so do the CPU per-position driving chances (0x8073AC88);
-  name balloons show players 0..11; the POW hits players 0..11 (by index, not
+  name balloons show players 0..11; with teams the POW hits players 0..11 (by index, not
   rank); the GOOD finish type goes to the 12-player share of finishers;
   AI::Manager +0x98 is a `% 12` round robin; 0x8073C394 clamps AI ranks
   to 0..11. Effect draw loops may still walk 12 groups (not checked). When

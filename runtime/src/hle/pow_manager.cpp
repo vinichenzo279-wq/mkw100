@@ -7,7 +7,7 @@
 // AnimateModel (0x807B1EEC) read them in loops over the same count. With 24 players hit[15..] land
 // on the screen pointers (a call through them from AnimateModel).
 //
-// Expanded solo VS stores the additional eligibility flags on the host and passes
+// Expanded solo GP and VS store the additional eligibility flags on the host and pass
 // a widened temporary view to CreateShockwave. Its damage/dodge logic stays stock.
 // Local-screen animation still uses the original twelve-slot view (local P1 is
 // slot zero). Other modes retain the earlier safety clamp. <=12 is unchanged.
@@ -28,10 +28,10 @@ namespace {
 constexpr uint32_t kItemPlayerCount = 0x809C38B8;  // u8, Item::Manager's player count source
 constexpr uint8_t kPowHitSlots = 12;
 std::array<uint8_t, PlayerSlots::kMaxPlayers> expandedHits{};
-bool ExpandedSoloVs() {
+bool ExpandedSolo() {  // GP (0) or VS (1), offline, no teams
     const uint32_t rd=Memory::Read32(MKW_GADDR(809BD728));
     return rd && WideBytes::Read(rd+0x24)>12 && WideBytes::Read(rd+0x24)<=expandedHits.size() &&
-        Memory::Read32(rd+0xB70)==1 && Memory::Read32(rd+0xB74)==0 && !(Memory::Read32(rd+0xB90)&2);
+        Memory::Read32(rd+0xB70)<=1 && Memory::Read32(rd+0xB74)==0 && !(Memory::Read32(rd+0xB90)&2);
 }
 
 void WithClampedCount(CpuContext* ctx, void (*next)(CpuContext*)) {
@@ -49,7 +49,7 @@ void WithClampedCount(CpuContext* ctx, void (*next)(CpuContext*)) {
 
 extern "C" void PowMgr_DeployPow_807b1db4(CpuContext* ctx) {
     const uint32_t self=ctx->gpr[3], owner=ctx->gpr[4];
-    const bool expand=ExpandedSoloVs() && static_cast<int32_t>(Memory::Read32(self))<=0;
+    const bool expand=ExpandedSolo() && static_cast<int32_t>(Memory::Read32(self))<=0;
     WithClampedCount(ctx, MKW_GUEST_NEXT(807B1DB4));
     if (expand) {
         const uint32_t count=WideBytes::Read(kItemPlayerCount);
@@ -73,7 +73,7 @@ extern "C" void PowMgr_AnimateModel_807b1eec(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x807B1EEC, PowMgr_AnimateModel_807b1eec, "PowMgr_AnimateModel_807b1eec");
 
 extern "C" void PowMgr_CreateShockwave_807b20bc(CpuContext* ctx) {
-    if (ExpandedSoloVs()) {
+    if (ExpandedSolo()) {
         // This function reads only owner (+8) and hit flags (+9+i) from PowMgr.
         // A temporary widened view avoids overwriting its live state/screens.
         // Keep the caller linkage area separate from that view.
@@ -81,7 +81,7 @@ extern "C" void PowMgr_CreateShockwave_807b20bc(CpuContext* ctx) {
         const uint32_t self=ctx->gpr[3], sp=ctx->gpr[1], racers=WideBytes::Read(kItemPlayerCount);
         const uint32_t reserve=racers>4096 ? 0 : ((32+9+4096+15)/16)*16;
         const uint32_t view=racers>4096 ? ArrayOverflow::kPowView : sp-reserve+32;
-        Memory::Write8(view+8,Memory::Read8(self+8));
+        WideBytes::Write(view+8,WideBytes::Read(self+8));
         for (uint32_t i=0;i<racers;++i) Memory::Write8(view+9+i,expandedHits[i]);
         ctx->gpr[1]=sp-reserve; ctx->gpr[3]=view;
         try { MKW_GUEST_NEXT(807B20BC)(ctx); }
