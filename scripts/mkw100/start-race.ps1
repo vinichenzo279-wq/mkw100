@@ -250,18 +250,25 @@ if (!$window) {
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
-$f = New-Object Windows.Forms.Form -Property @{ Text = 'MKW100: start a race'; ClientSize = '920,780'; FormBorderStyle = 'FixedDialog'; MaximizeBox = $false; StartPosition = 'CenterScreen'; Font = (New-Object Drawing.Font 'Segoe UI', 10) }
+$f = New-Object Windows.Forms.Form -Property @{ Text = 'MKW100: start a race'; ClientSize = '920,780'; StartPosition = 'CenterScreen'; Font = (New-Object Drawing.Font 'Segoe UI', 10) }
+# The choices scroll and the buttons stay below them: on a small screen, or with Windows' scaling at 125 % or more, the whole window does not fit.
+$bar = New-Object Windows.Forms.Panel -Property @{ Dock = 'Bottom'; Height = 56 }
+$body = New-Object Windows.Forms.Panel -Property @{ Dock = 'Fill'; AutoScroll = $true }
+$f.Controls.AddRange(@($body, $bar))
+# The mouse wheel moves the page, never the number or list under the pointer.
+$wheel = { param($from, $e) $e.Handled = $true; $body.AutoScrollPosition = New-Object Drawing.Point 0, (-$body.AutoScrollPosition.Y - $e.Delta) }
 $script:y = 16; $script:x = 16; $script:step = 36; $script:wide = 300; $script:gap = 134
 function Add-Row([string]$label, $control) {
-    $f.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $label; Location = "$script:x,$($script:y + 4)"; Size = "$($script:gap - 4),24" }))
-    $control.Location = "$($script:x + $script:gap),$script:y"; $control.Width = $script:wide; $f.Controls.Add($control); $script:y += $script:step; $control
+    $body.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $label; Location = "$script:x,$($script:y + 4)"; Size = "$($script:gap - 4),24" }))
+    $control.Location = "$($script:x + $script:gap),$script:y"; $control.Width = $script:wide; $body.Controls.Add($control); $script:y += $script:step
+    if ($control -isnot [Windows.Forms.CheckBox]) { $control.add_MouseWheel($wheel) }; $control
 }
 function New-List([string[]]$names) { $b = New-Object Windows.Forms.ComboBox -Property @{ DropDownStyle = 'DropDownList'; MaxDropDownItems = 16 }; [void]$b.Items.AddRange($names); $b }
 $bSetup = Add-Row 'Setup' (New-Object Windows.Forms.ComboBox)                                  # pick one, or type a name to save
 $bSetup.Width = 152
 $keep = New-Object Windows.Forms.Button -Property @{ Text = 'Save'; Location = '308,15'; Size = '66,27' }
 $drop = New-Object Windows.Forms.Button -Property @{ Text = 'Delete'; Location = '378,15'; Size = '72,27' }
-$f.Controls.AddRange(@($keep, $drop))
+$body.Controls.AddRange(@($keep, $drop))
 $bTrack = Add-Row 'Track' (New-List $tracks)
 $bCharacter = Add-Row 'Character' (New-List $characters)
 $bVehicle = Add-Row 'Vehicle' (New-List @())
@@ -272,14 +279,14 @@ $bStart = Add-Row 'You start' (New-Object Windows.Forms.ComboBox)
 $bDriver = Add-Row 'Who drives' (New-List 'You', 'The computer (you watch)')
 $bRivals = Add-Row 'Other racers' (New-List 'All characters and vehicles', 'The standard twelve', 'Those you choose'); $bRivals.Width = 214
 $choose = New-Object Windows.Forms.Button -Property @{ Text = 'Choose'; Location = "368,$($script:y - $script:step - 1)"; Size = '82,27' }
-$f.Controls.Add($choose); $script:mix = ''
+$body.Controls.Add($choose); $script:mix = ''
 $bLooks = Add-Row 'Their looks' (New-List ($looksOf | ForEach-Object { $_[1] }))
 $bCamera = Add-Row 'Camera' (New-List ($cameras | ForEach-Object { $_[1] }))
 $bGift = Add-Row 'Give me' (New-List ($gifts | ForEach-Object { $_[1] }))
 $bFromLap = Add-Row '... from lap' (New-Object Windows.Forms.NumericUpDown -Property @{ Minimum = 0; Maximum = 99 })
 $bRecord = Add-Row '' (New-Object Windows.Forms.CheckBox -Property @{ Text = 'Record the race as a video' })
 $note = New-Object Windows.Forms.Label -Property @{ Location = "16,$script:y"; Size = '438,110'; ForeColor = 'DimGray'; Font = (New-Object Drawing.Font 'Segoe UI', 9) }
-$f.Controls.Add($note)
+$body.Controls.Add($note)
 $script:x = 486; $script:y = 16; $script:step = 28; $script:wide = 210; $script:gap = 206
 $bChaos = @{}
 foreach ($o in $options) {
@@ -294,12 +301,15 @@ function Set-Chaos($table) {
         if ($b -is [Windows.Forms.ComboBox]) { $b.SelectedIndex = $n - $o[1] } elseif ($b -is [Windows.Forms.CheckBox]) { $b.Checked = $n -eq 1 } else { $b.Value = $n }
     }
 }
-$go = New-Object Windows.Forms.Button -Property @{ Text = 'Start'; Location = '782,734'; Size = '120,34' }
-$copy = New-Object Windows.Forms.Button -Property @{ Text = 'Copy as command'; Location = '16,734'; Size = '150,34' }
-$calm = New-Object Windows.Forms.Button -Property @{ Text = 'No chaos'; Location = '486,734'; Size = '120,34' }
-$dice = New-Object Windows.Forms.Button -Property @{ Text = 'Surprise me'; Location = '614,734'; Size = '120,34' }
-$stuff = New-Object Windows.Forms.Button -Property @{ Text = 'My Stuff folder'; Location = '174,734'; Size = '150,34' }
-$f.Controls.AddRange(@($go, $copy, $calm, $dice, $stuff)); $f.AcceptButton = $go
+$go = New-Object Windows.Forms.Button -Property @{ Text = 'Start'; Location = '782,10'; Size = '120,34' }
+$copy = New-Object Windows.Forms.Button -Property @{ Text = 'Copy as command'; Location = '16,10'; Size = '150,34' }
+$calm = New-Object Windows.Forms.Button -Property @{ Text = 'No chaos'; Location = '486,10'; Size = '120,34' }
+$dice = New-Object Windows.Forms.Button -Property @{ Text = 'Surprise me'; Location = '614,10'; Size = '120,34' }
+$stuff = New-Object Windows.Forms.Button -Property @{ Text = 'My Stuff folder'; Location = '174,10'; Size = '150,34' }
+$bar.Controls.AddRange(@($go, $copy, $calm, $dice, $stuff)); $f.AcceptButton = $go
+$screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height; if ($env:MKW100_STUDIO_SCREEN) { $screen = [int]$env:MKW100_STUDIO_SCREEN }  # tests: a smaller screen
+$frame = $f.Height - $f.ClientSize.Height; $f.MinimumSize = New-Object Drawing.Size $f.Width, 360
+if ($f.Height -gt $screen) { $f.ClientSize = New-Object Drawing.Size (920 + [Windows.Forms.SystemInformation]::VerticalScrollBarWidth), ($screen - $frame) }
 
 function Set-Vehicles([int]$pick) {
     $w = $weights[$bCharacter.SelectedIndex]; $script:shown = @(0..35 | Where-Object { $_ % 3 -eq $w })
