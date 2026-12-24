@@ -22,7 +22,7 @@ param(
     [ValidateSet('', 'you', 'leader', 'crowd', 'tv')][string]$Camera = '',   # whom it follows; tv: a new view every few seconds
     [ValidateSet('', 'usual', 'rr', 'cx')][string]$Looks = '',        # the other racers' looks: Retro Rewind's or Character Expansion's
     [string]$Setup = '', [string]$Save = '', [switch]$Surprise,
-    [switch]$Record, [switch]$List, [switch]$ShowCommand, [string]$Game = ''
+    [switch]$Record, [switch]$ScrollResults, [switch]$List, [switch]$ShowCommand, [string]$Game = ''
 )
 $ErrorActionPreference = 'Stop'
 trap { Write-Host $_.Exception.Message; exit 1 }  # a sentence, not a script error
@@ -56,7 +56,7 @@ $options = @(
     @('weight', 1, 1000, 100, 'Weight %'), @('my_weight', 0, 1000, 0, 'Your weight % (0: same)'), @('handling', 10, 500, 100, 'Handling %'), @('acceleration', 5, 1000, 100, 'Acceleration %'),
     @('grip', 5, 200, 100, 'Grip in turns %'), @('off_road', 0, 1, 1, 'Off-road slows karts down'), @('item', -2, 18, -1, 'Item boxes', $items),
     @('everyone', 0, 3, 0, 'Everybody starts with', @('Nothing', 'A star', 'A Mega Mushroom', 'A Bullet Bill')),
-    @('everyone_again', 0, 120, 0, '... again every, seconds'), @('item_rain', 0, 60, 0, 'Item rain, a second'), @('lightning', 0, 600, 0, 'Lightning every, seconds'),
+    @('everyone_again', 0, 120, 0, '... again every, seconds'), @('items_every', 0, 600, 0, 'Items for all, seconds'), @('item_rain', 0, 60, 0, 'Item rain, a second'), @('lightning', 0, 600, 0, 'Lightning every, seconds'), @('lightning_length', 10, 2000, 100, 'Lightning lasts %'),
     @('explosions', 10, 2000, 100, 'Size of explosions %'), @('blue_shells', 0, 300, 0, 'Blue shells a minute'),
     @('extra_boxes', 0, 20, 0, 'Extra rows of item boxes'), @('knockout', 0, 600, 0, 'Knockout every, seconds'),
     @('knockout_racers', 0, 5000, 0, '... racers out (0: a tenth)'), @('knockout_me', 0, 1, 1, '... it can be you'),
@@ -149,7 +149,7 @@ $memory = Join-Path $stage 'UserData\race-studio.json'
 $setupFile = Join-Path $stage 'UserData\race-setups.json'
 
 # What to start with: the last choices, then what the command line names.
-$c = @{ track = 8; character = 22; vehicle = 23; racers = 100; laps = 3; start = 'last'; driver = 'you'; rivals = 'varied'; record = $false; chaos = ''; giveme = 'none'; fromlap = 0; camera = 'you'; looks = 'usual' }
+$c = @{ track = 8; character = 22; vehicle = 23; racers = 100; laps = 3; start = 'last'; driver = 'you'; rivals = 'varied'; record = $false; scroll = $false; chaos = ''; giveme = 'none'; fromlap = 0; camera = 'you'; looks = 'usual' }
 $usual = $c.Clone()
 function Use-Choices($from) { foreach ($k in @($c.Keys)) { $c[$k] = if ($null -ne $from.$k) { $from.$k } else { $usual[$k] } } }
 function Read-Setups {
@@ -188,7 +188,7 @@ elseif ($Character) { $c.vehicle = $weights[$c.character] }                     
 if ($Racers) { $c.racers = $Racers }; if ($Laps) { $c.laps = $Laps }; if ($Start) { $c.start = $Start }
 if ($Driver) { $c.driver = $Driver }; if ($Rivals) { $c.rivals = if ($Rivals -in 'varied', 'standard') { $Rivals } else { Write-Rivals (Read-Rivals $Rivals) } }
 if ($GiveMe) { $c.giveme = $GiveMe }; if ($FromLap -ge 0) { $c.fromlap = $FromLap }
-if ($Record) { $c.record = $true }; if ($Chaos) { $c.chaos = $Chaos }
+if ($Record) { $c.record = $true }; if ($ScrollResults) { $c.scroll = $true }; if ($Chaos) { $c.chaos = $Chaos }
 if ($Camera) { $c.camera = $Camera }; if ($Looks) { $c.looks = $Looks }
 
 # 'size:50,cc:400' as a table; only what is not normal.
@@ -226,6 +226,7 @@ function Get-Options {
     [void](Read-Chaos $c.chaos)
     if ($c.chaos) { $o += "--chaos=$($c.chaos -replace '\s')" }
     if ($c.record) { $o += '--race-record' }
+    if ($c.scroll) { $o += '--race-results=scroll' }
     if ($c.camera -ne 'you') { $o += "--race-camera=$($c.camera)" }
     if ($c.looks -ne 'usual') { $o += "--race-skins=$($c.looks)" }
     $o
@@ -233,19 +234,36 @@ function Get-Options {
 function Get-Command-Line {
     $t = "Start-Race.cmd -Track `"$($tracks[$c.track])`" -Character `"$($characters[$c.character])`" -Vehicle `"$($vehicles[$c.vehicle])`" -Racers $($c.racers) -Laps $($c.laps) -Start $($c.start) -Driver $($c.driver) -Rivals `"$($c.rivals)`""
     if ($c.giveme -ne 'none') { $t += " -GiveMe $($c.giveme) -FromLap $($c.fromlap)" }
-    if ($c.chaos) { $t += " -Chaos `"$($c.chaos)`"" }; if ($c.record) { $t += ' -Record' }
+    if ($c.chaos) { $t += " -Chaos `"$($c.chaos)`"" }; if ($c.record) { $t += ' -Record' }; if ($c.scroll) { $t += ' -ScrollResults' }
     if ($c.camera -ne 'you') { $t += " -Camera $($c.camera)" }; if ($c.looks -ne 'usual') { $t += " -Looks $($c.looks)" }; $t
 }
+# What the game file does not know of these options: it is older than this window (files updated, not built again). It would end with
+# "Unknown command-line option ...; the game runtime only accepts --race[=<course id>], ...".
+function Get-Unknown([string[]]$o) {
+    try { $text = [IO.File]::ReadAllText($Game, [Text.Encoding]::GetEncoding(28591)) } catch { return }
+    foreach ($one in $o) {
+        $name, $value = $one -split '=', 2; $names = @($name)
+        if ($name -eq '--chaos') { $names += @($value -split ',' | ForEach-Object { ($_ -split ':')[0] }) }
+        $names | Where-Object { $text.IndexOf($_, [StringComparison]::Ordinal) -lt 0 }
+    }
+}
+$older = "The game is older than this window. Run Install-MKW100.cmd again to rebuild it (your settings and saves stay)."
 function Start-Game {
     $o = Get-Options
-    if ($ShowCommand) { Write-Host "$(Split-Path -Leaf $Game) $($o -join ' ')"; return }
+    if ($unknown = @(Get-Unknown $o)) {
+        $say = "$older`n`nIt does not know: $($unknown -join ', ')"
+        if (!$window) { Write-Host $say; exit 1 }
+        if ([Windows.Forms.MessageBox]::Show("$say`n`nStart anyway?", 'MKW100', 'YesNo', 'Warning') -ne 'Yes') { return $false }
+    }
+    if ($ShowCommand) { Write-Host "$(Split-Path -Leaf $Game) $($o -join ' ')"; return $true }
     if ((Test-Path (Split-Path -Parent $memory))) { $c | ConvertTo-Json | Set-Content $memory -Encoding utf8 }
     [void](Start-Process $Game -WorkingDirectory $stage -ArgumentList $o)
+    $true
 }
 if (!$window) {
     if ($Save) { [void](Get-Options); Save-Setup $Save; Write-Host "Saved. Start-Race.cmd -Setup `"$Save`" starts it."; exit 0 }
     if ($Surprise) { Write-Host (Get-Command-Line) }
-    Start-Game; exit 0
+    [void](Start-Game); exit 0
 }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -285,9 +303,10 @@ $bCamera = Add-Row 'Camera' (New-List ($cameras | ForEach-Object { $_[1] }))
 $bGift = Add-Row 'Give me' (New-List ($gifts | ForEach-Object { $_[1] }))
 $bFromLap = Add-Row '... from lap' (New-Object Windows.Forms.NumericUpDown -Property @{ Minimum = 0; Maximum = 99 })
 $bRecord = Add-Row '' (New-Object Windows.Forms.CheckBox -Property @{ Text = 'Record the race as a video' })
+$script:y -= 8; $bScroll = Add-Row '' (New-Object Windows.Forms.CheckBox -Property @{ Text = 'Results roll up to the winner' })
 $note = New-Object Windows.Forms.Label -Property @{ Location = "16,$script:y"; Size = '438,110'; ForeColor = 'DimGray'; Font = (New-Object Drawing.Font 'Segoe UI', 9) }
 $body.Controls.Add($note)
-$script:x = 486; $script:y = 16; $script:step = 28; $script:wide = 210; $script:gap = 206
+$script:x = 486; $script:y = 14; $script:step = 25; $script:wide = 210; $script:gap = 206
 $bChaos = @{}
 foreach ($o in $options) {
     $bChaos[$o[0]] = if ($o.Count -gt 5) { Add-Row $o[4] (New-List $o[5]) }
@@ -346,7 +365,7 @@ function Read-Window {
     $c.track = $bTrack.SelectedIndex; $c.character = $bCharacter.SelectedIndex; $c.vehicle = $script:shown[$bVehicle.SelectedIndex]
     $c.racers = [int]$bRacers.Value; $c.laps = [int]$bLaps.Value; $c.start = $bStart.Text.Trim().ToLowerInvariant()
     $c.driver = ('you', 'computer')[$bDriver.SelectedIndex]; $c.rivals = ('varied', 'standard', $script:mix)[$bRivals.SelectedIndex]
-    $c.record = $bRecord.Checked; $c.giveme = $gifts[$bGift.SelectedIndex][0]; $c.fromlap = [int]$bFromLap.Value
+    $c.record = $bRecord.Checked; $c.scroll = $bScroll.Checked; $c.giveme = $gifts[$bGift.SelectedIndex][0]; $c.fromlap = [int]$bFromLap.Value
     $c.camera = $cameras[$bCamera.SelectedIndex][0]; $c.looks = $looksOf[$bLooks.SelectedIndex][0]
     $c.chaos = ($options | ForEach-Object {
         $b = $bChaos[$_[0]]; $n = if ($b -is [Windows.Forms.ComboBox]) { $b.SelectedIndex + $_[1] } elseif ($b -is [Windows.Forms.CheckBox]) { [int]$b.Checked } else { [int]$b.Value }
@@ -357,7 +376,7 @@ function Show-Choices {
     $at = { param($list, $value) [Math]::Max([array]::IndexOf(@($list | ForEach-Object { $_[0] }), "$value"), 0) }
     $bTrack.SelectedIndex = $c.track; $bCharacter.SelectedIndex = $c.character; Set-Vehicles $c.vehicle
     $bRacers.Value = [Math]::Min([Math]::Max([int]$c.racers, 1), 10240); $bLaps.Value = [Math]::Min([Math]::Max([int]$c.laps, 1), 99); $bStart.Text = "$($c.start)"
-    $bDriver.SelectedIndex = [int]($c.driver -eq 'computer'); if ($c.rivals -in 'varied', 'standard') { $bRivals.SelectedIndex = [int]($c.rivals -eq 'standard') } else { $script:mix = "$($c.rivals)"; $bRivals.SelectedIndex = 2 }; $bRecord.Checked = $c.record
+    $bDriver.SelectedIndex = [int]($c.driver -eq 'computer'); if ($c.rivals -in 'varied', 'standard') { $bRivals.SelectedIndex = [int]($c.rivals -eq 'standard') } else { $script:mix = "$($c.rivals)"; $bRivals.SelectedIndex = 2 }; $bRecord.Checked = $c.record; $bScroll.Checked = $c.scroll
     $bGift.SelectedIndex = & $at $gifts $c.giveme; $bFromLap.Value = [Math]::Min([Math]::Max([int]$c.fromlap, 0), 99)
     $bCamera.SelectedIndex = & $at $cameras $c.camera; $bLooks.SelectedIndex = & $at $looksOf $c.looks
     try { Set-Chaos (Read-Chaos $c.chaos) } catch { Set-Chaos @{} }
@@ -426,7 +445,7 @@ $stuff.add_Click({  # files that replace the game's: tracks, textures, music (ru
     $note.Text = "My Stuff: $many files. Put tracks (.szs), textures or music there with the names of the game's own files."
     [void](Start-Process explorer.exe "`"$folder`"")
 })
-$go.add_Click({ Read-Window; try { Start-Game; $f.Close() } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'MKW100') } })
+$go.add_Click({ Read-Window; try { if (Start-Game) { $f.Close() } } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'MKW100') } })
 $copy.add_Click({ Read-Window; try { [void](Get-Options); [Windows.Forms.Clipboard]::SetText((Get-Command-Line)); $note.Text = 'Copied. Paste it into a command window in the MKW100 folder.' } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'MKW100') } })
 if ($env:MKW100_STUDIO_RIVALS) {  # tests: the same for the window of the other racers, and what it reads back
     $w = New-RivalsWindow; $r = $w.form; $r.StartPosition = 'Manual'; $r.Location = '-3000,-3000'; $r.Show(); $b = New-Object Drawing.Bitmap $r.Width, $r.Height

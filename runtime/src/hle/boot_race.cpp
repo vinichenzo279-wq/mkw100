@@ -310,6 +310,10 @@ bool ParseArgument(std::string_view arg) {
         return true;
     }
     if (Chaos::ParseArgument(arg) || RaceStudio::ParseArgument(arg) || TvCamera::ParseArgument(arg) || BaseSkins::ParseArgument(arg) || Rivals::ParseArgument(arg)) return true;
+    if (arg == "--race-results=scroll") {
+        LocalVs::ScrollResultsThisRun();
+        return true;
+    }
     if (arg == "--race-record") {
         RaceRecorder::RecordThisRun();
         return true;

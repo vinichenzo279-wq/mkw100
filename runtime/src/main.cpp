@@ -1401,7 +1401,7 @@ int RuntimeMain(int argc, char** argv) {
             if (std::string_view(argv[i]) != "--headless" && !BootRace::ParseArgument(argv[i]) &&
                 !Netplay::ParseArgument(argv[i])) {
                 throw std::invalid_argument(std::string("Unknown command-line option '") + argv[i] +
-                                            "'; the game runtime only accepts --race[=<course id>], --race-cpu, --race-auto, --race-teams, --race-players=N, --lockstep, --heap-check, --netplay-* and --headless, use Config.toml through the installed host.");
+                                            "'. If the start window or a launcher started the game, the game is older than its files: run Install-MKW100.cmd again to rebuild it. Options of the game: --race[=<course id>], --race-cpu, --race-auto, --race-teams, --race-players=N, --lockstep, --heap-check, --netplay-* and --headless, use Config.toml through the installed host.");
             }
         }
         Netplay::Validate(argc, argv);

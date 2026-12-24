@@ -44,6 +44,9 @@ which has to be there: a `play-rr-cx` or `play-rr` folder next to the game's, or
 unless you ask for it, as these files have no simple models for racers far away: they cost frame rate. Past 255 racers, 255 of them get one, spread
 over the field. F10 (VS, "CPU character skins") sets the same for every race.
 
+**"Unknown command-line option".** The message ("... only accepts --race[=<course id>], ...") means that the game is older than the window: after an update of the
+files, run `Install-MKW100.cmd` again, which rebuilds the game and keeps settings and saves. The window says so itself now.
+
 **My Stuff.** The button opens the folder `MyStuff` next to the game: tracks, textures and music there replace the game's files of the same name (see
 `runtime/src/hle/my_stuff.cpp`). It works together with everything here. The start grid and the extra item boxes read the road, the computer's route and the checkpoints of
 whatever track is loaded, so most custom tracks should do; one with a broken route or without room gets the plain rows behind the line. No custom track was tried past 255 racers.
@@ -63,7 +66,7 @@ finish. The same thing again within a few seconds is not told twice.
 
 What it passes to the game: `--race-studio` (a race to play or watch, not a test: it goes on to the results and the menus), `--race=<track>`,
 `--race-players=`, `--race-laps=`, `--race-roster=`, `--race-player=0:<character>:<vehicle>`, `--race-start=<place>`, `--race-cpu` (the
-game's own computer driver drives your racer; the camera and the display stay yours), `--race-record` (records this run without turning the setting on), `--race-camera=you|leader|crowd|tv`, `--race-skins=off|rr|cx`, `--race-rivals=<character>:<vehicle>:<share>,...` (the game's numbers or `any`, and `together`), `--chaos=<name>:<number>,...` and
+game's own computer driver drives your racer; the camera and the display stay yours), `--race-record` (records this run without turning the setting on), `--race-results=scroll` (the results roll by themselves from your place up to the winner; F10 VS settings has it as a setting; a video goes on until they are there), `--race-camera=you|leader|crowd|tv`, `--race-skins=off|rr|cx`, `--race-rivals=<character>:<vehicle>:<share>,...` (the game's numbers or `any`, and `together`), `--chaos=<name>:<number>,...` and
 `--race-help=<lap>:<item or repeat=...>,...` (the items for you; the words are in `race_studio.cpp`).
 
 ## Race controls (F9)
@@ -108,8 +111,10 @@ in `[chaos]`. With everything at its normal value the game is not touched: the t
 | `item` | -2 to 18 | -1 | what item boxes give: -2 completely random, -1 as usual, else one item only, with enough of it for everybody (up to 255 at once) |
 | `everyone` | 0 to 3 | 0 | everybody starts with a star, a mega or a Bullet Bill |
 | `everyone_again` | 0 to 120 s | 0 | and again after so many seconds |
+| `items_every` | 0 to 600 s | 0 | an item for everybody every so many seconds, as from an item box: the roulette spins, with the odds of your place. Nothing for those who still hold one. A big field gets them within one second |
 | `item_rain` | 0 to 60 a second | 0 | items fall round you |
 | `lightning` | 0 to 600 s | 0 | lightning for everybody every so many seconds. The last racer who is not you sends it, so it can hit you; stars and Bullet Bills are safe as always |
+| `lightning_length` | 10 to 2000 % | 100 | how long lightning keeps karts small, also from item boxes. 100 is the game's own time, longest for those in front. Thunder clouds stay as they are |
 | `explosions` | 10 to 2000 % | 100 | Bob-ombs and blue shells: the fireball and what it hits |
 | `blue_shells` | 0 to 300 a minute | 0 | racers behind the first quarter get blue shells, on top of the item boxes |
 | `extra_boxes` | 0 to 20 | 0 | more rows of item boxes a lap, up to five boxes across the road each, away from the track's own |
@@ -144,7 +149,7 @@ among others 200cc in Pulsar and the 400cc and 999,999cc modes, Item Rain, No Fr
 globals. Gravity: the value the game sets each frame before `Kart::Status::UpdateFromInput`, and the wheels'. Size: `+0x160` of the kart's movement
 while `Kart::Movement::UpdateScale` (0x8058160C) runs, which makes both the drawn scale and the hit size from it. Items: the result of the item box's decision; the limit of
 a single chosen item goes up (`item_limits.cpp`), or most boxes would give a mushroom. Camera: `EGG::LookAtCamera::DoUpdateMatrix` (0x80214770). Hits: the kind passed to `Kart::Damage::SetDamage`.
-Lightning: `Item::ObjThunder::ApplyToPlayers` (0x807B7C20), what the item itself calls. Knockout: `knockout.cpp`, with the way karts of racers who leave an online race vanish.
+Lightning: `Item::ObjThunder::ApplyToPlayers` (0x807B7C20), what the item itself calls; how long it lasts: `Kart::Movement::ApplyShockEffect` (0x80580778). Items for everybody: `Item::Player::DecideItem` (0x80798C38), what an item box calls. Knockout: `knockout.cpp`, with the way karts of racers who leave an online race vanish.
 Item boxes: `extra_boxes.cpp` adds entries to the track's list of objects before the game makes them. The camera: `tv_camera.cpp`. The list of moments: `race_moments.cpp`. The other racers: `rivals.cpp`, dealt in `boot_race.cpp` for a race started here and with the
 series' racers in `local_vs.cpp` for one from the menus.
 

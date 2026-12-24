@@ -13,7 +13,7 @@ namespace Chaos {
 
 enum Option : uint32_t {
     kCc, kGravity, kSize, kMySize, kSizeMix, kSizeWave, kWeight, kMyWeight, kHandling, kAcceleration, kGrip, kOffRoad, kItem,
-    kEveryone, kEveryoneAgain, kRandomHits, kGo, kRain, kLightning, kExplosions, kBlueShells, kExtraBoxes, kKnockout, kKnockoutRacers, kKnockoutMe, kOptions
+    kEveryone, kEveryoneAgain, kRandomHits, kGo, kItemsEvery, kRain, kLightning, kLightningLength, kExplosions, kBlueShells, kExtraBoxes, kKnockout, kKnockoutRacers, kKnockoutMe, kOptions
 };
 struct Entry {
     const char* key;     // in Config.toml and --chaos
@@ -38,6 +38,7 @@ float FieldSize();                         // the biggest kart on the start grid
 float OwnSize();                           // yours there
 float RacerSize(uint32_t racer);           // now, 1.0 the usual size (tv_camera.cpp)
 uint32_t BlueShellsAtOnce();  // room for so many (item_limits.cpp), 0 without that option
+uint32_t LightningFrames(uint32_t usual);  // how long lightning keeps a kart small (local_vs.cpp past 12 racers)
 int OnlyItem();  // the one item of every box, -1 without that option
 bool AlwaysAccelerate();
 void RacerFrame(CpuContext* ctx, uint32_t itemPlayer);  // each racer's items, once a frame (item_cycler.cpp)

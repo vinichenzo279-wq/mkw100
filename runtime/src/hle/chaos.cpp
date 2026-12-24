@@ -54,8 +54,10 @@ const std::array<Chaos::Entry, Chaos::kOptions> Chaos::kEntries{{
     {"everyone_again", 0, 120, 0, "And again every, seconds", "0: only at the start."},
     {"random_hits", 0, 1, 0, "Every hit does something else", "A banana can squash you, a shell can send you flying."},
     {"go", 0, 1, 0, "You never stop accelerating", ""},
+    {"items_every", 0, 600, 0, "An item for everybody, every, seconds", "As from an item box, for all with empty hands. 0: only from item boxes."},
     {"item_rain", 0, 60, 0, "Item rain, items a second", "They fall around you."},
     {"lightning", 0, 600, 0, "Lightning for everybody, every, seconds", "The racer in last place sends it, or the one before you if that is you. 0: only from item boxes."},
+    {"lightning_length", 10, 2000, 100, "Lightning lasts %", "How long everybody stays small. From item boxes too; thunder clouds stay as they are."},
     {"explosions", 10, 2000, 100, "Size of explosions %", "Bob-ombs and blue shells: the fireball and what it hits."},
     {"blue_shells", 0, 300, 0, "Blue shells a minute", "Racers further back get them, on top of what the item boxes give."},
     {"extra_boxes", 0, 20, 0, "Extra rows of item boxes a lap", "Five boxes across the road each."},
@@ -77,6 +79,7 @@ constexpr uint32_t kChaosCreateItem = 0x80799FBC;   // Item::Manager::CreateItem
 constexpr uint32_t kChaosRacedata = 0x809BD728;
 constexpr uint32_t kChaosThunder = 0x807B7C20;      // Item::ObjThunder::ApplyToPlayers(racer who used it)
 constexpr uint32_t kChaosSetItem = 0x807BC940;      // Item::PlayerInventory::SetItem(inventory, item, 0)
+constexpr uint32_t kChaosDecideItem = 0x80798C38;   // Item::Player::DecideItem(player, box set of a human, of a computer, 0): what a box calls
 constexpr uint32_t kChaosBlueShell = 7, kChaosNoItem = 0x14;  // by item, not by object
 constexpr uint32_t kChaosStar = 0x80798684, kChaosMega = 0x807986B4, kChaosBullet = 0x807986E4;
 
@@ -104,7 +107,7 @@ std::array<bool, Chaos::kOptions> g_chaosRunSet{};
 
 std::array<int, Chaos::kOptions> g_chaos{};  // of the race that runs
 bool g_chaosOn = false;                      // one of them is not normal
-uint32_t g_chaosFrame = 0, g_chaosEffect = 0, g_chaosStrike = 0;
+uint32_t g_chaosFrame = 0, g_chaosEffect = 0, g_chaosStrike = 0, g_chaosFirst = 0, g_chaosCount = 0;
 uint32_t g_chaosRandom = 0x2545F491;
 double g_chaosRainDue = 0, g_chaosShellsDue = 0;
 
@@ -208,7 +211,7 @@ void ChaosRain(CpuContext* ctx, uint32_t manager, uint32_t player) {
 void Chaos::OnInitRace(uint32_t racedata) {
     Knockout::NewRace();
     g_chaosOn = false;
-    g_chaosFrame = g_chaosEffect = g_chaosStrike = 0;
+    g_chaosFrame = g_chaosEffect = g_chaosStrike = g_chaosFirst = g_chaosCount = 0;
     g_chaosRainDue = g_chaosShellsDue = 0;
     g_chaosRandom = 0x2545F491;
     if (racedata == 0 || Netplay::Active()) return;
@@ -265,6 +268,11 @@ uint32_t Chaos::ItemFor(uint32_t item) {
     return choice == -2 ? ChaosRandom() % uint32_t(kChaosItems.size()) : choice < int(kChaosItems.size()) ? uint32_t(choice) : item;
 }
 
+// The game keeps it in 16 bits with a sign (Kart::Movement +0x18C) and takes the longer one if a kart is small already.
+uint32_t Chaos::LightningFrames(uint32_t usual) {
+    return ChaosIs(kLightningLength) ? std::clamp<uint32_t>(usual * uint32_t(g_chaos[kLightningLength]) / 100, 1, 0x7FFF) : usual;
+}
+
 int Chaos::OnlyItem() {
     return ChaosIs(kItem) && g_chaos[kItem] >= 0 && g_chaos[kItem] < int(kChaosItems.size()) ? g_chaos[kItem] : -1;
 }
@@ -286,7 +294,11 @@ void Chaos::RacerFrame(CpuContext* ctx, uint32_t player) {
         const bool first = g_chaosFrame == 0;
         g_chaosFrame = frame;
         const uint32_t again = uint32_t(g_chaos[kEveryoneAgain]) * 60;
-        if (first) g_chaosEffect = g_chaosStrike = frame;
+        if (first) {
+            g_chaosEffect = g_chaosStrike = g_chaosFirst = frame;
+            const uint32_t racedata = Memory::Read32(kChaosRacedata);
+            g_chaosCount = Memory::IsObjectRam(racedata) ? WideBytes::Read(racedata + 0x24) : 0;
+        }
         else if (again != 0 && frame >= g_chaosEffect + again) g_chaosEffect = frame;
         if (ChaosIs(kLightning) && frame >= g_chaosStrike + uint32_t(g_chaos[kLightning]) * 60) {
             g_chaosStrike = frame;
@@ -302,6 +314,18 @@ void Chaos::RacerFrame(CpuContext* ctx, uint32_t player) {
         if (ChaosIs(kRain)) {
             g_chaosRainDue += double(g_chaos[kRain]) / 60.0;
             for (; g_chaosRainDue >= 1; g_chaosRainDue -= 1) ChaosRain(ctx, manager, player);
+        }
+    }
+    // The box's own function: the roulette with the odds of the place, and nothing for those who hold an item, spin for one or are over
+    // the line. Each roulette looks at every kart, so a big field gets them within a second and not all in one frame.
+    if (ChaosIs(kItemsEvery)) {
+        const uint32_t period = uint32_t(g_chaos[kItemsEvery]) * 60, turn = racer % std::clamp<uint32_t>(g_chaosCount / 64, 1, 60);
+        const uint32_t since = g_chaosFrame - g_chaosFirst;
+        if (since >= period + turn && (since - turn) % period == 0 && !Knockout::Out(racer)) {
+            if (racer == 0) RT_LOGF("chaos", "race frame %u: an item for everybody\n", g_chaosFrame);
+            const CpuContext saved = *ctx;
+            ChaosCall(ctx, kChaosDecideItem, player);
+            *ctx = saved;
         }
     }
     if (!ChaosIs(kEveryone) || g_chaosEffect != g_chaosFrame) return;
@@ -414,6 +438,18 @@ extern "C" void Chaos_BlueShellExplodes_807ae180(CpuContext* ctx) {
     ChaosExplosion(ctx, object, 0x330, 0x808A5C90);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807AE180, Chaos_BlueShellExplodes_807ae180, "Chaos_BlueShellExplodes_807ae180");
+
+// Kart::Movement::ApplyShockEffect(this, frames, a cloud's, a cloud's): both 0 for lightning. Past 12 racers LocalVs_Lightning_80580438 calls the
+// game's function itself, with the frames of LightningFrames.
+extern "C" void Chaos_Shock_80580778(CpuContext* ctx) {
+    if (ChaosIs(Chaos::kLightningLength) && ctx->gpr[5] == 0 && ctx->gpr[6] == 0) {
+        const uint32_t usual = ctx->gpr[4];
+        ctx->gpr[4] = Chaos::LightningFrames(usual);
+        RT_LOGF("chaos", "race frame %u: small for %u frames instead of %u\n", g_chaosFrame, ctx->gpr[4], usual);
+    }
+    MKW_GUEST_NEXT(80580778)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80580778, Chaos_Shock_80580778, "Chaos_Shock_80580778");
 
 // Kart::Damage::SetDamage(this, kind, ...)
 extern "C" void Chaos_SetDamage_805675dc(CpuContext* ctx) {

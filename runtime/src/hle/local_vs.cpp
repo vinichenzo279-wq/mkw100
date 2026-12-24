@@ -11,6 +11,7 @@
 #include "hle/rank_icons.h"
 #include "hle/auto_driver.h"
 #include "hle/base_skins.h"
+#include "hle/chaos.h"
 #include "hle/knockout.h"
 #include "hle/my_stuff.h"
 #include "hle/rivals.h"
@@ -60,6 +61,7 @@ std::atomic<int> startPosition{0};
 // game's own grid.
 uint32_t firstRaceStart = 0;
 std::atomic<bool> crowdThrough{true};  // [local_vs] crowd_through: past 255 racers, karts in a jam pass through each other
+std::atomic<bool> resultsScroll{false};  // [local_vs] results_scroll: the results roll up to the winner by themselves
 std::atomic<bool> racerTotal{false};  // [local_vs] racer_total: past 255 racers, the count under your place
 std::atomic<int> bootLaps{0};  // --race-laps
 // [local_vs] cpu_difficulty (F10): 0 the rules page's CPU row, 1 Easy, 2 Normal, 3 Hard, 4 Very Hard,
@@ -177,6 +179,7 @@ void Initialize() {
     local_vs_detail::laps = std::clamp(int(c.localVsLaps.value_or(0)), 0, 99);
     local_vs_detail::startPosition = std::clamp(int(c.localVsStartPosition.value_or(0)), 0, local_vs_detail::kRandomStart);
     local_vs_detail::crowdThrough = c.localVsCrowdThrough.value_or(true);
+    if (c.localVsResultsScroll.value_or(false)) local_vs_detail::resultsScroll = true;  // --race-results may have set it
     local_vs_detail::racerTotal = c.localVsRacerTotal.value_or(false);
     local_vs_detail::cpuDifficulty = std::clamp(int(c.localVsCpuDifficulty.value_or(0)), 0, 5);
     local_vs_detail::veryHardBoost = std::clamp(int(c.localVsVeryHardBoost.value_or(40)), 0, local_vs_detail::kMaxCpuBoost);
@@ -442,6 +445,11 @@ void DrawSettings() {
             RuntimeConfigFile::WriteSetting("local_vs", "start_position", std::to_string(start));
         }
         ImGui::TextUnformatted("Offline GP and VS: the grid of a series' first race (later GP races go by the standings).");
+    }
+    bool roll = resultsScroll.load();
+    if (ImGui::Checkbox("Results roll up to the winner by themselves", &roll)) {
+        resultsScroll = roll;
+        RuntimeConfigFile::WriteSetting("local_vs", "results_scroll", roll ? "true" : "false");
     }
     bool total = racerTotal.load();
     if (ImGui::Checkbox("Show the racer count under your place", &total)) {
@@ -1207,6 +1215,12 @@ Clock::time_point heldSince{};   // the stick is held since then; none when it i
 Clock::time_point lastFrame{};
 float heldRows = 0;              // rows a held stick still has to move
 bool expired = false;            // the page's time is up
+// By itself, in frames of the game, so that a recorded video shows it smoothly however slow the race is: a look at the own place, up
+// through the field, slower towards the top, and a look at the winner.
+constexpr uint32_t kRollWait = 180, kRollTop = 300;
+uint32_t rollFrames = 0, rollTopFrames = 0;
+double rollRows = 0;
+bool rollDone = false;
 std::array<uint32_t, 12> rowPlayer{};  // racer shown in each row, for the team tint re-applied each frame
 
 uint32_t Control(uint32_t pg, uint32_t row) { return Memory::Read32(Memory::Read32(pg + 0x1A0) + 4 * row); }
@@ -1328,6 +1342,27 @@ void ResetScroll() {
     heldSince = Clock::time_point{};
     heldRows = 0;
     expired = false;
+    rollFrames = rollTopFrames = 0;
+    rollRows = 0;
+}
+
+// The rows to go up this frame; the after-race page only.
+int RollRows(Clock::time_point now) {
+    if (rollDone || standingsPage || Netplay::Active() || !local_vs_detail::resultsScroll.load()) return 0;
+    keptSince = now;
+    if (++rollFrames <= kRollWait) return 0;
+    if (offset == 0) {
+        if (++rollTopFrames >= kRollTop) {
+            rollDone = true;
+            RT_LOGF("local-vs", "results: at the winner after %u frames\n", rollFrames);
+        }
+        return 0;
+    }
+    const double start = std::min(1.0, double(rollFrames - kRollWait) / 60.0);
+    rollRows += (double(offset) * 0.5 + 8.0) * start / 60.0;
+    const int rows = std::min(int(rollRows), int(offset));
+    rollRows -= double(rows);
+    return rows;
 }
 
 // Once a frame: the page's end (a test for equality) stays two frames ahead until its time is up.
@@ -1445,6 +1480,7 @@ extern "C" void LocalVs_LeaderboardScroll_8085c0c4(CpuContext* ctx) {
     }
     if (count <= kRows) return;
     const auto frameTime = Clock::now();
+    const int roll = RollRows(frameTime);
     KeepPageOpen(pg, frameTime);
     const CpuContext saved = *ctx;
     Call(ctx, saved, 0x805EEE0C, 0);  // ManipulatorManager::GetControllerHolder(0)
@@ -1473,6 +1509,8 @@ extern "C" void LocalVs_LeaderboardScroll_8085c0c4(CpuContext* ctx) {
         heldRows = 0;
     }
     lastFrame = frameTime;
+    if (step != 0) rollDone = true;  // the player scrolls
+    else step = -roll;
     if (step == 0) return;
     keptSince = frameTime;
     const int last = int(count - kRows);
@@ -1489,6 +1527,13 @@ extern "C" void LocalVs_LeaderboardScroll_8085c0c4(CpuContext* ctx) {
     *ctx = saved;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8085C0C4, LocalVs_LeaderboardScroll_8085c0c4, "LocalVs_LeaderboardScroll_8085c0c4");
+
+void LocalVs::ScrollResultsThisRun() { local_vs_detail::resultsScroll = true; }
+void LocalVs::NewRaceResults() { results_scroll::rollDone = false; }
+bool LocalVs::ResultsStillScroll() {
+    return local_vs_detail::resultsScroll.load() && !results_scroll::rollDone && !Netplay::Active() && local_vs_detail::ExpandedOffline() &&
+           local_vs_detail::RaceCount() > results_scroll::kRows;
+}
 
 extern "C" void LocalVs_CharacterUnlocked_8054fed8(CpuContext* ctx) {
     if (LocalVs::UnlocksEnabled()) ctx->gpr[3]=1; else MKW_GUEST_NEXT(8054FED8)(ctx);
@@ -1708,7 +1753,7 @@ extern "C" void LocalVs_Lightning_80580438(CpuContext* ctx) {
     const uint32_t place=WideBytes::Read(Memory::Read32(Memory::Read32(info+0xC)+4*id)+0x20);
     if (!place || place>count) { ctx->gpr[3]=0; return; }
     const uint32_t row=(place-1)*11/(count-1);
-    const uint32_t frames=Memory::Read16(0x80891A20u+2*row)+72; // PAL duration table
+    const uint32_t frames=Chaos::LightningFrames(Memory::Read16(0x80891A20u+2*row)+72); // PAL duration table; chaos option
     ctx->gpr[4]=frames; ctx->gpr[5]=0; ctx->gpr[6]=0;
     MKW_GUEST_FUNC(80580778)(ctx);
     static const bool logAll=std::getenv("MKW100_TEST_ITEMS")!=nullptr; // run-hash.ps1 reads them

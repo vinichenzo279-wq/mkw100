@@ -57,6 +57,11 @@ void KoKeep(const std::vector<uint32_t>& kept);
 int Laps();
 bool CrowdThrough();  // past 255 racers: karts in a jam near the camera pass through each other (far_pairs.cpp)
 void SetBootLaps(int laps);  // --race-laps, for this run only
+// The results after the race roll by themselves from your place up to the winner ([local_vs] results_scroll, F10; --race-results=scroll for
+// one run). A recorded video goes on until they are there (race_recorder.cpp).
+void ScrollResultsThisRun();
+void NewRaceResults();
+bool ResultsStillScroll();
 // The run's --race-laps (0: none) and --race-very-hard / --race-impossible tier (0: none), and back to
 // none (netplay applies the host's instead).
 int BootLaps();

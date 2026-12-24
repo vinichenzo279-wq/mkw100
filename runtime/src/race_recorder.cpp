@@ -13,6 +13,7 @@
 #include "course_names.h"
 #include "guest_abi/wide_bytes.h"
 #include "hle/netplay.h"
+#include "local_vs.h"
 #include "hle_stubs.h"
 #include "memory.h"
 #include "race_video_file.h"
@@ -53,6 +54,7 @@ constexpr uint32_t kStepsPerSecond = 60;
 constexpr uint32_t kGameSoundRate = 32000;
 constexpr uint32_t kMaxWidth = 1920;
 constexpr uint32_t kMaxHeight = 1080;
+constexpr uint32_t kStepsForResults = 90 * kStepsPerSecond;   // at most, while the results roll up to the winner
 constexpr uint32_t kStepsAfterFinish = 10 * kStepsPerSecond;  // the finish and a look at the results
 constexpr uint64_t kSpaceToStart = 5ull << 30;
 constexpr uint64_t kSpaceToGoOn = 2ull << 30;
@@ -508,7 +510,7 @@ void RaceStep(uint32_t raceinfo) {
     }
     SetStepping(true);
     MeasurePace();
-    if (stage >= kStageFinished && ++g_stepsFinished > kStepsAfterFinish) {
+    if (stage >= kStageFinished && ++g_stepsFinished > (LocalVs::ResultsStillScroll() ? kStepsForResults : kStepsAfterFinish)) {
         g_sceneDone = true;
         End();
     }

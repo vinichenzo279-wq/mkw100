@@ -52,6 +52,7 @@ struct RuntimeUserConfig {
     std::optional<uint32_t> localVsStartPosition;        // your grid position in race 1: 0 last, 65535 random
     std::map<std::string, int> chaos;                   // [chaos]: the chaos options by name (hle/chaos.h)
     std::optional<bool> localVsCrowdThrough;             // past 255 racers: karts in a jam pass through each other (default true)
+    std::optional<bool> localVsResultsScroll;            // past 12 racers: the results roll up to the winner by themselves (default false)
     std::optional<bool> localVsRacerTotal;               // past 255 racers: the count under your place (default false)
     std::optional<uint32_t> localVsCpuDifficulty;        // 0: the rules page, 1..5 Easy..Impossible
     std::optional<uint32_t> localVsVeryHardBoost;        // CPU speed added above Hard (40)
@@ -545,6 +546,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
             if (const auto number = FindConfigInt(document, "chaos", name)) config.chaos[name] = *number;
         }
     }
+    config.localVsResultsScroll = FindConfigValue<bool>(document, "local_vs", "results_scroll");
     config.localVsRacerTotal = FindConfigValue<bool>(document, "local_vs", "racer_total");
     config.localVsCpuDifficulty = FindConfigUint(document, "local_vs", "cpu_difficulty");
     config.localVsVeryHardBoost = FindConfigUint(document, "local_vs", "very_hard_boost");

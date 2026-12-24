@@ -97,5 +97,10 @@ At 10,240, 22 of the 409,600 objects differ from the start and never change: mem
 headers, leftovers of files), seen with `MKW100_TEST_KART_RAW`. The plan check with 255 racers (200 steps from step 10 and from 1200)
 lists only the ink light (all karts write the same value), the entity index numbers and the item test ball (both locked).
 
+**The freeze of 24.12.2026** (10,240 racers, 6 threads, race frame 7328; fixed in 08f9eaa): the queue to the GX worker takes one writer, and
+an empty record stood in it, at which the game waited for good. Karts write to it (a star recolours a kart's models every frame). Which
+other writer met them was not found, so the commit text, which names two karts, says more than is known. Since then a kart's thread keeps
+its notices for the main thread, and any other queue write from a kart waits for its turn; the 10,240 race then ran to the end.
+
 **What that does not cover:** the plan check looked at parts of one race with 255 karts on one course. A gap it did not meet would show
 more often with more karts, so with 1024 to 10,240 racers a race is known to repeat only as far as the runs above went.

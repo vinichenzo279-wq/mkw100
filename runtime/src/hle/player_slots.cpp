@@ -221,6 +221,7 @@ extern "C" void RaceConfig_InitRace_805302c4(CpuContext* ctx) {
     LocalVs::PrepareRace(racedata);
     MKW_GUEST_NEXT(805302C4)(ctx);
     Cc200::OnInitRace(racedata);
+    LocalVs::NewRaceResults();
     for (uint32_t i = kInlineSlots; i < Capacity(); ++i) {
         CopyPlayer(PlayerAddress(racedata, racedata + kScenarioOffsets[0], i),
                    PlayerAddress(racedata, racedata + kScenarioOffsets[1], i));
