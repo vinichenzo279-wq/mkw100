@@ -235,9 +235,12 @@ void Knockout::DrawHud() {
 }
 
 // Kart::Player::UpdateKartSub(this) and Update2(this): one after the other for all karts in Kart::Manager::Update.
+void ChaosHeldSize(uint32_t kart);  // chaos.cpp
 extern "C" void Knockout_KartSub_8058eeb4(CpuContext* ctx) {
-    if (Knockout::GoneKart(ctx->gpr[3])) return;
+    const uint32_t kart = ctx->gpr[3];
+    if (Knockout::GoneKart(kart)) return;
     MKW_GUEST_NEXT(8058EEB4)(ctx);
+    ChaosHeldSize(kart);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8058EEB4, Knockout_KartSub_8058eeb4, "Knockout_KartSub_8058eeb4");
 

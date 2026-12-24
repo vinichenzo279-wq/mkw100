@@ -58,6 +58,7 @@ $options = @(
     @('everyone', 0, 3, 0, 'Everybody starts with', @('Nothing', 'A star', 'A Mega Mushroom', 'A Bullet Bill')),
     @('everyone_again', 0, 120, 0, '... again every, seconds'), @('items_every', 0, 600, 0, 'Items for all, seconds'), @('item_rain', 0, 60, 0, 'Item rain, a second'), @('lightning', 0, 600, 0, 'Lightning every, seconds'), @('lightning_length', 10, 2000, 100, 'Lightning lasts %'),
     @('explosions', 10, 2000, 100, 'Size of explosions %'), @('blue_shells', 0, 300, 0, 'Blue shells a minute'),
+    @('bombs_every', 0, 600, 0, 'Bob-ombs for others, seconds'), @('bombs_racers', 1, 100, 10, '... for how many %'),
     @('extra_boxes', 0, 20, 0, 'Extra rows of item boxes'), @('knockout', 0, 600, 0, 'Knockout every, seconds'),
     @('knockout_racers', 0, 5000, 0, '... racers out (0: a tenth)'), @('knockout_me', 0, 1, 1, '... it can be you'),
     @('random_hits', 0, 1, 0, 'Every hit does something else'), @('go', 0, 1, 0, 'You never stop accelerating'))

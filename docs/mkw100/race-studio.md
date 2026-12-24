@@ -117,6 +117,8 @@ in `[chaos]`. With everything at its normal value the game is not touched: the t
 | `lightning_length` | 10 to 2000 % | 100 | how long lightning keeps karts small, also from item boxes. 100 is the game's own time, longest for those in front. Thunder clouds stay as they are |
 | `explosions` | 10 to 2000 % | 100 | Bob-ombs and blue shells: the fireball and what it hits |
 | `blue_shells` | 0 to 300 a minute | 0 | racers behind the first quarter get blue shells, on top of the item boxes |
+| `bombs_every` | 0 to 600 s | 0 | Bob-ombs for some of the other racers every so many seconds, straight into their hands. Nothing for those who hold an item; others get them each time |
+| `bombs_racers` | 1 to 100 % | 10 | how many of the others get one |
 | `extra_boxes` | 0 to 20 | 0 | more rows of item boxes a lap, up to five boxes across the road each, away from the track's own |
 | `knockout` | 0 to 600 s | 0 | every so many seconds the racers at the back go out, see below |
 | `knockout_racers` | 0 to 5000 | 0 | how many at a time; 0 is a tenth of the field, which makes ten rounds |

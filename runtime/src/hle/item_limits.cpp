@@ -106,6 +106,10 @@ extern "C" void ItemObjProperties_ComputeCapacities_80790fb8(CpuContext* ctx) {
         const uint32_t address = kItemObjProperties + 5 * kItemObjStride + kItemObjLimit;
         if (Memory::Read32(address) < shells) Memory::Write32(address, shells);
     }
+    if (const uint32_t bombs = Chaos::BombsAtOnce(players); bombs != 0) {  // the same for Bob-ombs, object 9
+        const uint32_t address = kItemObjProperties + 9 * kItemObjStride + kItemObjLimit;
+        if (Memory::Read32(address) < bombs) Memory::Write32(address, bombs);
+    }
     MKW_GUEST_NEXT(80790FB8)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80790FB8, ItemObjProperties_ComputeCapacities_80790fb8, "ItemObjProperties_ComputeCapacities_80790fb8");
