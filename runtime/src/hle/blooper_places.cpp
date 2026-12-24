@@ -1,4 +1,4 @@
-// mkw100: the Blooper inks the racers in places 13-16 too.
+// mkw100: the Blooper past 12 racers: places 13-16, and the racers from number 12 on.
 //
 // Item::GessoMgr::ApplyBlooper (0x807A972C), outside team battles (flag 0x809C38BB), walks the
 // places ahead of the Blooper's user and gives each racer there ink strength 3 - (place - 1) / 4:
@@ -9,10 +9,15 @@
 // exclusions (team-mates in team VS, racers the game protects: star, mega, already squished...),
 // and points their screen ink at them the way the original's second loop does. A race of 12 or
 // fewer has no 13th place, so nothing changes there.
+//
+// The ink reaches the karts in Item::GessoMgr::Update (0x807A92B0): a few frames after the Blooper's start, another number for
+// each racer, it calls Kart::Movement::ApplyInk and clears the strength. That loop ends at racer 11, so all others were marked and
+// never inked. BlooperInkRest does it for them, right after Item::Manager::Update.
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "memory.h"
+#include "runtime_log.h"
 
 #include "guest_abi/array_overflow.h"
 #include "guest_abi/player_slots.h"
@@ -31,6 +36,9 @@ constexpr uint32_t kItemManager = 0x809C3618;      // item players at +0x14, 0x2
 constexpr uint32_t kItemPlayerStride = 0x248;
 constexpr uint32_t kScreenDistance = 0x808A5860;   // f32[3] by weight class
 constexpr uint32_t kScreenScale = 0x808A586C;      // f32[3] by weight class
+constexpr uint32_t kGessoManager = 0x809C3648;
+constexpr uint32_t kItemPlayerCount = 0x809C38B8;  // the racers
+constexpr uint32_t kInkDelays = 0x808D1DA0;        // s32[12]: a racer's ink comes three times that many frames after the start
 constexpr uint32_t kTwelfthStrength = 1;           // 3 - (12 - 1) / 4
 
 uint32_t InkAddress(uint32_t mgr, uint32_t player) {
@@ -118,4 +126,43 @@ void BlooperInkMidPlaces(CpuContext* ctx, uint32_t mgr) {
             std::fprintf(stderr, "[blooper] place %u (racer %u) inked like 12th\n", place, player);
         }
     }
+}
+
+// `timer`: the Blooper's frame counter (mgr +8) as Item::Manager::Update found it; it starts at the value at +0xC.
+void BlooperInkRest(CpuContext* ctx, uint32_t timer) {
+    const uint32_t racers = Memory::Read8(kItemPlayerCount), mgr = Memory::Read32(kGessoManager);
+    if (racers <= ArrayOverflow::kInlineSlots || mgr == 0 || static_cast<int32_t>(timer) <= 0) {
+        return;
+    }
+    const uint32_t since = timer - Memory::Read32(mgr + 0xC), user = Memory::Read16(mgr + 4);
+    if (since > 3 * 11) {
+        return;
+    }
+    uint32_t inked = 0;
+    for (uint32_t player = ArrayOverflow::kInlineSlots; player < racers; ++player) {
+        const uint32_t ink = InkAddress(mgr, player);
+        if (since != 3 * Memory::Read32(kInkDelays + 4 * (player % 12)) || Memory::Read32(ink) == 0) {
+            continue;
+        }
+        Memory::Write32(ink, 0);
+        if (LeftOut(user, player)) {
+            continue;
+        }
+        const uint32_t itemPlayer = Memory::Read32(Memory::Read32(kItemManager) + 0x14) + player * kItemPlayerStride;
+        const uint32_t movement = Memory::Read32(Memory::Read32(itemPlayer) + 0x28);
+        CpuContext saved = *ctx;
+        ctx->gpr[3] = movement;
+        ctx->gpr[4] = player == user ? 1 : 0;
+        InvokeIndirectCpu(Memory::Read32(Memory::Read32(movement + 0xC) + 0x20), ctx);  // Kart::Movement::ApplyInk
+        *ctx = saved;
+        ++inked;
+    }
+    if (inked != 0) {
+        RT_LOGF("local-vs", "Blooper of racer %u: ink on %u racers from number 12 on\n", user, inked);
+    }
+}
+
+uint32_t BlooperTimer() {
+    const uint32_t mgr = Memory::Read32(kGessoManager);
+    return mgr == 0 ? 0 : Memory::Read32(mgr + 8);
 }
