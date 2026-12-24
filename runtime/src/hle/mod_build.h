@@ -11,7 +11,7 @@ namespace ModBuild {
 // RetroRewindItemFever: the combined module of Retro Rewind and Item Fever's items
 // (scripts/mkw100/combine_pul.py, docs/mkw100/rr-item-fever.md), made from the two builds below;
 // Retro Rewind's code sits at the module base and Item Fever's kItemFeverCombinedOffset above it.
-enum class Kind { None, RetroRewind, ItemFever, RetroRewindItemFever, FormulaKart, SplitScreen8, InsaneKart, Unknown };
+enum class Kind { None, RetroRewind, ItemFever, RetroRewindItemFever, FormulaKart, SplitScreen8, InsaneKart, GeckoCodes, Unknown };
 
 inline constexpr uint32_t kItemFeverCombinedOffset = 0xC0000;
 
@@ -39,5 +39,7 @@ inline bool IsKnownFormulaKart() { return Current() == Kind::FormulaKart; }
 inline bool IsKnownSplitScreen8() { return Current() == Kind::SplitScreen8; }
 // Insane Kart Wii 3.4.1: a Pulsar pack built from the user's own download (all rights reserved).
 inline bool IsKnownInsaneKart() { return Current() == Kind::InsaneKart; }
+// The base game with the player's own Gecko codes built in (gecko_codes.h, docs/mkw100/gecko-codes.md).
+inline bool IsGeckoCodes() { return Current() == Kind::GeckoCodes; }
 
 } // namespace ModBuild

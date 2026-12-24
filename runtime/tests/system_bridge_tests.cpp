@@ -48,6 +48,7 @@ const std::vector<MemoryReservation>& MemoryReservations() {
     return empty;
 }
 uint32_t CurrentTranslatedExecutionAddress() noexcept { return 0; }
+bool HasGeckoCodes() { return false; }
 }
 namespace RuntimeProduct {
 const Descriptor& Active() noexcept {

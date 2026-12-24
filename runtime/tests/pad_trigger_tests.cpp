@@ -40,6 +40,10 @@ void Apply(PADStatus*) noexcept {}
 }
 
 // mkw100 hooks in PADRead: the scripted racer (--race-auto), online play and the Wii Remote sampler.
+namespace GeckoCodes {
+void NotePads(const PADStatus*) {}
+}
+
 namespace AutoDriver {
 void FillPad(PADStatus&, uint32_t) {}
 }

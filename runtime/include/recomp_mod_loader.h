@@ -71,6 +71,10 @@ void RegisterRuntimePatchImmediate(uint32_t address);
 // True when the site is registered and the word is one of its variants or the word it held first.
 // The first query records that word and allows writes to the site.
 bool IsRuntimePatchWord(uint32_t address, uint32_t word);
+// This exe was built with the player's own Gecko codes (gecko_to_kamek.py; the mod's data patches say
+// so). Known from the start, before guest memory exists.
+void RegisterGeckoCodes();
+bool HasGeckoCodes();
 void CheckExecutableWrite(uint32_t address, size_t length, uint64_t value);
 
 inline bool ExecutableWriteGuardMayHit(uint32_t address, size_t length) noexcept {

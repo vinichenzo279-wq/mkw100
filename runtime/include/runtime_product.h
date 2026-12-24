@@ -2,6 +2,8 @@
 
 #include <string_view>
 
+namespace RecompMod { bool HasGeckoCodes(); }
+
 namespace RuntimeProduct {
 
 enum class Kind {
@@ -19,8 +21,10 @@ struct Descriptor {
 // runtime be compiled once and shared by every product.
 const Descriptor& Active() noexcept;
 
+// The mod product, whatever its pack. mkw100: with only the player's own Gecko codes built in it is the
+// base game in every other way (docs/mkw100/gecko-codes.md), so it counts as that.
 inline bool IsRetroRewind() noexcept {
-    return Active().kind == Kind::RetroRewind;
+    return Active().kind == Kind::RetroRewind && !RecompMod::HasGeckoCodes();
 }
 
 } // namespace RuntimeProduct

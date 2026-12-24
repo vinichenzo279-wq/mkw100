@@ -65,13 +65,14 @@ The first build takes a while: it translates the game, builds aurora (the graphi
 | `play-fkw\` | `FormulaKartWii.exe` built from Formula Kart Wii, with its own `UserData`, `fkw\` (links to your download) and `riivolution\fkw.xml` |
 | `play-ss8\` | `SplitScreen8.exe` built from MKWii 8P Splitscreen, with its own `UserData` and `SplitScreen8\` (links to the pack the build made in the checkout) |
 | `play-ikw\` | `InsaneKartWii.exe` built from Insane Kart Wii, with its own `UserData` and `IKWv3\` (links to your download, its `save\` copied) |
+| `play-gecko\` | `GeckoCodes.exe`: the base game with your own Gecko codes built in, with its own `UserData` |
 | `install-options.json` | Your WiiCompiled folder and mod choice, reused on the next run |
 
 Your WiiCompiled installation is only read from: the game data and the clean DOL/REL stay there, so keep it where it is. Nothing in it is changed, and your original WiiCompiled saves are not copied.
 
 ### My Stuff (replacement files)
 
-Each stage reads a `MyStuff\` folder next to its executable (`play\MyStuff\`, `play-rr\MyStuff\`, `play-if\MyStuff\`, ...), like Riivolution's My Stuff on a Wii. Drop custom tracks (`.szs` named after the course file they replace), texture and UI archives, music (`.brstm`) and character or kart archives there; the game loads them instead of the disc's or the mod's files, so My Stuff wins over the mod. A file is matched by name anywhere in the game, or by path when you mirror the disc's folders (`MyStuff\Race\Course\castle_course.szs`). The folder is read at start; each file it uses is logged as a `[my-stuff]` line. Switch it off in F10 → VS settings or with `[local_vs] my_stuff = false`. Code mods (Gecko, Kamek, Pulsar code), tracks that need new slots, and Dolphin PNG texture packs aren't file swaps and don't work this way. Details: `docs/mkw100/my-stuff.md`.
+Each stage reads a `MyStuff\` folder next to its executable (`play\MyStuff\`, `play-rr\MyStuff\`, `play-if\MyStuff\`, ...), like Riivolution's My Stuff on a Wii. Drop custom tracks (`.szs` named after the course file they replace), texture and UI archives, music (`.brstm`) and character or kart archives there; the game loads them instead of the disc's or the mod's files, so My Stuff wins over the mod. A file is matched by name anywhere in the game, or by path when you mirror the disc's folders (`MyStuff\Race\Course\castle_course.szs`). The folder is read at start; each file it uses is logged as a `[my-stuff]` line. Switch it off in F10 → VS settings or with `[local_vs] my_stuff = false`. Code mods (Kamek, Pulsar code), tracks that need new slots, and Dolphin PNG texture packs aren't file swaps and don't work this way; Gecko codes have [their own way in](#your-own-gecko-codes). Details: `docs/mkw100/my-stuff.md`.
 
 ### Updating
 
@@ -130,6 +131,16 @@ A checkout can also build **Insane Kart Wii 3.4.1** (offline, PAL): its tracks, 
 ```
 
 Play with **Play-InsaneKart.cmd**. It lives in `play-ikw\` with its own `UserData`; `IKWv3\` there links to your download, except `IKWv3\save\` (IKW's own save), which is a copy. It takes the checkout's one mod slot; `-NoInsaneKart` turns it off. The first start asks you to create a licence, as IKW does on a Wii (its save is `UserData\NAND\...\rksys.ikw`). MKW100 is measured on 3.4.1's code; another IKW version needs its addresses measured again (`docs/mkw100/insane-kart.md`) and won't start until then. IKW switches game code on and off while running (its menus, settings and modes); the build compiles every switch it can find in IKW's code with both states, and logs any it couldn't (`insane-kart` lines in `UserData\Logs`). Insane Kart Wii is all rights reserved: build it from your own download, and don't share a built copy. Details: `docs/mkw100/insane-kart.md`.
+
+### Your own Gecko codes
+
+A checkout can also build the base game with **PAL Gecko codes** you already have (offline, needs **python** on PATH). Pass a `.txt`, `.ini` or `.gct` code list, or a folder of them:
+
+```powershell
+./Install-MKW100.ps1 -InstallRoot 'D:\Games\WiiCompiled' -GeckoCodes 'D:\Mods\my-codes.txt'
+```
+
+Play with **Play-GeckoCodes.cmd**. It lives in `play-gecko\` with its own `UserData` and starts at 12 racers. The installer says which codes it built in, and why it left any out. Run it again after changing a list. It takes the checkout's one mod slot; `-NoGeckoCodes` turns it off. Which codes work and how to write a list: `docs/mkw100/gecko-codes.md`.
 
 ## More than 255 racers (`racers-10k` branch)
 

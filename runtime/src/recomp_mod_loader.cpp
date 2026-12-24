@@ -417,6 +417,16 @@ bool HandleExecutableWrite(uint32_t address, size_t length, uint64_t value) {
     ReportForbiddenExecutableWrite(address, length, value, *hit);
 }
 
+namespace {
+bool& GeckoCodesFlag() {
+    static bool present = false;
+    return present;
+}
+} // namespace
+
+void RegisterGeckoCodes() { GeckoCodesFlag() = true; }
+bool HasGeckoCodes() { return GeckoCodesFlag(); }
+
 bool IsExecutableAddress(uint32_t address) {
     return FindExecutableRange(address & ~3u, 4).has_value();
 }
