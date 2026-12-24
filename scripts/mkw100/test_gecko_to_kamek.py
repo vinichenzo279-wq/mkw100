@@ -54,7 +54,9 @@ class Chunk:
         count = hexes(text)[0]
         pairs = hexes(text + 8, 2 * count)
         self.sites = list(zip(pairs[::2], pairs[1::2]))
-        size_at = text + 8 + 16 * count
+        words_at = text + 8 + 16 * count
+        self.no_code = hexes(words_at + 8, hexes(words_at)[0])
+        size_at = words_at + 8 + 8 * len(self.no_code)
         size = hexes(size_at)[0]
         self.data = bytes.fromhex(self.module[size_at + 8:size_at + 8 + 2 * size].decode())
         n, actions, codes_at, actions_at = struct.unpack_from(">4I", self.data)
@@ -222,6 +224,16 @@ class Building(unittest.TestCase):
         self.assertEqual(g.branch_target(chunk.words(g.MODULE_BASE + seed, 1)[0], g.MODULE_BASE + seed), at)
         self.assertEqual([a[1:3] for a in chunk.actions], [(g.CALL, at)])
 
+    def test_data_words(self):
+        # bl over; two data words that look like an instruction and one that can't be; over: mflr r4
+        chunk = build("C2520000 00000004\n48000011 3F800000\n11111100 00000000\n7C8802A6 60000000\n60000000 00000000")
+        first = min(chunk.no_code)
+        self.assertEqual(chunk.no_code, [first, first + 4, first + 8])
+        self.assertEqual(chunk.words(first, 2), [0x3F800000, 0x11111100])
+        # The same with a routine there: it stays code.
+        chunk = build("C2520000 00000003\n4800000D 38600001\n4E800020 7C8802A6\n60000000 00000000")
+        self.assertEqual(chunk.no_code, [])
+
     def test_lists_go_in_as_they_are(self):
         text = "20330000 00000001\nCC000000 00000000\n80000001 00000010\nA8000008 00000003\n04330004 00000001\nE0000000 80008000"
         chunk = build(text, "04330008 00000002")
@@ -237,6 +249,19 @@ class Building(unittest.TestCase):
         plans, refused = g.convert(codes, gm)
         self.assertEqual([p.code.name for p in plans], ["first", "same"])
         self.assertIn('"first"', refused[0][1])
+
+    def test_unused_function(self):
+        gm = game()
+        words = [0x60000000] * 0x100
+        words[(REPLACED - A) // 4] = 0x4BFFFF01  # the replaced function calls B, and nothing else does
+        gm.image.parts[0][1][:] = struct.pack(">256I", *words)
+        gm.unused = g.find_unused(gm)
+        self.assertEqual(gm.unused, {B})
+        with self.assertRaisesRegex(g.CodeError, "never runs"):
+            g.analyse(code("04520110 60000000"), gm)
+        words[0] = 0x48000101  # now A calls it too
+        gm.image.parts[0][1][:] = struct.pack(">256I", *words)
+        self.assertEqual(g.find_unused(gm), set())
 
     def test_other_region(self):
         hook = "C2520000 00000001\n{} 00000000"

@@ -57,23 +57,40 @@ public static class RuntimePatchSites
     /// </summary>
     private static Dictionary<uint, IReadOnlyList<uint>> GeckoSites(KamekChunk chunk)
     {
-        uint Hex(int offset)
-        {
-            if (offset < 0 || offset > chunk.CodeBlob.Length - 8 ||
-                !uint.TryParse(Encoding.ASCII.GetString(chunk.CodeBlob, offset, 8), NumberStyles.AllowHexSpecifier,
-                    CultureInfo.InvariantCulture, out var value))
-                throw new InvalidDataException("the Gecko code module is damaged: no number where one is expected");
-            return value;
-        }
-
-        var text = checked((int)Hex(4 + GeckoMarker.Length));
-        var count = checked((int)Hex(text));
-        if (count > (chunk.CodeBlob.Length - text) / 16)
-            throw new InvalidDataException("the Gecko code module is damaged: its table of changed instructions is cut short");
+        var (text, count) = GeckoTable(chunk, null);
         return Enumerable.Range(0, count)
-            .Select(i => (Address: Hex(text + 8 + 16 * i), Word: Hex(text + 16 + 16 * i)))
+            .Select(i => (Address: GeckoHex(chunk, text + 8 + 16 * i), Word: GeckoHex(chunk, text + 16 + 16 * i)))
             .GroupBy(pair => pair.Address)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<uint>)g.Select(pair => pair.Word).Distinct().ToList());
+    }
+
+    /// <summary>
+    /// The addresses in a Gecko module that hold data between its code, and where its text part starts
+    /// (nothing from there on is code). Function discovery works by guessing and would take some for code.
+    /// </summary>
+    public static (IReadOnlySet<uint> Words, uint TextOffset) GeckoData(KamekChunk chunk)
+    {
+        var (sites, siteCount) = GeckoTable(chunk, null);
+        var (words, count) = GeckoTable(chunk, sites + 8 + 16 * siteCount);
+        return (Enumerable.Range(0, count).Select(i => GeckoHex(chunk, words + 8 + 8 * i)).ToHashSet(), (uint)sites);
+    }
+
+    private static (int Offset, int Count) GeckoTable(KamekChunk chunk, int? offset)
+    {
+        var at = offset ?? checked((int)GeckoHex(chunk, 4 + GeckoMarker.Length));
+        var count = GeckoHex(chunk, at);
+        if (count > (chunk.CodeBlob.Length - at) / (offset is null ? 16 : 8))
+            throw new InvalidDataException("the Gecko code module is damaged: a table is cut short");
+        return (at, (int)count);
+    }
+
+    private static uint GeckoHex(KamekChunk chunk, int offset)
+    {
+        if (offset < 0 || offset > chunk.CodeBlob.Length - 8 ||
+            !uint.TryParse(Encoding.ASCII.GetString(chunk.CodeBlob, offset, 8), NumberStyles.AllowHexSpecifier,
+                CultureInfo.InvariantCulture, out var value))
+            throw new InvalidDataException("the Gecko code module is damaged: no number where one is expected");
+        return value;
     }
 
     /// <param name="baseWord">The game's word at an address (for 16- and 8-bit writes, merged into

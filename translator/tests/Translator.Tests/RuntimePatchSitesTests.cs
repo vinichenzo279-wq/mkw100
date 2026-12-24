@@ -77,6 +77,26 @@ public class RuntimePatchSitesTests
         Assert.Equal(new uint[] { 0x48000010 }, scan.Sites[0x80520020]);
     }
 
+    [Fact]
+    public void DataInAGeckoModuleIsNoFunction()
+    {
+        // A stub loads the address of the word after its first branch (gecko_to_kamek.py); that word and
+        // the ones up to the blr look like a leaf function.
+        uint[] code = [0x48000010, 0x3F800000, 0x7C8802A6, 0x4E800020, 0x3C808180, 0x60840000 + 0x1C, 0x90830000, 0x4BFFFFEC];
+        byte[] Blob(string text) => new byte[4].Concat(System.Text.Encoding.ASCII.GetBytes("MKW100GECKO1" + "00000038"))
+            .Concat(code.SelectMany(w => new[] { (byte)(w >> 24), (byte)(w >> 16), (byte)(w >> 8), (byte)w }))
+            .Concat(System.Text.Encoding.ASCII.GetBytes(text)).ToArray();
+        bool Found(string text)
+        {
+            var blob = Blob(text);
+            var chunk = new KamekChunk(0, 0, 0, (uint)blob.Length, 0, 0, 0, blob, []);
+            return ModFunctionDiscovery.DiscoverKamekFunctions(chunk, 0x81800000, blob).Any(s => s.Address == 0x8180001C);
+        }
+
+        Assert.True(Found("00000000" + "00000000" + "00000000"));
+        Assert.False(Found("00000000" + "00000001" + "8180001C" + "00000000"));
+    }
+
     [Theory]
     [InlineData("0000000280520000600000")]
     [InlineData("nothex!!")]

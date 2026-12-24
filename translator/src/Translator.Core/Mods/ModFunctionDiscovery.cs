@@ -136,6 +136,15 @@ public static class ModFunctionDiscovery
             AddImageAddress(address, "module tail-entry scan");
         }
 
+        if (RuntimePatchSites.IsGeckoModule(chunk))
+        {
+            var (data, text) = RuntimePatchSites.GeckoData(chunk);
+            foreach (var address in starts.Keys.Where(a => a >= moduleGuestBase + text || data.Contains(a)).ToList())
+            {
+                starts.Remove(address);
+            }
+        }
+
         return starts
             .OrderBy(kvp => kvp.Key)
             .Select(kvp => new ModFunctionStart(kvp.Key, kvp.Value))

@@ -67,9 +67,15 @@ uint32_t Normal(uint32_t address) {
     return top == 0xC || top == 0xD ? address & ~0x40000000u : address;
 }
 
+// The runtime also maps memory at its physical addresses, from 0 up. No code can use those on a
+// console, so one that gets there followed a bad pointer.
+bool IsMemory(uint32_t address, uint32_t size) {
+    return address >= 0x80000000u && Memory::Contains(address, size);
+}
+
 uint32_t Readable(uint32_t address, uint32_t size) {
     address = Normal(address);
-    if (!Memory::Contains(address, size)) Refuse("reads what is not memory:", address);
+    if (!IsMemory(address, size)) Refuse("reads what is not memory:", address);
     return address;
 }
 uint32_t Read32(uint32_t address) { return Memory::Read32(Readable(address, 4)); }
@@ -78,7 +84,7 @@ uint32_t Read8(uint32_t address) { return Memory::Read8(Readable(address, 1)); }
 
 void Write(uint32_t address, uint32_t size, uint32_t value) {
     address = Normal(address);
-    if (!Memory::Contains(address, size)) Refuse("writes to what is not memory:", address);
+    if (!IsMemory(address, size)) Refuse("writes to what is not memory:", address);
     if (RecompMod::IsExecutableAddress(address) || RecompMod::IsExecutableAddress(address + size - 1)) {
         if (size != 4 || (address & 3) || !RecompMod::IsRuntimePatchWord(address, value))
             Refuse("writes game code that was not built in, at", address);
@@ -110,11 +116,13 @@ bool Hex(uint32_t& at, uint32_t digits, uint32_t& value) {
 }
 
 bool Load() {
-    uint32_t at = kTextOffset, text = 0, sites = 0, size = 0;
+    uint32_t at = kTextOffset, text = 0, sites = 0, words = 0, size = 0;
     if (!Hex(at, 8, text) || text >= kMaxModule) return false;
     at = kModule + text;
     if (!Hex(at, 8, sites) || sites > kMaxModule / 16) return false;
-    at += 16 * sites;  // the translator's part
+    at += 16 * sites;  // this and the next table are the translator's
+    if (!Hex(at, 8, words) || words > kMaxModule / 8) return false;
+    at += 8 * words;
     if (!Hex(at, 8, size) || size < 16 || size > kMaxModule) return false;
     // The decoded data goes into the module's BSS, after the text.
     const uint32_t data = (at + 2 * size + 3) & ~3u;
@@ -447,12 +455,16 @@ void GeckoCodes::NotePads(const PADStatus* statuses) {
     // As the serial interface delivers it: buttons with the 0x80 bit that is always set, then the
     // sticks and triggers as unsigned bytes (sticks at rest are 0x80).
     constexpr uint32_t kBuffer = 0x80348200, kStride = 12;
+    // DIAG MKW100_TEST_GECKO_PAD=BUTTONS (hex): the codes, not the game, see these held on port 1.
+    static const char* const test = std::getenv("MKW100_TEST_GECKO_PAD");
+    static const uint32_t held = test ? uint32_t(std::strtoul(test, nullptr, 16)) : 0;
     for (uint32_t i = 0; i < PAD_CHANMAX; ++i) {
         const PADStatus& pad = statuses[i];
         const uint32_t at = kBuffer + i * kStride;
-        const bool here = pad.err == PAD_ERR_NONE;
+        const uint32_t extra = i == 0 ? held : 0;
+        const bool here = pad.err == PAD_ERR_NONE || extra;
         const auto stick = [here](int8_t v) { return uint8_t(here ? int(v) + 128 : 0); };
-        Memory::Write16(at, here ? uint16_t((pad.button & 0x1F7F) | 0x80) : uint16_t(0));
+        Memory::Write16(at, here ? uint16_t(((pad.button | extra) & 0x1F7F) | 0x80) : uint16_t(0));
         Memory::Write8(at + 2, stick(pad.stickX));
         Memory::Write8(at + 3, stick(pad.stickY));
         Memory::Write8(at + 4, stick(pad.substickX));

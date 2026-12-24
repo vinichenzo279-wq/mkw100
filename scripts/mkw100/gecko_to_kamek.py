@@ -459,6 +459,7 @@ def resolve(lines: list, image: Image | None) -> list:
 # extended ones, by extended opcode. A word outside this stops the build, so the code is refused here.
 PRIMARY = {7, 8, 10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 23, 24, 25, 26, 27, 28, 29,
            *range(32, 56), 56, 57, 60, 61}
+XO4 = {0, 32, 40, 64, 72, 96, 136, 264, 528, 560, 592, 624}
 XO19 = {0, 16, 33, 129, 150, 193, 225, 257, 289, 417, 449, 528}
 XO31 = {0, 4, 8, 10, 11, 19, 20, 23, 24, 26, 28, 32, 40, 54, 55, 60, 75, 86, 87, 104, 119, 124, 136, 138, 144,
         150, 151, 183, 200, 202, 215, 232, 234, 235, 246, 247, 266, 278, 279, 284, 311, 316, 339, 343, 371, 375,
@@ -483,7 +484,8 @@ def translatable(w: int) -> bool:
     if op == 63:
         return xo in XO63 or xo & 31 in (18, 20, 21, 23, 25, 28, 29, 30, 31)
     if op == 4:
-        return True
+        return xo in XO4 or xo & 31 in (10, 11, 12, 13, 14, 15, 18, 20, 21, 23, 24, 25, 26, 28, 29, 30, 31) or (
+            xo & 63 in (6, 7, 38, 39))
     return op in PRIMARY
 
 
@@ -515,6 +517,7 @@ class Game:
     wrapped: dict = field(default_factory=dict)      # function start -> native that wraps it
     sites: dict = field(default_factory=dict)        # instruction -> MKW100 table that rewrites it
     image: Image | None = None                       # the player's main.dol and StaticR.rel
+    unused: set = field(default_factory=set)         # function starts nothing calls any more (find_unused)
 
     def function(self, a: int) -> int | None:
         i = bisect.bisect_right(self.starts, a) - 1
@@ -546,6 +549,49 @@ def load_game(map_path: Path | None, natives: Path | None, sites: list[Path]) ->
     return game
 
 
+# PADRead's own helper, which it calls through a pointer in data.
+PAD_MAKE_STATUS = {0x801AFBF0}
+
+
+def find_unused(game: Game) -> set[int]:
+    """Functions that only functions MKW100 replaces used to call, so they never run (the console's own
+    controller driver, for one): called or pointed to by those alone."""
+    starts, users = set(game.starts), {}
+    for base, data in game.image.parts:
+        words = struct.unpack_from(f">{len(data) // 4}I", data)
+        code, regs = is_code(base), {}
+        for i, w in enumerate(words):
+            if w in starts:
+                users.setdefault(w, set()).add(None)  # a pointer in data: anyone may use it
+            if not code:
+                continue
+            op, found = w >> 26, None
+            if op == 18:
+                found = branch_target(w, base + 4 * i)
+            elif op == 15 and not w >> 16 & 31:
+                regs[w >> 21 & 31] = (w & 0xFFFF) << 16
+            elif op == 14 and w >> 16 & 31 in regs:
+                found = regs[w >> 16 & 31] + sx(w & 0xFFFF, 16) & MASK32
+            elif op == 24 and w >> 21 & 31 in regs:
+                found = regs[w >> 21 & 31] | w & 0xFFFF
+            if found in starts:
+                users.setdefault(found, set()).add(game.function(base + 4 * i))
+    # What can run: everything nobody is known to use (it may be reached some other way), what data points
+    # to, and what those use in turn.
+    uses: dict = {}
+    for f, by in users.items():
+        for user in by:
+            uses.setdefault(user, set()).add(f)
+    todo = [None, *(f for f in game.starts if f not in users)]
+    runs = set()
+    while todo:
+        f = todo.pop()
+        if f not in runs and f not in game.replaced and f not in PAD_MAKE_STATUS:
+            runs.add(f)
+            todo += uses.get(f, ())
+    return starts - runs - set(game.replaced)
+
+
 def check_target(game: Game, a: int, what: str, call: bool) -> None:
     """A place in the game that code jumps to or calls has to exist as translated code."""
     if a & 3 or not is_code(a) or a < FIRST_FUNCTION:
@@ -567,8 +613,33 @@ def takes_address(words: list[int], t: int) -> bool:
     return not (words[t] >> 21 & 31 == 0 and after >> 16 in (0x9001, 0x9421))
 
 
-def prepare_block(words: list[int], base: int, game: Game, back: int | None, what: str) -> list[int]:
+def is_routine(words: list[int], first: int, end: int) -> set[int]:
+    """The words a routine in words[first:end] runs, or none if that isn't code that returns."""
+    seen: set[int] = set()
+    todo = [first]
+    while todo:
+        i = todo.pop()
+        while i not in seen:
+            if not first <= i < end or words[i] == 0 or not translatable(words[i]):
+                return set()
+            seen.add(i)
+            w = words[i]
+            target = branch_target(w, 4 * i)
+            if target is not None and not w & 1:
+                todo.append(target // 4)
+                if w >> 26 == 18 or always(w):
+                    break
+            elif w >> 26 == 19 and (w >> 1 & 0x3FF) in (16, 528) and not w & 1 and always(w):
+                break
+            i += 1
+    return seen
+
+
+def prepare_block(words: list[int], base: int, game: Game, back: int | None, what: str,
+                  data: list[int] | None = None) -> list[int]:
     """Check one C2/C0 block and return the words to put at `base`.
+
+    data: gets the addresses of the words that are not code.
 
     back: the address after the hook for C2/C4 (the last word becomes the branch back, as the code
     handler writes it), None for C0, which returns with blr.
@@ -620,6 +691,7 @@ def prepare_block(words: list[int], base: int, game: Game, back: int | None, wha
     # `bl over; data; over: mflr rN` takes the address of what follows the bl. The translator takes a
     # bl for a call that comes back, so it becomes `b stub; stub: lis rN / ori rN / mtlr rN / b over+4`:
     # the same registers and LR (the block's address is fixed now), as plain control flow.
+    code = set(seen)
     for i in sorted(seen):
         w, at = words[i], base + 4 * i
         target = branch_target(w, at) if w >> 26 == 18 and w & 3 == 1 else None
@@ -628,6 +700,7 @@ def prepare_block(words: list[int], base: int, game: Game, back: int | None, wha
         t = (target - base) // 4
         if not takes_address(words, t):
             continue
+        code |= is_routine(words, i + 1, t)  # a routine whose address is passed on, not data
         rn = words[t] >> 21 & 31
         stub = base + 4 * len(out)
         address = at + 4
@@ -635,6 +708,8 @@ def prepare_block(words: list[int], base: int, game: Game, back: int | None, wha
         # r0 can't be the source of an addi, so lis/ori.
         out += [0x3C000000 | rn << 21 | address >> 16, 0x60000000 | rn << 21 | rn << 16 | address & 0xFFFF,
                 0x7C0803A6 | rn << 21, encode_branch(stub + 12, target + 4)]
+    if data is not None:
+        data += [base + 4 * i for i in range(len(words)) if i not in code]
     return out
 
 
@@ -957,6 +1032,9 @@ def check_code_write(w: CodeWrite, game: Game, plan: Plan) -> None:
     if start in game.replaced:
         raise CodeError(f"{where} changes 0x{w.address:08X}, inside a function MKW100 replaces with its own "
                         f"({game.replaced[start]}): the change would do nothing")
+    if start in game.unused:
+        raise CodeError(f"{where} changes 0x{w.address:08X}, console code that MKW100 never runs (it has its own "
+                        "in place of what called it): the change would do nothing")
     if w.address & ~3 in game.sites:
         raise CodeError(f"{where} changes 0x{w.address:08X}, an instruction MKW100 itself changes for more than "
                         "12 racers")
@@ -1053,9 +1131,11 @@ def build(plans: list[Plan], game: Game) -> tuple[bytes, dict]:
     hooks: dict[tuple, int] = {}               # (hooked address, words) -> where the block is
     fixed: dict[tuple[int, int], bytes] = {}   # (address, size) -> command; a later write replaces an earlier one
 
+    no_code: list[int] = []  # addresses of the words in blocks that are data
+
     for n, (plan, line, words) in enumerate(routines):
         at = here()
-        put(prepare_block(words, at, game, None, "routine"))
+        put(prepare_block(words, at, game, None, "routine", no_code))
         put([0])
         seed = seeds_at + 8 * n
         struct.pack_into(">I", module, seed, encode_branch(MODULE_BASE + seed, at))
@@ -1073,7 +1153,7 @@ def build(plans: list[Plan], game: Game) -> tuple[bytes, dict]:
                 at = hooks.get(key)
                 if at is None:
                     at = here()
-                    put(prepare_block(w.block, at, game, w.address + 4, "hook"))
+                    put(prepare_block(w.block, at, game, w.address + 4, "hook", no_code))
                     put([0])
                     hooks[key] = at
                 w.target, w.link = at, False
@@ -1132,10 +1212,12 @@ def build(plans: list[Plan], game: Game) -> tuple[bytes, dict]:
     for k, row in enumerate(table):
         struct.pack_into(">4I", data, actions_at + 16 * k, *row)
 
-    # Text part: count, (address, word) pairs of the run-time sites, size of the data, the data.
+    # Text part: count, (address, word) pairs of the run-time sites; count, addresses of the data words
+    # (the translator guesses functions, and would take some of them for code); size of the data, the data.
     module += bytes(4)
     pairs = [(address, word) for address in sorted(sites) for word in sites[address]]
-    text = f"{len(pairs):08X}" + "".join(f"{a:08X}{w:08X}" for a, w in pairs) + f"{len(data):08X}" + data.hex().upper()
+    text = f"{len(pairs):08X}" + "".join(f"{a:08X}{w:08X}" for a, w in pairs) + (
+        f"{len(no_code):08X}" + "".join(f"{a:08X}" for a in no_code)) + f"{len(data):08X}" + data.hex().upper()
     module[4 + len(MAGIC):12 + len(MAGIC)] = f"{len(module):08X}".encode()
     module += text.encode()
     module += bytes(-len(module) % 4)
@@ -1189,6 +1271,7 @@ def main() -> int:
     game = load_game(args.map, args.natives, args.sites)
     if args.dol and args.rel:
         game.image = load_image(args.dol, args.rel)
+        game.unused = find_unused(game)
     plans, refused = convert(codes, game)
 
     for p in plans:
