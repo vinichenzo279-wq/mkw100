@@ -263,6 +263,10 @@ function Copy-Runtime([string]$Stage, [string]$ExeName, [string]$StageName = '')
         New-Item -ItemType Directory -Force (Join-Path $Stage 'rank_icons') | Out-Null
         Get-ChildItem -LiteralPath $icons -File | Copy-Item -Destination (Join-Path $Stage 'rank_icons') -Force
     }
+    # What a new, empty NAND is filled with; without it the game stops at start with "Could not write
+    # to/read from Wii System Memory".
+    $bootstrap = Join-Path $native 'wii_bootstrap'
+    if (Test-Path -LiteralPath $bootstrap) { Copy-Item -LiteralPath $bootstrap -Destination $Stage -Recurse -Force }
     # Runtime assets (the HUD speedometer's layout), mounted over the disc from mkw100_assets\.
     $assets = Join-Path $Repo 'runtime\assets\mkw100\MKW100'
     if (Test-Path -LiteralPath $assets) {
