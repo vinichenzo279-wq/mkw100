@@ -42,6 +42,7 @@ struct RuntimeUserConfig {
     std::optional<bool> localVsAdaptiveFps;
     std::optional<bool> localVsInstantBoxes;
     std::optional<std::string> localVsCpuSkins;          // base game: "off", "retro_rewind", "character_expansion"
+    std::optional<std::string> localVsCpuMiis;           // base game: "none", "some", "all" (mii_racers.cpp)
     std::optional<std::string> skinsRetroRewind;         // [paths] a Retro Rewind Character (or RetroRewind6) folder
     std::optional<std::string> skinsCharacterExpansion;  // [paths] the same from Character Expansion
     std::optional<bool> localVsMyStuff;                  // replacement files from the My Stuff folder (default true)
@@ -524,6 +525,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsAdaptiveFps = FindConfigValue<bool>(document, "local_vs", "adaptive_30fps");
     config.localVsInstantBoxes = FindConfigValue<bool>(document, "local_vs", "instant_boxes");
     config.localVsCpuSkins = FindConfigValue<std::string>(document, "local_vs", "cpu_skins");
+    config.localVsCpuMiis = FindConfigValue<std::string>(document, "local_vs", "cpu_miis");
     config.skinsRetroRewind = FindConfigValue<std::string>(document, "paths", "skins_retro_rewind");
     config.skinsCharacterExpansion = FindConfigValue<std::string>(document, "paths", "skins_character_expansion");
     config.localVsMyStuff = FindConfigValue<bool>(document, "local_vs", "my_stuff");

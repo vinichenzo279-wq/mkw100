@@ -36,6 +36,7 @@
 #include "boot_race.h"
 #include "hle/custom_messages.h"
 #include "hle/gecko_codes.h"
+#include "hle/mii_racers.h"
 #include "guest_abi/player_slots.h"
 #include "guest_function_imports.h"
 #include "local_vs.h"
@@ -2818,6 +2819,7 @@ extern "C" void Netplay_NameBalloonInfo_807f0044(CpuContext* ctx) {
     }
     constexpr uint32_t kCharaNamePane = 0x808A9F56;  // "chara_name"
     NetplayRacerNameOnPane(ctx, balloon, kCharaNamePane, racer, "name balloon");
+    MiiRacers::NameOnPane(ctx, balloon, kCharaNamePane, racer);
     TeamUiBalloonTint(ctx, balloon, racer);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F0044, Netplay_NameBalloonInfo_807f0044, "Netplay_NameBalloonInfo_807f0044");
