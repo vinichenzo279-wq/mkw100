@@ -40,8 +40,10 @@ public sealed class ArrayOverflowSites
     public const string TraceTruncHelper = "MKW100_TraceTrunc";
     public const string WideTruncHelper = "MKW100_WideTrunc";
     public const string WideForgetHelper = "MKW100_WideForget";
+    public const string KartScratchHelper = "MKW100_KartScratch";
+    public const string KartScratchBackHelper = "MKW100_KartScratchBack";
 
-    public enum SiteKind { Scale, Step, Index, ObjAdd, CmpImm, SByte, LoadHook, IndexB, IndexAdd, WByte, WTrunc, WClear }
+    public enum SiteKind { Scale, Step, Index, ObjAdd, CmpImm, SByte, LoadHook, IndexB, IndexAdd, WByte, WTrunc, WClear, Scratch }
 
     /// <param name="Offset">scale/step: byte offset from the instance. index: the table's address.</param>
     /// <param name="Shadow">index only: where elements 12.. of the table live.</param>
@@ -147,7 +149,7 @@ public sealed class ArrayOverflowSites
         string Fail(string why) =>
             throw new InvalidOperationException($"array site 0x{ins.Address:X8} ({ins.Mnemonic}): {why}");
 
-        if (site.Kind is SiteKind.WByte or SiteKind.WClear)
+        if (site.Kind is SiteKind.WByte or SiteKind.WClear or SiteKind.Scratch)
             return ir;  // RewriteWide, after the player slot rewrite
         if (site.Kind == SiteKind.WTrunc)
         {
@@ -420,6 +422,8 @@ public sealed class ArrayOverflowSites
         var listed = known && site!.Kind == SiteKind.WByte;
         if (known && site!.Kind == SiteKind.WClear)
             return RewriteClear(ins, ir);
+        if (known && site!.Kind == SiteKind.Scratch)
+            return RewriteScratch(ins, ir);
         if (!listed && !TraceWide && !TraceTrunc)
             return ir;
         var at = -1;
@@ -512,6 +516,31 @@ public sealed class ArrayOverflowSites
             IrValue.Register(first.Address.Base), IrValue.Imm(first.Address.Offset), IrValue.Imm(size)
         }));
         return result;
+    }
+
+    /// <summary>
+    /// scratch: `addi`, or a load or store with a displacement, on memory the karts' update code keeps at a
+    /// fixed address between two calls (runtime/src/hle/kart_loops.cpp): on a thread that runs karts next to
+    /// the game's own, it uses that thread's copy. `addi` gets the copy's address; around a load or store
+    /// the base register is moved there and put back.
+    /// </summary>
+    private static IReadOnlyList<IrInstruction> RewriteScratch(PpcInstruction ins, IReadOnlyList<IrInstruction> ir)
+    {
+        var op = (int)(ins.Word >> 26);
+        var rd = $"r{(ins.Word >> 21) & 31}";
+        var ra = $"r{(ins.Word >> 16) & 31}";
+        static IrCall Move(string register, string helper) => new(register, helper, new[] { IrValue.Register(register) });
+        if (op == 14 && ra != "r0")
+            return ir.Append(Move(rd, KartScratchHelper)).ToArray();
+        // lwz lbz stw stb lhz lha sth lfs lfd stfs stfd: the forms that leave the base register alone.
+        if (op is not (32 or 34 or 36 or 38 or 40 or 42 or 44 or 48 or 50 or 52 or 54) || ra == "r0")
+            throw new InvalidOperationException($"array site 0x{ins.Address:X8} ({ins.Mnemonic}): scratch needs addi or a plain load or store");
+        var isIntegerStore = op is 36 or 38 or 44;
+        if (isIntegerStore && rd == ra)
+            throw new InvalidOperationException($"array site 0x{ins.Address:X8} ({ins.Mnemonic}): scratch cannot store its own base");
+        var overwritesBase = op is 32 or 34 or 40 or 42 && rd == ra;
+        var moved = new IrInstruction[] { Move(ra, KartScratchHelper) }.Concat(ir);
+        return (overwritesBase ? moved : moved.Append(Move(ra, KartScratchBackHelper))).ToArray();
     }
 
     /// <summary>The source register of an instruction that keeps only a value's low byte, else null.</summary>
@@ -607,7 +636,8 @@ public sealed class ArrayOverflowSites
                 "wbyte" => SiteKind.WByte,
                 "wtrunc" => SiteKind.WTrunc,
                 "wclear" => SiteKind.WClear,
-                _ => throw Bad("kind must be scale, step, index, indexb, indexadd, objadd, cmpimm, sbyte, wbyte, wtrunc, wclear or loadhook")
+                "scratch" => SiteKind.Scratch,
+                _ => throw Bad("kind must be scale, step, index, indexb, indexadd, objadd, cmpimm, sbyte, wbyte, wtrunc, wclear, scratch or loadhook")
             };
             var shadowed = kind is SiteKind.Index or SiteKind.IndexB or SiteKind.IndexAdd or SiteKind.ObjAdd;
             if (fields.Length != (shadowed ? 6 : 5))

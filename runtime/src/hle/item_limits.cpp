@@ -15,6 +15,7 @@
 // is scaled by the same factor: at 100 players 2,500 frames, about 42 seconds. A gameplay choice:
 // the game has no data for 13+ players. Up to 12 players everything runs unchanged.
 
+#include "kart_workers.h"
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "hle/mod_build.h"
@@ -131,18 +132,26 @@ uint32_t NextFieldRoll() {
 }
 } // namespace
 
+void KartLoops_Decides(bool on);  // kart_loops.cpp: the roulette looks at all karts
+static void ItemSlot_Decide(CpuContext* ctx) {
+    KartLoops_Decides(true);
+    MKW_GUEST_NEXT(807BB42C)(ctx);
+    KartLoops_Decides(false);
+}
+
 // ItemSlotData::DecideItem(this, boxType, position, isHuman, hasTriple, player) -> ItemId.
 extern "C" void ItemSlot_DecideItem_807bb42c(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): in the game's order
     const uint32_t players = ItemPlayerCount();
     const CpuContext entry = *ctx;
-    MKW_GUEST_NEXT(807BB42C)(ctx);
+    ItemSlot_Decide(ctx);
     if (const uint32_t item = Chaos::ItemFor(ctx->gpr[3]); item != ctx->gpr[3] || Chaos::OnlyItem() >= 0) { ctx->gpr[3] = item; return; }
     if (!kRarerFieldItems || players <= kItemStockPlayers) return;
     const double keep = std::sqrt(double(kItemStockPlayers) / double(players));
     for (int retry = 0; retry < 4 && IsFieldItemId(ctx->gpr[3]); ++retry) {
         if (double(NextFieldRoll()) / 4294967296.0 < keep) return;
         *ctx = entry;
-        MKW_GUEST_NEXT(807BB42C)(ctx);
+        ItemSlot_Decide(ctx);
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807BB42C, ItemSlot_DecideItem_807bb42c, "ItemSlot_DecideItem_807bb42c");

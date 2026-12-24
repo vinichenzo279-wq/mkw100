@@ -15,6 +15,7 @@
 #include "guest_abi/wide_bytes.h"
 #include "guest_function_imports.h"
 #include "hle/netplay.h"
+#include "kart_workers.h"
 #include "memory.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
@@ -282,7 +283,10 @@ REGISTER_NATIVE_WRAPPER_AS(0x80214770, Chaos_CameraMatrix_80214770, "Chaos_Camer
 
 // Kart::Damage::SetDamage(this, kind, ...)
 extern "C" void Chaos_SetDamage_805675dc(CpuContext* ctx) {
-    if (ChaosIs(Chaos::kRandomHits)) ctx->gpr[4] = ChaosRandom() % 18;
+    if (ChaosIs(Chaos::kRandomHits)) {
+        KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): in the game's order
+        ctx->gpr[4] = ChaosRandom() % 18;
+    }
     MKW_GUEST_NEXT(805675DC)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805675DC, Chaos_SetDamage_805675dc, "Chaos_SetDamage_805675dc");
