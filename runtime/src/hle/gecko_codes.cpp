@@ -5,6 +5,7 @@
 //     the translator compiled at that place (Hook, and plain writes at a run-time patch site:
 //     RecompMod::IsRuntimePatchWord). Any other write into translated code is refused: nothing here
 //     could run it. The code is then switched off, and the log says which and why;
+//   * past 12 racers "is this a pointer into MEM1" also accepts MEM2 (BigGrid);
 //   * an address that is not memory switches the code off too, where a console would crash.
 
 #include "hle/gecko_codes.h"
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -92,6 +94,12 @@ void Write(uint32_t address, uint32_t size, uint32_t value) {
     if (size == 4) Memory::Write32(address, value);
     else if (size == 2) Memory::Write16(address, uint16_t(value));
     else Memory::Write8(address, uint8_t(value));
+}
+
+// More racers than the game was made for: MKW100 then keeps larger tables elsewhere.
+bool BigGrid() {
+    const uint32_t karts = Memory::Read32(0x809C18F8);  // Kart::Manager*, u8 player count at +0x24
+    return IsMemory(karts, 0x28) && Memory::Read8(karts + 0x24) > 12;
 }
 
 uint32_t Register(uint32_t n) { return kRegisters + 4 * (n & 15); }
@@ -240,6 +248,10 @@ void Run(CpuContext* ctx, const Code& code) {
                 if (type == 0xCE) {
                     const uint32_t half = base >> 16;
                     met = half >= b >> 16 && half < (b & 0xFFFF);
+                    // "Is this a pointer into MEM1", asked of the game's tables: past 12 racers
+                    // some of them are in MEM2, where a console never has them.
+                    if (b >> 16 == 0x8000 && (b & 0xFFFF) <= 0x8180 && half >= 0x9000 && half < 0x9800)
+                        met = BigGrid();
                 } else {
                     uint32_t left, right;
                     if (type <= 0x26) {
@@ -429,22 +441,36 @@ void Run(CpuContext* ctx, const Code& code) {
     }
 }
 
-// DIAG MKW100_TEST_GECKO_DUMP=ADDRESS:WORDS (hex:decimal): logs these words every 10 s of game frames,
-// at most 60 times (scripts/mkw100/check_gecko_run.py compares them with what the test codes should do).
+// DIAG MKW100_TEST_GECKO_DUMP=ADDRESS[>OFFSET...]:WORDS (hex, words decimal; ">" follows the pointer
+// there): logs these words every 10 s of game frames, at most 60 times. Several, split by commas.
+// scripts/mkw100/check_gecko_run.py compares them with what the test codes should do.
 void TestDump() {
     static const char* const text = std::getenv("MKW100_TEST_GECKO_DUMP");
-    static uint32_t address = 0, words = 0;
-    static const bool on = text && std::sscanf(text, "%x:%u", &address, &words) == 2 && words <= 64;
     static uint32_t frame = 0, dumps = 0;
-    if (!on || ++frame % 600 != 0 || dumps >= 60 || !Memory::Contains(address, words * 4)) return;
+    if (!text || ++frame % 600 != 0 || dumps >= 60) return;
     ++dumps;
-    std::string line;
-    for (uint32_t i = 0; i < words; ++i) {
-        char word[12];
-        std::snprintf(word, sizeof(word), " %08X", Memory::Read32(address + 4 * i));
-        line += word;
+    for (const char* at = text; *at;) {
+        char* end = nullptr;
+        uint32_t address = uint32_t(std::strtoul(at, &end, 16));
+        while (*end == '>' && IsMemory(address, 4))
+            address = Memory::Read32(address) + uint32_t(std::strtoul(end + 1, &end, 16));
+        if (*end != ':') {
+            RT_LOGF("gecko", "test: no memory on the way at 0x%08X\n", address);
+            end += std::strcspn(end, ":,");
+        }
+        const uint32_t words = *end == ':' ? uint32_t(std::strtoul(end + 1, &end, 10)) : 0;
+        if (words != 0 && words <= 64 && IsMemory(address, words * 4)) {
+            std::string line;
+            for (uint32_t i = 0; i < words; ++i) {
+                char word[12];
+                std::snprintf(word, sizeof(word), " %08X", Memory::Read32(address + 4 * i));
+                line += word;
+            }
+            RT_LOGF("gecko", "test %08X:%s\n", address, line.c_str());
+        }
+        if (*end != ',') break;
+        at = end + 1;
     }
-    RT_LOGF("gecko", "test %08X:%s\n", address, line.c_str());
 }
 
 } // namespace

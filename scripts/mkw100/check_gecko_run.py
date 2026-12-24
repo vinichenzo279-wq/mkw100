@@ -14,6 +14,8 @@ def main() -> int:
     log = Path(sys.argv[1]).read_text("utf-8", "replace")
     memory: dict[int, int] = {}
     first: dict[int, int] = {}
+    if "damaged" in log:
+        print("the runtime could not read the built-in lists")
     for address, words in re.findall(r"\[gecko\] test ([0-9A-F]{8}):((?: [0-9A-F]{8})+)", log):
         for i, word in enumerate(words.split()):
             memory[int(address, 16) + 4 * i] = int(word, 16)

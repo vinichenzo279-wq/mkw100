@@ -60,7 +60,7 @@ controller (`28348200`) work with your normal controller. A code's notes often g
 | Hooks found by a search or a checksum (`F6`, `F2`, `F4`) | yes, looked up in your game when it is built |
 | Code written into free memory while the game runs | no: MKW100 can't run code that didn't exist when it was built |
 | Hooks at a place only known while the game runs | no, for the same reason |
-| Changes inside a function MKW100 replaces with its own | no: the change would do nothing |
+| Changes inside a function MKW100 replaces with its own, or console code only those used (the GameCube controller driver) | no: the change would do nothing |
 
 A code is taken whole or left out whole, never in part. If two codes change the same place in different
 ways, the first one in your list is kept and the other is left out; the message names both.
@@ -71,12 +71,30 @@ Counted on two public lists of PAL codes (December 2026):
 
 | List | Complete codes | Accepted |
 |---|---|---|
-| An old one, mostly from 2009-2012 (RC24's copy) | 133 | 129 (97%) |
+| An old one, mostly from 2009-2012 (RC24's copy) | 133 | 127 (95%) |
 | A current one (RoGamer97's collection) | 153 | 153 (100%) |
 
-Another 84 and 27 codes in them have blanks to fill in. With values filled in, 97% and 98% of all codes
-in the lists are accepted. "Accepted" means that MKW100 can build the code in. It doesn't mean that
-every one was played.
+Another 84 and 27 codes in them have blanks to fill in. With values filled in, 95% and 98% of all codes
+in the lists are accepted. "Accepted" means that MKW100 can build the code in: 388 codes of both lists
+were compiled into one game together. It doesn't mean that every one was played.
+
+### Tested in races
+
+| Test | Result |
+|---|---|
+| No codes, 12 racers | `fa906b50b69477e8` / `f1a83d9a9ca37311`, as main |
+| No codes, 255 racers with items | `99dbedf912f09a68` / `118b389bd3d3f9f2`, as main |
+| MKW100's own test codes (they only write to free memory), 12 and 255 racers | the same results as without codes; every code wrote the right values |
+| No HUD [Anarion] | no HUD in the race, 12 and 255 racers |
+| Crazy Bullet Bill [toonlink444], moved from the American game | on with A+B of a (simulated) GameCube controller; changes the race |
+| Ultimate License Unlocker [mdmwii] | sets its unlock flags in the loaded save |
+| Always have item [Volderbeek] | gives the first 12 racers the item, at 12 and 255 racers |
+| Fully Controllable Bullet Bill [RoGamer97's list] | builds and races finish; not driven by hand |
+
+Known problem: at 255 racers with Crazy Bullet Bill held on all the time (together with the other four),
+121 racers finished and the rest never did. With it off, all 255 finish. At 12 racers all finish with it on.
+
+Real controllers, and playing by hand, are not tested yet.
 
 ## Good to know
 
@@ -84,6 +102,8 @@ every one was played.
   run the same code.
 - **It starts at 12 racers**, because codes were made for 12. You can raise the number in F10. A code
   that loops over the racers will still handle 12, and one that keeps something per racer may then break.
+  Past 12 racers MKW100 keeps some of the game's tables in the console's second memory; a code's check
+  that a pointer is in the first one (`DE000000 80008180`) then accepts both.
 - **Speed and look** may differ from a console where a code depends on the console's timing or hardware.
 - A code that does something impossible while the game runs (a write to a place that is no memory, say)
   is switched off, not the game. `UserData\Logs` has the reason in a `[gecko]` line.
