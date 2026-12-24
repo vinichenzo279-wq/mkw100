@@ -48,6 +48,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <mutex>
 #include <unordered_map>
 
 namespace {
@@ -75,7 +76,9 @@ constexpr uint32_t kCcFadeEffects = 0x806A1B68;     // Effects::Player::FollowFa
 
 // Brake drifting per kart Status this frame (UpdateKartSpeed), for the sparks and the sound.
 std::unordered_map<uint32_t, bool> g_brakeDrifting;
+std::mutex g_brakeDriftingLock;  // karts may run on several threads (kart_loops.cpp)
 bool BrakeDriftingNow(uint32_t status) {
+    const std::lock_guard<std::mutex> lock(g_brakeDriftingLock);
     const auto it = g_brakeDrifting.find(status);
     return it != g_brakeDrifting.end() && it->second;
 }
@@ -202,7 +205,10 @@ extern "C" void Cc200_UpdateKartSpeed_8057ab68(CpuContext* ctx) {
     const uint32_t ret = ctx->gpr[3];
     const uint32_t status = Memory::Read32(Memory::Read32(movement) + 0x4);  // pointers->kartStatus
     const bool braking = status != 0 && Cc200IsBrakeDrifting(ctx, status);
-    if (status != 0) g_brakeDrifting[status] = braking;
+    if (status != 0) {
+        const std::lock_guard<std::mutex> lock(g_brakeDriftingLock);
+        g_brakeDrifting[status] = braking;
+    }
     if (braking) Memory::WriteFloat32(movement + 0x30, kCcBrakeDriftAccel);
     ctx->gpr[3] = ret;
     ctx->lr = lr;

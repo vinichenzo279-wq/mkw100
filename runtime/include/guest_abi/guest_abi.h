@@ -19,5 +19,6 @@
 #include "guest_abi/dispatch.h"
 #include "guest_abi/array_overflow.h"
 #include "guest_abi/wide_bytes.h"
+#include "guest_abi/kart_scratch.h"
 #include "guest_abi/player_slots.h"
 #include "guest_abi/runtime_patch.h"

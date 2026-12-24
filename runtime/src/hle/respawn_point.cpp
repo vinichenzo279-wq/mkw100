@@ -19,6 +19,7 @@
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "guest_abi/wide_bytes.h"
+#include "kart_workers.h"
 #include "memory.h"
 #include "start_grid.h"
 
@@ -73,6 +74,7 @@ uint32_t PickRespawnPlace(CpuContext* ctx, uint32_t holder, RespawnPoint*& point
 } // namespace
 
 extern "C" void JGPT_GetPosition_8051896c(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): places are given out in the game's order
     // u8 player id, 0xFF none. Past 255 racers 0xFF is racer 255 (a none id then takes pair 3).
     const uint32_t player = WideBytes::Racer(ctx->gpr[5]);
     static const bool twelve = std::getenv("MKW100_TEST_RESPAWN12") != nullptr;

@@ -26,15 +26,24 @@
 //   +0x14 s16 high point  +0x16 s16 low point  +0x18 xMax  +0x1C xMin
 // Flags: 1 kart, 2 item, 4/8 object, 0x10 drivable object, 0x100 recalc every frame,
 // 0x200 intangible, 0x400 active, 0x800 recalc once.
+//
+// Karts on several threads (kart_loops.cpp): the points and the units' boxes only change in Update, which runs outside the kart
+// loops, and when a kart adds or removes a unit. So helper threads search the same index and keep only their results to themselves
+// (Found); adding and removing waits until nobody searches (IndexUse).
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "guest_abi/array_overflow.h"
 #include "guest_abi/player_slots.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "kart_workers.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -65,6 +74,8 @@ constexpr uint32_t kCacheUnit = 0x43C, kCachePoint = 0x440, kCacheRadius = 0x44C
 constexpr uint32_t kUPos = 0x0, kURadius = 0x4, kURange = 0x8, kUFlag = 0xC, kUData = 0x10;
 constexpr uint32_t kUHigh = 0x14, kULow = 0x16, kUXMax = 0x18, kUXMin = 0x1C;
 
+constexpr uint32_t kItemOwner = 0x6C;  // Item::Obj: u8 racer, kept wide past 255
+
 constexpr uint32_t kFlagIntangible = 0x200, kFlagActive = 0x400;
 constexpr uint32_t kFlagRecalc = 0x100, kFlagRecalcOnce = 0x800;
 constexpr uint32_t kIteratorFlags[4] = {0x1, 0x2, 0xC, 0x10};  // kart, item, object, drivable
@@ -82,6 +93,46 @@ struct Manager {
     bool overLogged = false;
 };
 Manager g_mgr;
+
+// What a helper thread's last search found. Null: this thread is the game's, whose results live in the guest object.
+struct Found {
+    std::vector<uint32_t> units;
+    int iterators[4] = {};
+    float point[3] = {}, radius = -1.0f;  // the last sphere asked about, -1: none (the guest object's kCachePoint and so on)
+    uint32_t flag = 0;
+};
+std::array<Found, 32> g_found;
+thread_local Found* t_found = nullptr;
+
+// Searches of a parallel kart loop against changes of the index: a search costs one store to a flag of its own thread.
+struct alignas(64) Searching { std::atomic<bool> on{false}; };
+std::array<Searching, 32> g_searching;
+std::atomic<bool> g_changing{false};
+struct IndexUse {
+    explicit IndexUse(bool change) : thread(KartWorkers::CurrentThread()), change(change) {
+        if (thread < 0) return;
+        if (change) {
+            while (g_changing.exchange(true)) KartWorkers::Relax();
+            for (Searching& other : g_searching) while (other.on.load()) KartWorkers::Relax();
+            return;
+        }
+        for (;;) {
+            g_searching[size_t(thread)].on.store(true);  // seq_cst: either this thread sees the change or the change sees it
+            if (!g_changing.load()) return;
+            g_searching[size_t(thread)].on.store(false);
+            while (g_changing.load()) KartWorkers::Relax();
+        }
+    }
+    ~IndexUse() {
+        if (thread < 0) return;
+        if (change) g_changing.store(false);
+        else g_searching[size_t(thread)].on.store(false, std::memory_order_release);
+    }
+    IndexUse(const IndexUse&) = delete;
+    IndexUse& operator=(const IndexUse&) = delete;
+    int thread;
+    bool change;
+};
 
 uint32_t Unit(int id) { return kPool + uint32_t(id) * kUnitSize; }
 int UnitId(uint32_t unit) { return int((unit - kPool) / kUnitSize); }
@@ -101,6 +152,13 @@ void SetCount(int count) {
 void SetMaxId(int maxId) {
     g_mgr.maxId = maxId;
     W32(g_mgr.guest + kMaxId, uint32_t(maxId));
+}
+
+int ResultCount() { return t_found ? int(t_found->units.size()) : g_mgr.maxId; }
+uint32_t Result(int at) { return t_found ? t_found->units[size_t(at)] : R32(kResults + 4 * uint32_t(at)); }
+void ClearResults() {
+    if (t_found) t_found->units.clear();
+    else SetMaxId(0);
 }
 
 // Called on the first insert after the game's constructor (it inserts two bound units itself).
@@ -125,17 +183,22 @@ void Adopt(uint32_t mgr) {
 bool Ours(uint32_t mgr) { return mgr != 0 && mgr == g_mgr.guest && R32(mgr + kUnitPool) == kPool; }
 
 uint32_t IteratorField(int which) { return g_mgr.guest + kIterators + 4 * uint32_t(which); }
+void SetIterator(int which, int at) {
+    if (t_found) t_found->iterators[which] = at;
+    else W32(IteratorField(which), uint32_t(at));
+}
+int Iterator(int which) { return t_found ? t_found->iterators[which] : int(R32(IteratorField(which))); }
 
 // The next result after `from` with the iterator's flags, or 256.
 void Iterate(int which, int from) {
-    for (int it = from + 1; it < g_mgr.maxId; ++it) {
+    for (int it = from + 1; it < ResultCount(); ++it) {
         if (it == int(kGameMaxUnits)) continue;  // 256 is the end marker
-        if ((R32(R32(kResults + 4 * uint32_t(it)) + kUFlag) & kIteratorFlags[which]) != 0) {
-            W32(IteratorField(which), uint32_t(it));
+        if ((R32(Result(it) + kUFlag) & kIteratorFlags[which]) != 0) {
+            SetIterator(which, it);
             return;
         }
     }
-    W32(IteratorField(which), kGameMaxUnits);
+    SetIterator(which, int(kGameMaxUnits));
 }
 
 void ResetIterators() {
@@ -143,9 +206,9 @@ void ResetIterators() {
 }
 
 uint32_t GetNext(int which) {
-    const int it = int(R32(IteratorField(which)));
-    if (it == int(kGameMaxUnits) || it < 0 || it >= g_mgr.maxId) return 0;
-    const uint32_t unit = R32(kResults + 4 * uint32_t(it));
+    const int it = Iterator(which);
+    if (it == int(kGameMaxUnits) || it < 0 || it >= ResultCount()) return 0;
+    const uint32_t unit = Result(it);
     Iterate(which, it);
     return R32(unit + kUData);
 }
@@ -328,11 +391,16 @@ void Calc() {
 }
 
 void AddResult(uint32_t unit) {
+    if (t_found) {
+        t_found->units.push_back(unit);
+        return;
+    }
     W32(kResults + 4 * uint32_t(g_mgr.maxId), unit);
     SetMaxId(g_mgr.maxId + 1);
 }
 
 void SearchUnit(uint32_t unit, uint32_t flag) {
+    const IndexUse use(false);
     Manager& m = g_mgr;
     if ((R32(unit + kUFlag) & kFlagActive) == 0) return;
     int highIdx = RPoint(unit + kUHigh), lowIdx = RPoint(unit + kULow);
@@ -345,10 +413,15 @@ void SearchUnit(uint32_t unit, uint32_t flag) {
     const float zHigh = pz + radius, zLow = pz - radius, xHigh = px + radius, xLow = px - radius;
     const int maxIdx = m.count - 1;
 
-    SetMaxId(0);
-    W32(m.guest + kCacheUnit, unit);
-    WF(m.guest + kCacheRadius, -1.0f);
-    W32(m.guest + kCacheFlag, flag);
+    ClearResults();
+    if (t_found) {
+        t_found->radius = -1.0f;
+        t_found->flag = flag;
+    } else {
+        W32(m.guest + kCacheUnit, unit);
+        WF(m.guest + kCacheRadius, -1.0f);
+        W32(m.guest + kCacheFlag, flag);
+    }
 
     while (highIdx > 0 && m.high[highIdx - 1].z >= lowZ) --highIdx;
     while (lowIdx < maxIdx && m.low[lowIdx + 1].z <= highZ) ++lowIdx;
@@ -369,7 +442,7 @@ void SearchUnit(uint32_t unit, uint32_t flag) {
             if (oz + r < zLow || oz - r > zHigh) continue;
             if (ox + r < xLow || ox - r > xHigh) continue;
             AddResult(other);
-            if (m.maxId == int(kMaxUnits)) break;
+            if (ResultCount() == int(kMaxUnits)) break;
         }
         if (lowIdx == 0) break;
     }
@@ -377,16 +450,25 @@ void SearchUnit(uint32_t unit, uint32_t flag) {
 }
 
 void SearchSphere(float radius, uint32_t posAddr, uint32_t flag) {
+    const IndexUse use(false);
     Manager& m = g_mgr;
     const float px = RF(posAddr), py = RF(posAddr + 4), pz = RF(posAddr + 8);
     const float zHigh = pz + radius, zLow = pz - radius, xHigh = px + radius, xLow = px - radius;
-    SetMaxId(0);
-    W32(m.guest + kCacheUnit, 0);
-    WF(m.guest + kCachePoint, px);
-    WF(m.guest + kCachePoint + 4, py);
-    WF(m.guest + kCachePoint + 8, pz);
-    WF(m.guest + kCacheRadius, radius);
-    W32(m.guest + kCacheFlag, flag);
+    ClearResults();
+    if (t_found) {
+        t_found->point[0] = px;
+        t_found->point[1] = py;
+        t_found->point[2] = pz;
+        t_found->radius = radius;
+        t_found->flag = flag;
+    } else {
+        W32(m.guest + kCacheUnit, 0);
+        WF(m.guest + kCachePoint, px);
+        WF(m.guest + kCachePoint + 4, py);
+        WF(m.guest + kCachePoint + 8, pz);
+        WF(m.guest + kCacheRadius, radius);
+        W32(m.guest + kCacheFlag, flag);
+    }
 
     int highIdx = 0, lowIdx = 0;
     for (int i = m.count - 1;;) {
@@ -405,13 +487,80 @@ void SearchSphere(float radius, uint32_t posAddr, uint32_t flag) {
             const uint32_t uflag = R32(unit + kUFlag);
             if ((uflag & flag) == 0 || (uflag & kFlagIntangible) != 0) continue;
             AddResult(unit);
-            if (m.maxId == int(kMaxUnits)) break;
+            if (ResultCount() == int(kMaxUnits)) break;
         }
         if (lowIdx == 0) break;
     }
 }
 
 } // namespace
+
+// Karts on several threads (kart_loops.cpp): a helper thread's searches keep their results to themselves.
+void EntityManager_OwnResults(int thread, bool on) {
+    t_found = on ? &g_found[size_t(thread)] : nullptr;
+    if (!on) return;
+    t_found->units.clear();
+    std::fill(std::begin(t_found->iterators), std::end(t_found->iterators), int(kGameMaxUnits));
+    t_found->radius = -1.0f;
+}
+
+// Which karts a parallel loop has to keep in order. units: each kart's own unit, 0 without one. The searches only look at a kart or
+// object whose box, as Update left it, overlaps the searching kart's, so these are all the pairs that can touch:
+//  - two karts with overlapping boxes, unless both pass through others (FarPairs_Units);
+//  - karts whose boxes overlap the same item or course object: each waits for its predecessor there, which is enough, as that one
+//    waits for its own. Not at drivable course parts: whoever finds one waits for all karts before it (GetNextObjectKCL below);
+//  - a kart whose box overlaps an item's and the kart that item belongs to.
+// A pair (a, b) means b waits for a, a < b.
+void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std::pair<uint32_t, uint32_t>>& pairs) {
+    struct Box { float x0, x1, z0, z1; int32_t kart; bool through; uint32_t item; };  // kart: -1 for anything else; item: Item::Obj
+    static std::vector<Box> boxes;
+    static std::vector<int32_t> kartOf;
+    static std::vector<std::pair<uint32_t, uint32_t>> touch;  // object box, kart
+    pairs.clear(); boxes.clear(); touch.clear();
+    Manager& m = g_mgr;
+    if (m.guest == 0) return;
+    kartOf.assign(kMaxUnits, -1);
+    for (size_t k = 0; k < units.size(); ++k) if (units[k] != 0) kartOf[size_t(UnitId(units[k]))] = int32_t(k);
+    for (int i = 0; i < m.count; ++i) {
+        const LowPoint& l = m.low[i];
+        const uint32_t unit = Unit(l.unitId);
+        const int32_t kart = kartOf[size_t(l.unitId)];
+        const uint32_t flag = R32(unit + kUFlag);
+        if (kart < 0 && (flag & 0xF) == 0) continue;  // the two bounds, drivable course parts
+        boxes.push_back({RF(unit + kUXMin), RF(unit + kUXMax), l.z, m.high[l.highPoint].z, kart, FarPairs_Units(uint32_t(l.unitId)) != nullptr,
+                         kart < 0 && (flag & kIteratorFlags[1]) != 0 ? R32(unit + kUData) : 0});
+    }
+    std::sort(boxes.begin(), boxes.end(), [](const Box& a, const Box& b) { return a.x0 < b.x0; });
+    // Boxes that may still overlap the next ones; karts that pass through each other apart, as there can be thousands in one heap.
+    static std::vector<uint32_t> open[2];
+    open[0].clear();
+    open[1].clear();
+    for (uint32_t i = 0; i < boxes.size(); ++i) {
+        const Box& b = boxes[i];
+        for (int through = 0; through < (b.through ? 1 : 2); ++through) {
+            size_t keep = 0;
+            for (const uint32_t o : open[through]) {
+                const Box& a = boxes[o];
+                if (a.x1 < b.x0) continue;
+                open[through][keep++] = o;
+                if (a.z1 < b.z0 || a.z0 > b.z1) continue;
+                if (a.kart >= 0 && b.kart >= 0) pairs.emplace_back(std::min(a.kart, b.kart), std::max(a.kart, b.kart));
+                else if (a.kart >= 0) touch.emplace_back(i, uint32_t(a.kart));
+                else if (b.kart >= 0) touch.emplace_back(o, uint32_t(b.kart));
+            }
+            open[through].resize(keep);
+        }
+        open[b.through ? 1 : 0].push_back(i);
+    }
+    std::sort(touch.begin(), touch.end());
+    for (size_t i = 0; i < touch.size(); ++i) {
+        const auto [box, kart] = touch[i];
+        if (i > 0 && touch[i - 1].first == box && touch[i - 1].second != kart) pairs.emplace_back(touch[i - 1].second, kart);
+        if (boxes[box].item == 0) continue;
+        const uint32_t owner = WideBytes::Read(boxes[box].item + kItemOwner);
+        if (owner < units.size() && owner != kart) pairs.emplace_back(std::min(owner, kart), std::max(owner, kart));
+    }
+}
 
 // EntityManager::__ct: the game allocates and inserts its two bound units; the first insert
 // adopts the new instance (Insert below).
@@ -439,6 +588,8 @@ extern "C" void EntityManager_InsertEntity_80786134(CpuContext* ctx) {
     // MKW100_TEST_GAME_ENTITIES (tests only): keep the game's own 256-unit manager.
     static const bool gameEntities = std::getenv("MKW100_TEST_GAME_ENTITIES") != nullptr;
     if (gameEntities) { MKW_GUEST_NEXT(80786134)(ctx); return; }
+    KartWorkers::WaitForEarlier();  // units are numbered in the order they come
+    const IndexUse use(true);
     if (!Ours(mgr)) Adopt(mgr);
     ctx->gpr[3] = Insert(float(ctx->fpr[1].d), float(ctx->fpr[2].d), ctx->gpr[4], ctx->gpr[5], ctx->gpr[6]);
 }
@@ -450,6 +601,8 @@ extern "C" void EntityManager_RemoveEntity_80786578(CpuContext* ctx) {
     if (!Ours(mgr)) { MKW_GUEST_NEXT(80786578)(ctx); return; }
     const uint32_t unit = R32(slot);
     if (unit == 0 || (R32(unit + kUFlag) & kFlagActive) == 0) return;
+    KartWorkers::WaitForEarlier();
+    const IndexUse use(true);
     Remove(unit);
     W32(slot, 0);
 }
@@ -493,8 +646,32 @@ REGISTER_NATIVE_WRAPPER_AS(0x80785E5C, EntityManager_GetNext_80785e5c, "EntityMa
 extern "C" void EntityManager_GetNext_80785ec4(CpuContext* ctx) {
     if (!Ours(ctx->gpr[3])) { MKW_GUEST_NEXT(80785EC4)(ctx); return; }
     ctx->gpr[3] = GetNext(3);
+    // Such a course part keeps notes from one collision question to the next, and karts can move it.
+    if (ctx->gpr[3] != 0) KartWorkers::WaitForEarlier();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80785EC4, EntityManager_GetNext_80785ec4, "EntityManager_GetNext_80785ec4");
+
+// UpdateIndexes: the iterators from the start again.
+extern "C" void EntityManager_UpdateIndexes_80785f2c(CpuContext* ctx) {
+    if (!Ours(ctx->gpr[3])) { MKW_GUEST_NEXT(80785F2C)(ctx); return; }
+    ResetIterators();
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80785F2C, EntityManager_UpdateIndexes_80785f2c, "EntityManager_UpdateIndexes_80785f2c");
+
+// IsPrepared(this, f1 radius, r4 pos, r5 flag): whether the last sphere search covers this one. Only a helper thread of a kart loop
+// has it here, everything else keeps the game's.
+#pragma float_control(push)  // the runtime is built with -ffast-math; this must round as the game does
+#pragma float_control(precise, on)
+extern "C" void EntityManager_IsPrepared_80786e60(CpuContext* ctx) {
+    if (!t_found || !Ours(ctx->gpr[3])) { MKW_GUEST_NEXT(80786E60)(ctx); return; }
+    const Found& f = *t_found;
+    const float room = f.radius - float(ctx->fpr[1].d);
+    const uint32_t pos = ctx->gpr[4];
+    ctx->gpr[3] = f.radius != -1.0f && (f.flag | ctx->gpr[5]) == f.flag && std::fabs(RF(pos) - f.point[0]) <= room &&
+                  std::fabs(RF(pos + 8) - f.point[2]) <= room;
+}
+#pragma float_control(pop)
+REGISTER_NATIVE_WRAPPER_AS(0x80786E60, EntityManager_IsPrepared_80786e60, "EntityManager_IsPrepared_80786e60");
 
 // FindEntitiesCloseToEntity(this, r4 unit, r5 flag)
 extern "C" void EntityManager_FindCloseToEntity_807868c0(CpuContext* ctx) {

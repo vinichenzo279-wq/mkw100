@@ -15,6 +15,7 @@
 // not a reconstruction: the game has no data for 13+ players. Up to 12 players the game's own remap
 // runs unchanged.
 
+#include "kart_workers.h"
 #include "abi_bridge.h"
 #include "hle/mod_build.h"
 #include "local_vs.h"
@@ -122,6 +123,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x807BAD20, ItemSlotTable_Remap_807bad20, "ItemSlotTa
 // Under a mod overlay, past 12 players the position is mapped to the row the item tables use for
 // it. The base game's own function is left alone.
 extern "C" void ItemSlotTable_DecideRouletteItem_807bb8d0(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): in the game's order
     static const bool overlaid = GuestFunctions::NextTranslation(MKW_GADDR(807BB8D0)) !=
                                  GuestFunctions::BaseTranslation(MKW_GADDR(807BB8D0));
     const uint32_t count = Memory::Read32(ctx->gpr[3] + kPlayerCountOffset);

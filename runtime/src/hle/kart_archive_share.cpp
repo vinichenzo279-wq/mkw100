@@ -43,6 +43,7 @@
 #include "guest_function_imports.h"
 #include "guest_abi/array_overflow.h"
 #include "guest_abi/wide_bytes.h"
+#include "kart_workers.h"
 #include "memory.h"
 #include "runtime_log.h"
 
@@ -290,6 +291,9 @@ bool GivePaint(uint32_t model) {
 
 // Kart::StarAnmMgr::SetModelColorsImpl(this, ModelDirector*): the racer's paint on one model.
 extern "C" void KartShare_SetModelColours_8056be20(CpuContext* ctx) {
+    // Karts may run on several threads (kart_loops.cpp). In the game's order, and before g_lock: this stores colours, which sends the GX
+    // worker a command, and its ring takes commands from one thread at a time.
+    KartWorkers::WaitForEarlier();
     if (WideBytes::Enabled()) {
         const bool paint = Memory::Read32(ctx->gpr[3] + kPaintColour) != kNoPaint;
         uint32_t models[std::size(kDirectorModels)] = {};

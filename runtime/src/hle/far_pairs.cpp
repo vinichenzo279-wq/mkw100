@@ -42,6 +42,7 @@
 #include "runtime_log.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -64,7 +65,7 @@ float Pair_Distance(uint32_t racers) {
 // (entity_manager.cpp), which its pointers have at +0x4C.
 std::vector<uint8_t> g_farUnits(65536);
 std::vector<uint32_t> g_farSet;  // the units set in it
-uint64_t g_pairCalls = 0, g_pairSkipped = 0, g_pairLeftOut = 0;
+std::atomic<uint64_t> g_pairCalls{0}, g_pairSkipped{0}, g_pairLeftOut{0};  // karts may run on several threads
 
 constexpr float kStands = 5.0f;        // slower than this a kart stands
 constexpr uint8_t kStuckAfter = 60;    // frames it has stood
@@ -227,17 +228,17 @@ void FarPairs_Frame(uint32_t mgr) {
 // gets all of them then).
 const uint8_t* FarPairs_Units(uint32_t unit) { return unit < g_farUnits.size() && g_farUnits[unit] ? g_farUnits.data() : nullptr; }
 
-void FarPairs_LeftOut(uint32_t pairs) { g_pairLeftOut += pairs; }
+void FarPairs_LeftOut(uint32_t pairs) { g_pairLeftOut.fetch_add(pairs, std::memory_order_relaxed); }
 
 // From teams.cpp's CheckKartCollision wrapper: r3 Kart::Collision (own kart pointers +4), r4 the
 // other kart (its pointers +0). True: skip the check.
 bool FarPairs_Skip(uint32_t collision, uint32_t other) {
     if (Pair_InRam(other) && Knockout::GoneKart(other)) return true;
     if (g_farSet.empty()) return false;
-    ++g_pairCalls;
+    g_pairCalls.fetch_add(1, std::memory_order_relaxed);
     if (!Pair_InRam(collision) || !Pair_InRam(other)) return false;
     const uint32_t own = Memory::Read32(collision + 4), its = Memory::Read32(other);
     const bool skip = Pair_InRam(own) && Pair_InRam(its) && g_farUnits[Pair_Unit(own)] && g_farUnits[Pair_Unit(its)];
-    g_pairSkipped += skip;
+    if (skip) g_pairSkipped.fetch_add(1, std::memory_order_relaxed);
     return skip;
 }

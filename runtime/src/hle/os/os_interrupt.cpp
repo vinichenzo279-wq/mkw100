@@ -11,6 +11,7 @@
 #include "abi_bridge.h"
 #include "memory.h"
 #include "hle_stubs.h"
+#include "kart_workers.h"
 #include "ppc_runtime.h"
 #include "runtime_log.h"
 #include "os_internal.h"
@@ -50,8 +51,10 @@ inline void UpdateCurrentContextInterruptFlag(bool enabled)
 } // namespace
 
 // Minimal, host-side replacements for early OS interrupt/exception helpers.
+// On a helper thread of a kart loop (kart_loops.cpp) both do nothing: the flag is the game thread's, and nothing interrupts a helper.
 extern "C" int32_t OS__DisableInterrupts_801a65ac()
 {
+    if (KartWorkers::CurrentThread() > 0) return 1;
     const bool previous = g_interrupts_enabled.exchange(false);
     UpdateCurrentContextInterruptFlag(false);
     return previous ? 1 : 0;
@@ -59,6 +62,7 @@ extern "C" int32_t OS__DisableInterrupts_801a65ac()
 
 extern "C" int32_t OS__RestoreInterrupts_801a65d4(int32_t level)
 {
+    if (KartWorkers::CurrentThread() > 0) return 1;
     const bool prev = g_interrupts_enabled.exchange(level != 0);
     UpdateCurrentContextInterruptFlag(level != 0);
     return prev ? 1 : 0;

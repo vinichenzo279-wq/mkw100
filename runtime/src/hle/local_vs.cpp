@@ -1,4 +1,5 @@
 // Local offline VS integration. Guest memory is only touched on the game thread.
+#include "kart_workers.h"
 #include "local_vs.h"
 #include "abi_bridge.h"
 #include "boot_race.h"
@@ -1681,6 +1682,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x807F4A08, LocalVs_Rank_807f4a08, "LocalVs_Rank_807f
 // patch (PAL 80828EDC). Keep the original collision, roulette and sound behavior.
 // Reference: https://mariokartwii.com/showthread.php?tid=2206 (Unnamed, credits Anarion).
 extern "C" void LocalVs_ItemBox_80828cb8(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): in the game's order
     const uint32_t self=ctx->gpr[3];
     // Expanded offline GP, VS and battle (battle arenas have item boxes too).
     const uint32_t rd=Memory::Read32(MKW_GADDR(809BD728));
