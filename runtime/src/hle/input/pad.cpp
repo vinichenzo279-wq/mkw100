@@ -1,4 +1,5 @@
 #include "hle/auto_driver.h"
+#include "hle/gecko_codes.h"
 #include "hle/netplay.h"
 #include "hle_stubs.h"
 #include "memory.h"
@@ -194,6 +195,7 @@ extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
             WritePadStatus(statusPtr + static_cast<uint32_t>(i * PadStatusContract::kGuestStatusSize),
                            statuses[i]);
         }
+        GeckoCodes::NotePads(statuses);
     } catch (const Memory::AccessViolation&) {
         return 0;
     }

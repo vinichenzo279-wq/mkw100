@@ -416,6 +416,8 @@ if ($GeckoCodes) {
         $result = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
         Write-Host "Gecko codes built in: $(@($result.accepted).Count)"
         foreach ($code in @($result.refused)) { Write-Warning "Left out: $($code.name): $($code.reason)" }
+        foreach ($code in @($result.accepted | Where-Object { $_.other_region })) { Write-Warning "Maybe for another region, not PAL: $($code.name)" }
+        foreach ($list in @($result.doubtful_lists)) { Write-Warning "The whole list $list looks like one for another region; MKW100 needs PAL (RMCP01) codes." }
     }
 }
 

@@ -41,8 +41,13 @@ $Name of the code [author]
 **Fill in the blanks first.** Many lists have codes with letters such as `XXXX` or `YYYY`, where you
 choose a button or a value. Replace them as the code's notes say. A code with blanks is left out.
 
-**PAL only.** Codes for the American, Japanese or Korean game change other places. A list that says it
-is for another game is refused, but MKW100 can't tell if the list doesn't say so.
+**PAL only.** Codes for the American, Japanese or Korean game change other places, and many sites list
+the American ones first (`RMCE01`). You need `RMCP01`. A list that says it is for another game is
+refused. If it doesn't say so, MKW100 compares each code with your game and warns when it looks like one
+for another region. It can't tell for every code, so check where your list is from.
+
+**Buttons.** Codes that read a Wii Remote (`283457E2`) need a real Wii Remote. Codes that read a GameCube
+controller (`28348200`) work with your normal controller. A code's notes often give both.
 
 ## Which codes work
 

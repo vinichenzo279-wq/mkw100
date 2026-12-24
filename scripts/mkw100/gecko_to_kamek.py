@@ -740,6 +740,7 @@ class Plan:
     data: list = field(default_factory=list)      # (address, size, value) fixed, unconditional, once at boot
     types: set = field(default_factory=set)
     notes: list = field(default_factory=list)
+    fits: bool | None = None  # fits_game()
 
 
 def analyse(code: Code, game: Game) -> Plan:
@@ -901,7 +902,41 @@ def analyse(code: Code, game: Game) -> Plan:
     for line, words in plan.routines:
         prepare_block(words, MODULE_BASE + 0x1000, game, None, f"the routine at line {line + 1}")
     plan.notes = sorted(set(plan.notes))
+    plan.fits = fits_game(plan, game.image)
+    if plan.fits is False:
+        plan.notes.insert(0, f"WARNING: this may be a code for another region: {OTHER_REGION}")
     return plan
+
+
+OTHER_REGION = ("the instructions it hooks or puts back are not the ones the PAL game has there. "
+                "Check that your list is for PAL (RMCP01)")
+
+
+def fits_game(plan: Plan, image: Image | None) -> bool | None:
+    """Whether the code knows this game's code: a hook mostly repeats the instruction it replaces, and a
+    switch puts it back. None if it does neither. (Of 152 PAL codes and the same codes for the American
+    game, this doubts 6 PAL ones and takes none of the American ones for PAL; half give no answer.)"""
+    if image is None:
+        return None
+    seen = None
+    for address in {w.address & ~3 for w in plan.writes}:
+        here = [w for w in plan.writes if w.address & ~3 == address]
+        words = {w.value for w in here if w.size == 4 and w.kind != "hook" and w.block is None}
+        hooks = [w.block for w in here if w.kind == "hook"]
+        if hooks or len(words) > 1:
+            original = image.word(address)
+            if original in words or any(original in block for block in hooks):
+                return True
+            seen = False
+    return seen
+
+
+def doubtful_lists(plans: list[Plan]) -> list[str]:
+    """Lists where several codes don't fit the PAL game and none does."""
+    by: dict[str, list] = {}
+    for p in plans:
+        by.setdefault(p.code.source, []).append(p.fits)
+    return sorted(s for s, fits in by.items() if fits.count(False) >= 2 and True not in fits)
 
 
 def check_data(a: int, size: int, where: str, reading: bool = False) -> None:
@@ -1161,6 +1196,9 @@ def main() -> int:
     for code, why in refused:
         print(f"REFUSED  {printable(code.name)}: {printable(why)}")
     print(f"{len(plans)} of {len(codes)} code(s) accepted")
+    doubtful = doubtful_lists(plans)
+    for source in doubtful:
+        print(f"WARNING: the whole list {printable(source)} looks like one for another region: {OTHER_REGION}")
     summary = {}
     status = 0
     if not plans:
@@ -1178,7 +1216,9 @@ def main() -> int:
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps({
-            "accepted": [{"name": p.code.name, "source": p.code.source, "types": sorted(p.types), "notes": p.notes} for p in plans],
+            "accepted": [{"name": p.code.name, "source": p.code.source, "types": sorted(p.types), "notes": p.notes,
+                          "other_region": p.fits is False} for p in plans],
+            "doubtful_lists": doubtful,
             "refused": [{"name": c.name, "source": c.source, "reason": why} for c, why in refused],
             **summary}, indent=1), encoding="utf-8")
     return status or (3 if args.strict and refused else 0)

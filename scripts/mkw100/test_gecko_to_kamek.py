@@ -238,6 +238,20 @@ class Building(unittest.TestCase):
         self.assertEqual([p.code.name for p in plans], ["first", "same"])
         self.assertIn('"first"', refused[0][1])
 
+    def test_other_region(self):
+        hook = "C2520000 00000001\n{} 00000000"
+        switch = "20330000 00000001\n04520000 38000001\nE0000000 80008000\n20330000 00000002\n04520000 {}\nE0000000 80008000"
+        self.assertIs(plan(hook.format("38600000")).fits, True)
+        self.assertIs(plan(switch.format("38600000")).fits, True)
+        self.assertIsNone(plan("04520000 60000000").fits)
+        wrong = [code(hook.format("38800000"), "a"), code(switch.format("7C800038"), "b")]
+        plans, _ = g.convert([wrong[0]], game())
+        self.assertIn("another region", plans[0].notes[0])
+        self.assertEqual(g.doubtful_lists(plans), [])
+        both = [g.analyse(c, game()) for c in wrong]
+        self.assertEqual(g.doubtful_lists(both), ["test.txt"])
+        self.assertEqual(g.doubtful_lists(both + [plan(hook.format("38600000"))]), [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

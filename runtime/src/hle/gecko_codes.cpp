@@ -14,6 +14,8 @@
 #include "recomp_mod_loader.h"
 #include "runtime_log.h"
 
+#include <dolphin/pad.h>
+
 #include <bit>
 #include <cstdint>
 #include <cstdio>
@@ -438,6 +440,27 @@ void TestDump() {
 }
 
 } // namespace
+
+void GeckoCodes::NotePads(const PADStatus* statuses) {
+    static const bool present = RecompMod::HasGeckoCodes();
+    if (!present) return;
+    // As the serial interface delivers it: buttons with the 0x80 bit that is always set, then the
+    // sticks and triggers as unsigned bytes (sticks at rest are 0x80).
+    constexpr uint32_t kBuffer = 0x80348200, kStride = 12;
+    for (uint32_t i = 0; i < PAD_CHANMAX; ++i) {
+        const PADStatus& pad = statuses[i];
+        const uint32_t at = kBuffer + i * kStride;
+        const bool here = pad.err == PAD_ERR_NONE;
+        const auto stick = [here](int8_t v) { return uint8_t(here ? int(v) + 128 : 0); };
+        Memory::Write16(at, here ? uint16_t((pad.button & 0x1F7F) | 0x80) : uint16_t(0));
+        Memory::Write8(at + 2, stick(pad.stickX));
+        Memory::Write8(at + 3, stick(pad.stickY));
+        Memory::Write8(at + 4, stick(pad.substickX));
+        Memory::Write8(at + 5, stick(pad.substickY));
+        Memory::Write8(at + 6, here ? pad.triggerL : uint8_t(0));
+        Memory::Write8(at + 7, here ? pad.triggerR : uint8_t(0));
+    }
+}
 
 void GeckoCodes::Frame(CpuContext* ctx) {
     static const bool present = RecompMod::HasGeckoCodes();
