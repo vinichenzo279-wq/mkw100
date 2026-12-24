@@ -22,9 +22,13 @@
 // and, each frame, explodes next to an earlier target that has finished; that check loops over
 // racers 0..11 only, so for earlier targets 12+ it never fires, which loses nothing else.
 
+// With 255 racers the game's walks over the places never end when they find nobody (everybody has finished, or only the thrower is left):
+// the place is counted in a byte, `place <= 255`. ShellFullField below makes the same choice with a counter that ends.
+
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "hle/mod_build.h"
+#include "guest_abi/player_slots.h"
 #include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "runtime_log.h"
@@ -40,6 +44,10 @@ constexpr uint32_t kRaceinfo = 0x809BD730;         // Raceinfo*
 constexpr uint32_t kRaceinfoPlayers = 0xC;         // RaceinfoPlayer** by player id
 constexpr uint32_t kRaceinfoRanking = 0x18;        // u8* player id by place - 1
 constexpr uint32_t kPlayerState = 0x38;            // RaceinfoPlayer: bit 0x2 finished
+constexpr uint32_t kShellPlayerPlace = 0x20;            // RaceinfoPlayer: place
+constexpr uint32_t kShellRacedata = 0x809BD728;         // Racedata*
+constexpr uint32_t kShellTeam = 0xF4;           // a racer's team, from its slot (player_slots.h)
+constexpr uint32_t kShellOwner = 0x6C;             // the thrower
 constexpr uint32_t kShellFlags = 0x78;             // bit 0x8000: no owner
 constexpr uint32_t kShellRetargeted = 0x2ED;       // u8
 
@@ -76,11 +84,45 @@ bool UnownedTarget(uint32_t shell, uint32_t& target) {
     return true;
 }
 
+// The game's own choice for 255 racers, VS with or without teams; false for every other field.
+bool ShellFullField(uint32_t shell, uint32_t& target) {
+    const uint32_t count = WideBytes::Read(kItemPlayerCount);
+    if (count != 255 || Memory::Read8(kItemBattle) != 0) return false;
+    const uint32_t raceinfo = Memory::Read32(kRaceinfo), racedata = Memory::Read32(kShellRacedata);
+    if (!InRam(raceinfo) || !InRam(racedata)) return false;
+    const uint32_t players = Memory::Read32(raceinfo + kRaceinfoPlayers);
+    const uint32_t ranking = Memory::Read32(raceinfo + kRaceinfoRanking);
+    if (!InRam(players) || !InRam(ranking)) return false;
+    const bool retargeted = Memory::Read8(shell + kShellRetargeted) != 0, teams = Memory::Read8(kItemTeams) != 0;
+    const uint32_t owner = (Memory::Read32(shell + kShellFlags) & 0x8000) != 0 ? 12 : WideBytes::Read(shell + kShellOwner);
+    const auto team = [&](uint32_t id) { return Memory::Read32(racedata + MKW100_PlayerSlotOffset(id) + kShellTeam); };
+    uint32_t best = teams ? WideBytes::Read(Memory::Read32(players + 4 * owner) + kShellPlayerPlace) : 0;
+    target = owner;  // nobody found
+    for (uint32_t place = 1; place <= count; ++place) {
+        const uint32_t id = WideBytes::Read(ranking + place - 1);
+        if ((Memory::Read32(Memory::Read32(players + 4 * id) + kPlayerState) & 0x2) != 0 && !retargeted) continue;
+        if (!teams) {
+            if (id == owner && place != 1) continue;
+            target = id;
+            return true;
+        }
+        if (team(id) != team(owner)) {  // the first of another team, else the best of the own one
+            target = id;
+            return true;
+        }
+        if (place < best) {
+            target = id;
+            best = place;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 extern "C" void ObjKouraTogezo_CalcTargetedPlayerId_807ac1a8(CpuContext* ctx) {
     uint32_t target = 0;
-    if (ModBuild::IsKnownItemFever() || !UnownedTarget(ctx->gpr[3], target)) {
+    if (ModBuild::IsKnownItemFever() || (!UnownedTarget(ctx->gpr[3], target) && !ShellFullField(ctx->gpr[3], target))) {
         MKW_GUEST_NEXT(807AC1A8)(ctx);
         return;
     }
