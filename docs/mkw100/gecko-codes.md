@@ -1,0 +1,107 @@
+# Your own Gecko codes
+
+You can build MKW100 with Gecko codes you already have: PAL Mario Kart Wii codes, as you would use them
+on a Wii or in Dolphin. The game with your codes is a separate one in `play-gecko\`. Your normal game in
+`play\` doesn't change, and nothing is on unless you ask for it.
+
+## Adding codes
+
+1. Put your codes in a text file, or put several files in one folder. A folder named `GeckoCodes` in the
+   checkout is a good place: git ignores it. **python** must be on PATH.
+2. Run the installer with that file or folder:
+
+   ```powershell
+   ./Install-MKW100.ps1 -GeckoCodes 'D:\Mods\my-codes.txt'
+   ```
+
+3. Read the end of its output. It says how many codes were built in, and names each code it left out
+   with the reason. `build-logs\gecko_codes.json` holds the same list.
+4. Start **Play-GeckoCodes.cmd**.
+
+The installer remembers the file. **After you change a list, run it again**: codes are translated when
+the game is built, so a new code needs a new build. `-NoGeckoCodes` turns it off. The game with codes
+takes the checkout's one mod slot, like Retro Rewind or Item Fever; use a second clone to have both.
+
+## What a list looks like
+
+These are read:
+
+- **Text lists**: `$Name`, then the code lines, then notes starting with `*`. Lists without `$` work
+  too: a name, the code lines and notes, with an empty line between codes.
+- **Dolphin's `.ini` files**: the `[Gecko]` part. If the file has a `[Gecko_Enabled]` part, only the
+  codes ticked there are used.
+- **`.gct` files**: these hold no names, so codes are called "code at line N".
+
+```
+$Name of the code [author]
+04XXXXXX XXXXXXXX
+*A note
+```
+
+**Fill in the blanks first.** Many lists have codes with letters such as `XXXX` or `YYYY`, where you
+choose a button or a value. Replace them as the code's notes say. A code with blanks is left out.
+
+**PAL only.** Codes for the American, Japanese or Korean game change other places. A list that says it
+is for another game is refused, but MKW100 can't tell if the list doesn't say so.
+
+## Which codes work
+
+| Kind of code | Works |
+|---|---|
+| Changes to the game's code (`04`, `C2`, `C6`, `00`, `02`, `06`, `08`) | yes, built into the game |
+| The same, while a button is held | yes: both versions are built in, and the game switches between them |
+| Changes to data, conditions, pointers, counters, loops, registers (`20`-`2F`, `40`-`4F`, `60`-`69`, `80`-`8D`, `A0`-`AF`, `CC`, `CE`, `E0`, `E2`) | yes, run once per frame as on a console |
+| Routines run every frame (`C0`) | yes |
+| Hooks found by a search or a checksum (`F6`, `F2`, `F4`) | yes, looked up in your game when it is built |
+| Code written into free memory while the game runs | no: MKW100 can't run code that didn't exist when it was built |
+| Hooks at a place only known while the game runs | no, for the same reason |
+| Changes inside a function MKW100 replaces with its own | no: the change would do nothing |
+
+A code is taken whole or left out whole, never in part. If two codes change the same place in different
+ways, the first one in your list is kept and the other is left out; the message names both.
+
+### How many public codes that is
+
+Counted on two public lists of PAL codes (December 2026):
+
+| List | Complete codes | Accepted |
+|---|---|---|
+| An old one, mostly from 2009-2012 (RC24's copy) | 133 | 129 (97%) |
+| A current one (RoGamer97's collection) | 153 | 153 (100%) |
+
+Another 84 and 27 codes in them have blanks to fill in. With values filled in, 97% and 98% of all codes
+in the lists are accepted. "Accepted" means that MKW100 can build the code in. It doesn't mean that
+every one was played.
+
+## Good to know
+
+- **Online play is off** in this game: hosting, joining and the online pages. Every player's game has to
+  run the same code.
+- **It starts at 12 racers**, because codes were made for 12. You can raise the number in F10. A code
+  that loops over the racers will still handle 12, and one that keeps something per racer may then break.
+- **Speed and look** may differ from a console where a code depends on the console's timing or hardware.
+- A code that does something impossible while the game runs (a write to a place that is no memory, say)
+  is switched off, not the game. `UserData\Logs` has the reason in a `[gecko]` line.
+- MKW100 hooks some game functions itself. A code in one of those is built in, and the report carries a
+  note: if such a code acts oddly, that is the first place to look.
+- **Only use lists you trust.** A code can change anything in the game, your save included.
+- Codes belong to their authors. Don't share a game built with them; share the list's address instead.
+
+## For developers
+
+`scripts/mkw100/gecko_to_kamek.py` checks the lists and writes one Kamek chunk for `translate-mod`
+(profile `gecko-codes`, module base `0x81800000`). Hooks and routines become module code, fixed changes
+to game code become Kamek patches, and changes made only at times become run-time patch sites
+(`RuntimePatchSites`). The lists themselves go into the chunk as text, and
+`runtime/src/hle/gecko_codes.cpp` runs them once per frame after the controllers are read. It follows
+the public code handler, except that every code starts with fresh `ba`/`po` and conditions. It never
+writes to translated code that wasn't prepared for it.
+
+Apart from the codes this executable counts as the base game (`RuntimeProduct::IsRetroRewind()` is
+false), so the base game's settings work in it. Tests: `python scripts/mkw100/test_gecko_to_kamek.py`, and in
+the game `gecko-test-codes.txt` with `check_gecko_run.py` (both in `scripts/mkw100`).
+To check a list without building:
+
+```powershell
+python -I scripts/mkw100/gecko_to_kamek.py --codes my-codes.txt --map projects/mkwii/MAP.txt --natives runtime/src --dol Assets/main.dol --rel Assets/StaticR.rel
+```

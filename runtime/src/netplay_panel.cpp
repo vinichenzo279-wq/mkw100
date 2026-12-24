@@ -7,6 +7,7 @@
 #include "hle/netplay.h"
 #include "hle/netplay_relay.h"
 #include "local_vs.h"
+#include "recomp_mod_loader.h"
 #include "runtime_config.h"
 
 #include <imgui.h>
@@ -371,6 +372,8 @@ void Draw() {
         DrawPlayer(state);
         ImGui::Separator();
         if (state.inRoom) DrawRoom(state);
+        else if (RecompMod::HasGeckoCodes())
+            ImGui::TextUnformatted("Online play is off in the game with your own Gecko codes.\nStart the game without them to play online.");
         else DrawHostJoin();
         static const std::string version = Netplay::BuildId();
         ImGui::TextDisabled("Online version %s (everyone in a room needs the same)", version.c_str());

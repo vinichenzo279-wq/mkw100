@@ -33,11 +33,16 @@ param(
     # holding IKWv3\) or its IKWv3 folder. Remembered like -ItemFever; -NoInsaneKart turns it off.
     [string]$InsaneKart,
     [switch]$NoInsaneKart,
+    # Or build the base game with your own PAL Gecko codes and stage it into play-gecko\: a .txt, .ini or
+    # .gct code list, or a folder of them (docs/mkw100/gecko-codes.md). Needs python. Run the installer
+    # again after changing a list. Remembered like -ItemFever; -NoGeckoCodes turns it off.
+    [string]$GeckoCodes,
+    [switch]$NoGeckoCodes,
     [switch]$AllowSourceDependencies,
     [switch]$PreflightOnly
 )
 # Builds MKW100 from this checkout and stages it into play\ (base game) and, optionally, play-rr\
-# (Retro Rewind), play-if\ (Item Fever), play-fkw\ (Formula Kart Wii) or play-ikw\ (Insane Kart Wii).
+# (Retro Rewind), play-if\ (Item Fever), play-fkw\ (Formula Kart Wii), play-ikw\ (Insane Kart Wii) or play-gecko\ (your own Gecko codes).
 # Rerun after every git pull;
 # settings and saves in the play folders are kept.
 $ErrorActionPreference = 'Stop'
@@ -77,9 +82,9 @@ function Resolve-RetroRewindPack([string]$Path) {
 
 if ($NoRetroRewind) {
     $RetroRewind = ''
-} elseif (!$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$SplitScreen8 -and !$InsaneKart -and $saved -and $saved.PSObject.Properties['RetroRewind'] -and $saved.RetroRewind) {
+} elseif (!$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$SplitScreen8 -and !$InsaneKart -and !$GeckoCodes -and $saved -and $saved.PSObject.Properties['RetroRewind'] -and $saved.RetroRewind) {
     $RetroRewind = $saved.RetroRewind
-} elseif (!$RetroRewind -and !$SplitScreen8 -and !$InsaneKart -and $interactive) {
+} elseif (!$RetroRewind -and !$SplitScreen8 -and !$InsaneKart -and !$GeckoCodes -and $interactive) {
     $recorded = Get-RecordedRetroRewind
     if ($recorded) {
         $answer = Read-Host "Also build Retro Rewind from $recorded ? [y/N]"
@@ -102,9 +107,9 @@ function Resolve-ItemFeverPack([string]$Path) {
 
 if ($NoItemFever) {
     $ItemFever = ''
-} elseif (!$ItemFever -and !$RetroRewind -and !$FormulaKart -and !$SplitScreen8 -and !$InsaneKart -and $saved -and $saved.PSObject.Properties['ItemFever'] -and $saved.ItemFever) {
+} elseif (!$ItemFever -and !$RetroRewind -and !$FormulaKart -and !$SplitScreen8 -and !$InsaneKart -and !$GeckoCodes -and $saved -and $saved.PSObject.Properties['ItemFever'] -and $saved.ItemFever) {
     $ItemFever = $saved.ItemFever
-} elseif (!$ItemFever -and !$RetroRewind -and !$FormulaKart -and !$SplitScreen8 -and !$InsaneKart -and $interactive) {
+} elseif (!$ItemFever -and !$RetroRewind -and !$FormulaKart -and !$SplitScreen8 -and !$InsaneKart -and !$GeckoCodes -and $interactive) {
     $ItemFever = Read-Host 'Item Fever folder (the unzipped download) to build it instead, or Enter to skip'
 }
 if ($ItemFever -and $RetroRewind) {
@@ -127,9 +132,9 @@ function Resolve-FormulaKartPack([string]$Path) {
 
 if ($NoFormulaKart) {
     $FormulaKart = ''
-} elseif (!$FormulaKart -and !$RetroRewind -and !$ItemFever -and !$SplitScreen8 -and !$InsaneKart -and $saved -and $saved.PSObject.Properties['FormulaKart'] -and $saved.FormulaKart) {
+} elseif (!$FormulaKart -and !$RetroRewind -and !$ItemFever -and !$SplitScreen8 -and !$InsaneKart -and !$GeckoCodes -and $saved -and $saved.PSObject.Properties['FormulaKart'] -and $saved.FormulaKart) {
     $FormulaKart = $saved.FormulaKart
-} elseif (!$FormulaKart -and !$RetroRewind -and !$ItemFever -and !$SplitScreen8 -and !$InsaneKart -and $interactive) {
+} elseif (!$FormulaKart -and !$RetroRewind -and !$ItemFever -and !$SplitScreen8 -and !$InsaneKart -and !$GeckoCodes -and $interactive) {
     $FormulaKart = Read-Host 'Formula Kart Wii folder (the unzipped download) to build it instead, or Enter to skip'
 }
 if ($FormulaKart -and ($RetroRewind -or $ItemFever)) {
@@ -150,9 +155,9 @@ function Resolve-SplitScreen8Release([string]$Path) {
 
 if ($NoSplitScreen8) {
     $SplitScreen8 = ''
-} elseif (!$SplitScreen8 -and !$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$InsaneKart -and $saved -and $saved.PSObject.Properties['SplitScreen8'] -and $saved.SplitScreen8) {
+} elseif (!$SplitScreen8 -and !$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$InsaneKart -and !$GeckoCodes -and $saved -and $saved.PSObject.Properties['SplitScreen8'] -and $saved.SplitScreen8) {
     $SplitScreen8 = $saved.SplitScreen8
-} elseif (!$SplitScreen8 -and !$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$InsaneKart -and $interactive) {
+} elseif (!$SplitScreen8 -and !$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$InsaneKart -and !$GeckoCodes -and $interactive) {
     $SplitScreen8 = Read-Host 'MKWii 8P Splitscreen release folder (the unzipped mkwii-8p-splitscreen-1.2.0) to build it instead, or Enter to skip'
 }
 if ($SplitScreen8 -and ($RetroRewind -or $ItemFever -or $FormulaKart -or $InsaneKart)) {
@@ -175,15 +180,28 @@ function Resolve-InsaneKartPack([string]$Path) {
 
 if ($NoInsaneKart) {
     $InsaneKart = ''
-} elseif (!$InsaneKart -and !$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$SplitScreen8 -and $saved -and $saved.PSObject.Properties['InsaneKart'] -and $saved.InsaneKart) {
+} elseif (!$InsaneKart -and !$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$SplitScreen8 -and !$GeckoCodes -and $saved -and $saved.PSObject.Properties['InsaneKart'] -and $saved.InsaneKart) {
     $InsaneKart = $saved.InsaneKart
-} elseif (!$InsaneKart -and !$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$SplitScreen8 -and $interactive) {
+} elseif (!$InsaneKart -and !$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$SplitScreen8 -and !$GeckoCodes -and $interactive) {
     $InsaneKart = Read-Host 'Insane Kart Wii folder (the unzipped download) to build it instead, or Enter to skip'
 }
 if ($InsaneKart -and ($RetroRewind -or $ItemFever -or $FormulaKart -or $SplitScreen8)) {
     throw 'One checkout builds one mod: pass only one of -RetroRewind, -ItemFever, -FormulaKart, -SplitScreen8, -InsaneKart (use a second clone for another, or -NoRetroRewind / -NoItemFever / -NoFormulaKart / -NoSplitScreen8 / -NoInsaneKart).'
 }
 if ($InsaneKart) { $InsaneKart = Resolve-InsaneKartPack $InsaneKart }
+
+if ($NoGeckoCodes) {
+    $GeckoCodes = ''
+} elseif (!$GeckoCodes -and !$RetroRewind -and !$ItemFever -and !$FormulaKart -and !$SplitScreen8 -and !$InsaneKart -and $saved -and $saved.PSObject.Properties['GeckoCodes'] -and $saved.GeckoCodes) {
+    $GeckoCodes = $saved.GeckoCodes
+}
+if ($GeckoCodes -and ($RetroRewind -or $ItemFever -or $FormulaKart -or $SplitScreen8 -or $InsaneKart)) {
+    throw 'One checkout builds one mod: -GeckoCodes goes with none of -RetroRewind, -ItemFever, -FormulaKart, -SplitScreen8, -InsaneKart (use a second clone, or -NoRetroRewind and the like).'
+}
+if ($GeckoCodes) {
+    $GeckoCodes = [IO.Path]::GetFullPath($GeckoCodes.Trim('"'))
+    if (!(Test-Path -LiteralPath $GeckoCodes)) { throw "No such code list or folder: $GeckoCodes" }
+}
 
 if ($RetroRewind -eq 'auto') {
     $RetroRewind = Get-RecordedRetroRewind
@@ -199,7 +217,7 @@ if ($NoItemFeverItems -or !$RetroRewind) {
 }
 if ($ItemFeverItems) { $ItemFeverItems = Resolve-ItemFeverPack $ItemFeverItems }
 
-[pscustomobject]@{ InstallRoot = $InstallRoot; RetroRewind = $RetroRewind; ItemFever = $ItemFever; ItemFeverItems = $ItemFeverItems; FormulaKart = $FormulaKart; SplitScreen8 = $SplitScreen8; InsaneKart = $InsaneKart } |
+[pscustomobject]@{ InstallRoot = $InstallRoot; RetroRewind = $RetroRewind; ItemFever = $ItemFever; ItemFeverItems = $ItemFeverItems; FormulaKart = $FormulaKart; SplitScreen8 = $SplitScreen8; InsaneKart = $InsaneKart; GeckoCodes = $GeckoCodes } |
     ConvertTo-Json | Set-Content -LiteralPath $OptionsFile -Encoding UTF8
 
 $buildArgs = @{ InstallRoot = $InstallRoot; Jobs = $Jobs; AllowSourceDependencies = $AllowSourceDependencies; PreflightOnly = $PreflightOnly }
@@ -209,6 +227,7 @@ if ($ItemFeverItems) { $buildArgs.ItemFeverItems = $ItemFeverItems }
 if ($FormulaKart) { $buildArgs.FormulaKart = $FormulaKart }
 if ($SplitScreen8) { $buildArgs.SplitScreen8 = $SplitScreen8 }
 if ($InsaneKart) { $buildArgs.InsaneKart = $InsaneKart }
+if ($GeckoCodes) { $buildArgs.GeckoCodes = $GeckoCodes }
 & (Join-Path $Repo 'Build-MKW100.ps1') @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'Build failed; see build-logs.' }
 if ($PreflightOnly) { return }
@@ -314,12 +333,12 @@ function Mirror-Pack([string]$Pack, [string]$Stage) {
 # read by runtime/src/main.cpp); the runtime only uses the exe's folder, never its name.
 function Install-ModProduct([string]$Name, [string]$Stage, [string]$Pack, [int]$Players, [string]$ConfigKey, [string]$ExeName, [string]$ExtraPaths = '') {
     Copy-Runtime $Stage 'RetroRewind.exe' $ExeName
-    $mirror = Mirror-Pack $Pack $Stage
+    $mirror = if ($Pack) { Mirror-Pack $Pack $Stage } else { '' }
     $extra = if ($ConfigKey) { "$ConfigKey = `"$(TomlPath $mirror)`"" } else { '' }
     if ($ExtraPaths) { $extra = ($extra + "`n" + $ExtraPaths).Trim() }
     Write-DefaultConfig $Stage $Players $extra
     [IO.File]::WriteAllText((Join-Path $Stage 'UserData\window-title.txt'), "MKW100 $Name", (New-Object Text.UTF8Encoding $false))
-    Write-Host "$Name staged in $Stage (pack: $Pack)."
+    Write-Host "$Name staged in $Stage$(if ($Pack) { " (pack: $Pack)" })."
 }
 
 $play = Join-Path $Repo 'play'
@@ -388,10 +407,23 @@ if ($InsaneKart) {
     }
 }
 
+if ($GeckoCodes) {
+    # No pack: the codes are in the executable. 12 racers to start with, as the codes were made for.
+    $stageGecko = Join-Path $Repo 'play-gecko'
+    Install-ModProduct -Name 'Gecko codes' -Stage $stageGecko -Pack '' -Players 12 -ConfigKey '' -ExeName 'GeckoCodes.exe'
+    $report = Join-Path $Repo 'build-logs\gecko_codes.json'
+    if (Test-Path -LiteralPath $report) {
+        $result = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
+        Write-Host "Gecko codes built in: $(@($result.accepted).Count)"
+        foreach ($code in @($result.refused)) { Write-Warning "Left out: $($code.name): $($code.reason)" }
+    }
+}
+
 $launchers = if ($RetroRewind -and $ItemFeverItems) { 'Play-MKW100.cmd or Play-RetroRewindItemFever.cmd' }
              elseif ($RetroRewind) { 'Play-MKW100.cmd or Play-RetroRewind.cmd' }
              elseif ($ItemFever) { 'Play-MKW100.cmd or Play-ItemFever.cmd' }
              elseif ($FormulaKart) { 'Play-MKW100.cmd or Play-FormulaKart.cmd' }
              elseif ($SplitScreen8) { 'Play-MKW100.cmd or Play-SplitScreen8.cmd' }
-             elseif ($InsaneKart) { 'Play-MKW100.cmd or Play-InsaneKart.cmd' } else { 'Play-MKW100.cmd' }
+             elseif ($InsaneKart) { 'Play-MKW100.cmd or Play-InsaneKart.cmd' }
+             elseif ($GeckoCodes) { 'Play-MKW100.cmd or Play-GeckoCodes.cmd' } else { 'Play-MKW100.cmd' }
 Write-Host "Installed. Run $launchers. Settings and saves are kept on updates."

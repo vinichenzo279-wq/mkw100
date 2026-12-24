@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Globalization;
+using System.Text;
 using Translator.Core.Parsing.Kamek;
 
 namespace Translator.Core.Mods;
@@ -42,10 +44,45 @@ public static class RuntimePatchSites
 
     private enum HelperKind { Write32, Write16, Write8, Branch, CondWrite32, CondWrite16, CondWrite8 }
 
+    public const string GeckoMarker = "MKW100GECKO1";
+
+    /// <summary>Whether gecko_to_kamek.py made this module: a zero word, then the marker.</summary>
+    public static bool IsGeckoModule(KamekChunk chunk) =>
+        chunk.CodeBlob.Length >= 24 && Encoding.ASCII.GetString(chunk.CodeBlob, 4, GeckoMarker.Length) == GeckoMarker;
+
+    /// <summary>
+    /// The game instructions the codes in a Gecko module change only at times (while a button is held,
+    /// say), with every word they can put there. After the marker comes, as ASCII hex, the module
+    /// offset of the text part, which starts with the number of (address, word) pairs and the pairs.
+    /// </summary>
+    private static Dictionary<uint, IReadOnlyList<uint>> GeckoSites(KamekChunk chunk)
+    {
+        uint Hex(int offset)
+        {
+            if (offset < 0 || offset > chunk.CodeBlob.Length - 8 ||
+                !uint.TryParse(Encoding.ASCII.GetString(chunk.CodeBlob, offset, 8), NumberStyles.AllowHexSpecifier,
+                    CultureInfo.InvariantCulture, out var value))
+                throw new InvalidDataException("the Gecko code module is damaged: no number where one is expected");
+            return value;
+        }
+
+        var text = checked((int)Hex(4 + GeckoMarker.Length));
+        var count = checked((int)Hex(text));
+        if (count > (chunk.CodeBlob.Length - text) / 16)
+            throw new InvalidDataException("the Gecko code module is damaged: its table of changed instructions is cut short");
+        return Enumerable.Range(0, count)
+            .Select(i => (Address: Hex(text + 8 + 16 * i), Word: Hex(text + 16 + 16 * i)))
+            .GroupBy(pair => pair.Address)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<uint>)g.Select(pair => pair.Word).Distinct().ToList());
+    }
+
     /// <param name="baseWord">The game's word at an address (for 16- and 8-bit writes, merged into
     /// it); null when unknown, in which case only 32-bit and branch variants are recorded.</param>
     public static ScanResult Scan(KamekChunk chunk, uint moduleGuestBase, Func<uint, uint?>? baseWord = null)
     {
+        // A player's own Gecko codes name their sites themselves (scripts/mkw100/gecko_to_kamek.py).
+        if (IsGeckoModule(chunk)) return new ScanResult(GeckoSites(chunk), Array.Empty<uint>(), 0, 0);
+
         var code = chunk.CodeBlob;
         uint Word(int offset) => BinaryPrimitives.ReadUInt32BigEndian(code.AsSpan(offset, 4));
 

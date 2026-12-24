@@ -1786,7 +1786,8 @@ int Netplay::WfcTestPad() {
 }
 
 bool Netplay::WfcMenus() {
-    static const bool on = NetplayWfcImpl::Flag("MKW100_NETPLAY_WFC");
+    // Off with the player's own Gecko codes: the button then opens the panel, which says why.
+    static const bool on = NetplayWfcImpl::Flag("MKW100_NETPLAY_WFC") && !RecompMod::HasGeckoCodes();
     return on;
 }
 

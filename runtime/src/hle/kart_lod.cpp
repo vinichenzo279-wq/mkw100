@@ -69,7 +69,7 @@ bool KartLod_UseLowDetail(uint32_t racer, uint32_t character) {
     const ModBuild::Kind kind = ModBuild::Current();
     const bool retroRewind = ModBuild::HasKnownRetroRewindCode();
     if (!retroRewind && kind != ModBuild::Kind::None && kind != ModBuild::Kind::ItemFever && kind != ModBuild::Kind::FormulaKart &&
-        kind != ModBuild::Kind::SplitScreen8) return false;
+        kind != ModBuild::Kind::SplitScreen8 && kind != ModBuild::Kind::GeckoCodes) return false;
     const uint32_t rd = Memory::Read32(KartLod_Racedata);
     if (rd < 0x80000000u || rd >= 0x98000000u) return false;
     // Netplay: every human but slot 0 is a CPU-type racer (netplay.md, "Racers"), and the
