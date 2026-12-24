@@ -235,6 +235,7 @@ constexpr uint32_t kGridMaxRoadLanes = 12;
 constexpr float kGridMaxSlope = 0.35f;
 constexpr float kGridHalfKart = 75.0f;  // a kart is about 150 wide and 200 long
 constexpr float kGridFront = 700.0f;    // from the start line to the first row
+constexpr float kGridJam = 0.6f;         // of a kart's own usual distances: where karts nearly touch
 constexpr float kGridClosest = 0.3f;    // of the usual distances: no closer, however small the karts
 
 // point: the route point ahead (ENPT); back: units back from the start line along the route; side: units
@@ -938,16 +939,20 @@ bool PlaceRoadGrid(CpuContext* ctx, uint32_t ktpt, uint32_t rank, uint32_t racer
                 distance = nextTry(distance, 1.0f);
             }
             if (build(field)) return 1.0f;
-            const float least = std::max(size, kGridClosest);
-            for (const float part : {kGridRoadPart, 1.0f}) {
+            // A lap too short even so (10,240 karts of half the size on Baby Park): as close as the biggest fields of usual karts, kGridJam.
+            const float least = std::max(size, kGridClosest), jam = std::max(size * kGridJam, kGridClosest);
+            const std::array<std::array<float, 3>, 4> tries{{{kGridRoadPart, 1.0f, least}, {1.0f, 1.0f, least},  // part of the lap, first distance, closest
+                                                             {kGridRoadPart, 0.95f * least, jam}, {1.0f, 0.95f * least, jam}}};
+            for (const auto& [part, first, closest] : tries) {
                 if (least > 0.95f || widest < 1.0f || noRoadOnly) break;
-                for (float distance = 1.0f;; distance = nextTry(distance, least)) {
+                if (first < closest) break;
+                for (float distance = first;; distance = nextTry(distance, closest)) {
                     const CourseFloorOnly courseOnly(true);
                     if (BuildRoadGrid(ctx, ktpt, field, slots, distance, lapFull, part)) {
                         std::fprintf(stderr, "[start-grid] karts of %.2f times the usual size: %.2f times the usual distances\n", size, distance);
                         return distance;
                     }
-                    if (!lapFull || distance <= least) break;
+                    if (!lapFull || distance <= closest) break;
                 }
             }
             for (const bool objectFloors : {false, true}) {
