@@ -14,6 +14,7 @@
 #include "hle/chaos.h"
 #include "hle/knockout.h"
 #include "hle/netplay.h"
+#include "hle/race_studio.h"
 #include "local_vs.h"
 #include "memory.h"
 #include "runtime_log.h"
@@ -260,6 +261,8 @@ extern "C" void TvCamera_Update_805a21d0(CpuContext* ctx) {
             *ctx = saved;
         }
     }
+    const int buttons = !g_tv.on && camera == TvRaceCamera() ? RaceStudio::LookBack(ctx) : -1;
     MKW_GUEST_NEXT(805A21D0)(ctx);
+    RaceStudio::LookedBack(ctx, buttons, (Memory::Read16(camera + 0x334) & 0x20) != 0);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805A21D0, TvCamera_Update_805a21d0, "TvCamera_Update_805a21d0");

@@ -52,7 +52,7 @@ $items = 'Completely random', 'As usual', 'Only Green Shells', 'Only Red Shells'
     'Only Thunder Clouds', 'Only Bullet Bills', 'Only Triple Green Shells', 'Only Triple Red Shells', 'Only Triple Bananas'
 $options = @(
     @('cc', 0, 9999, 0, 'Engine class (0: 150cc)'), @('size', 5, 1000, 100, 'Size of the karts %'), @('my_size', 0, 1000, 0, 'Your size % (0: same)'),
-    @('size_mix', 0, 1, 0, 'Every kart another size'), @('size_wave', 0, 60, 0, 'Grow and shrink, seconds'), @('gravity', 5, 1000, 100, 'Gravity %'),
+    @('size_mix', 0, 1, 0, 'Every kart another size'), @('size_wave', 0, 60, 0, 'Grow and shrink, seconds'), @('bullet_size', 0, 1000, 0, 'Bullet Bill size % (0: as kart)'), @('gravity', 5, 1000, 100, 'Gravity %'),
     @('weight', 1, 1000, 100, 'Weight %'), @('my_weight', 0, 1000, 0, 'Your weight % (0: same)'), @('handling', 10, 500, 100, 'Handling %'), @('acceleration', 5, 1000, 100, 'Acceleration %'),
     @('grip', 5, 200, 100, 'Grip in turns %'), @('off_road', 0, 1, 1, 'Off-road slows karts down'), @('item', -2, 18, -1, 'Item boxes', $items),
     @('everyone', 0, 3, 0, 'Everybody starts with', @('Nothing', 'A star', 'A Mega Mushroom', 'A Bullet Bill')),
@@ -73,7 +73,7 @@ $gifts = @(
 $cameras = @(@('you', 'Behind you'), @('leader', 'Behind the leader'), @('crowd', 'The biggest crowd'), @('tv', 'TV: a new view every few seconds'))
 $looksOf = @(@('usual', 'As usual'), @('cx', 'Character Expansion (lower FPS)'), @('rr', 'Retro Rewind (lower FPS)'))
 # What "Surprise me" picks from: plays well, nothing extreme.
-$fun = @{ cc = 100, 200, 300, 400; size = 30, 50, 70, 150, 200, 300; my_size = 30, 200, 400; size_mix = 1; size_wave = 5, 10, 20; gravity = 30, 50, 200
+$fun = @{ cc = 100, 200, 300, 400; size = 30, 50, 70, 150, 200, 300; my_size = 30, 200, 400; size_mix = 1; size_wave = 5, 10, 20; bullet_size = 30, 300; gravity = 30, 50, 200
     my_weight = 30, 300; handling = 60, 200; acceleration = 300; grip = 40, 150; off_road = 0; item = -2, 0, 4, 6, 9, 10, 11, 15; everyone = 1, 2, 3
     item_rain = 3, 8, 15; lightning = 20, 30, 60; explosions = 200, 300, 500; blue_shells = 10, 30; extra_boxes = 5, 10; random_hits = 1 }
 

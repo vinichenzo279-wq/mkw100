@@ -43,6 +43,7 @@ const std::array<Chaos::Entry, Chaos::kOptions> Chaos::kEntries{{
     {"my_size", 0, 1000, 0, "Size of your kart %", "0: like the others."},
     {"size_mix", 0, 1, 0, "Every kart another size", "From half to twice the size above."},
     {"size_wave", 0, 60, 0, "Karts grow and shrink, seconds", "0: they do not."},
+    {"bullet_size", 0, 1000, 0, "Size of Bullet Bills %", "0: as big as the kart. What it hits goes by it too."},
     {"weight", 1, 1000, 100, "Weight %", "How hard karts push each other. Everybody gets it, so the light ones stay the light ones."},
     {"my_weight", 0, 1000, 0, "Weight of your kart %", "0: like the others. Low: everybody pushes you around."},
     {"handling", 10, 500, 100, "Handling %", ""},
@@ -134,6 +135,14 @@ float ChaosSize(uint32_t racer) {
         size *= std::exp2(std::sin(turn * 6.2831853f));
     }
     return size;
+}
+
+bool ChaosSized() { return g_chaosOn && (ChaosIs(Chaos::kSize) || ChaosIs(Chaos::kMySize) || ChaosIs(Chaos::kSizeMix) || ChaosIs(Chaos::kSizeWave) || ChaosIs(Chaos::kBulletSize)); }
+// The size of a kart now, by its pointers (Kart::Link +0x0): a Bullet Bill can have one of its own.
+float ChaosBulletSize(uint32_t racer) { return ChaosIs(Chaos::kBulletSize) ? float(g_chaos[Chaos::kBulletSize]) / 100.0f : ChaosSize(racer); }
+float ChaosSizeNow(uint32_t parts) {
+    const uint32_t racer = WideBytes::Read(Memory::Read32(parts) + 0x10);
+    return (Memory::Read32(Memory::Read32(parts + 4) + 0xC) & 0x08000000u) != 0 ? ChaosBulletSize(racer) : ChaosSize(racer);
 }
 
 void ChaosCall(CpuContext* ctx, uint32_t function, uint32_t r3, uint32_t r4 = 0, uint32_t r5 = 0, uint32_t r6 = 0, uint32_t r7 = 0) {
@@ -362,17 +371,43 @@ void Chaos::RacerFrame(CpuContext* ctx, uint32_t player) {
 // Kart::Movement::UpdateScale(this)
 extern "C" void Chaos_UpdateScale_8058160c(CpuContext* ctx) {
     const uint32_t movement = ctx->gpr[3];
-    if (!g_chaosOn || !(ChaosIs(Chaos::kSize) || ChaosIs(Chaos::kMySize) || ChaosIs(Chaos::kSizeMix) || ChaosIs(Chaos::kSizeWave))) {
+    if (!ChaosSized()) {
         MKW_GUEST_NEXT(8058160C)(ctx);
         return;
     }
-    const uint32_t racer = WideBytes::Read(Memory::Read32(Memory::Read32(movement)) + 0x10);
     const float own = Memory::ReadFloat32(movement + 0x160);
-    Memory::WriteFloat32(movement + 0x160, own * ChaosSize(racer));
+    Memory::WriteFloat32(movement + 0x160, own * ChaosSizeNow(Memory::Read32(movement)));
     MKW_GUEST_NEXT(8058160C)(ctx);
     Memory::WriteFloat32(movement + 0x160, own);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8058160C, Chaos_UpdateScale_8058160c, "Chaos_UpdateScale_8058160c");
+
+// Kart::Killer::Init(this), each frame: puts the Bullet Bill (+0x34) and its shadow (+0x38) where the kart is, a little above its
+// middle. The game shows them in the usual size whatever the kart has. A ModelDirector has the matrix of its two models at
+// ScnObj +0xC and their size at +0xDC.
+extern "C" void Chaos_BulletModel_8059be8c(CpuContext* ctx) {
+    const uint32_t killer = ctx->gpr[3];
+    MKW_GUEST_NEXT(8059BE8C)(ctx);
+    if (!ChaosSized()) return;
+    const uint32_t shown = Memory::Read32(Memory::Read32(killer + 0x34) + 4);
+    if ((shown & 0x00200000u) == 0 || (shown & 0x04000000u) == 0) return;  // as the game: not on screen, the matrix is an old one
+    const uint32_t parts = Memory::Read32(killer), body = Memory::Read32(parts + 8);
+    const uint32_t middle = Memory::Read32(Memory::Read32(body + 0x90) + 4) + 0x68;
+    const float size = ChaosBulletSize(WideBytes::Read(Memory::Read32(parts) + 0x10));
+    for (const uint32_t director : {Memory::Read32(killer + 0x34), Memory::Read32(killer + 0x38)}) {
+        for (const uint32_t holder : {0x14u, 0x18u}) {
+            const uint32_t object = Memory::Read32(Memory::Read32(director + holder));
+            if (object == 0) continue;
+            for (uint32_t i = 0; i < 3; ++i) {
+                const uint32_t at = object + 0xC + 16 * i + 12;
+                const float kart = Memory::ReadFloat32(middle + 4 * i);
+                Memory::WriteFloat32(at, kart + (Memory::ReadFloat32(at) - kart) * size);
+                Memory::WriteFloat32(object + 0xDC + 4 * i, size);
+            }
+        }
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8059BE8C, Chaos_BulletModel_8059be8c, "Chaos_BulletModel_8059be8c");
 
 // A kart that Lakitu puts back: Kart::Movement::Reset sets its size (+0x164) to the usual one, and Movement::Update leaves out
 // UpdateScale for as long as he holds it (status +0xC, bit 0x2000). knockout.cpp calls this after each kart's update.
@@ -394,7 +429,7 @@ extern "C" void Chaos_CameraMatrix_80214770(CpuContext* ctx) {
         MKW_GUEST_NEXT(80214770)(ctx);
         return;
     }
-    const bool sized = g_chaosOn && (ChaosIs(Chaos::kSize) || ChaosIs(Chaos::kMySize) || ChaosIs(Chaos::kSizeMix) || ChaosIs(Chaos::kSizeWave));
+    const bool sized = ChaosSized();
     const uint32_t manager = sized ? Memory::Read32(kChaosCameraManager) : 0;
     const uint32_t raceinfo = manager != 0 ? Memory::Read32(kChaosRaceinfo) : 0;
     const uint32_t cameras = manager != 0 && raceinfo != 0 ? Memory::Read32(manager + 0x14) : 0;
@@ -407,7 +442,10 @@ extern "C" void Chaos_CameraMatrix_80214770(CpuContext* ctx) {
     const uint32_t kart = Memory::Read32(Memory::Read32(karts + 0x20));
     const uint32_t body = Memory::Read32(Memory::Read32(kart) + 8);
     const uint32_t physics = Memory::Read32(Memory::Read32(body + 0x90) + 4) + 0x68;
-    const float size = ChaosSize(0), factor = size > 1.0f ? size : std::sqrt(size);
+    static float size = 1.0f;  // to a Bullet Bill of another size and back over some frames, not at once
+    const float now = ChaosSizeNow(Memory::Read32(kart));
+    size = stage < 2 || now == ChaosSize(0) && std::abs(size - now) < 0.02f * now ? now : size + (now - size) * 0.15f;
+    const float factor = size > 1.0f ? size : std::sqrt(size);
     std::array<float, 6> usual{};
     float away = 0;
     for (uint32_t i = 0; i < 6; ++i) usual[i] = Memory::ReadFloat32(camera + 0x64 + 4 * i);

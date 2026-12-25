@@ -22,6 +22,11 @@ void HandleKey(uint32_t scancode, bool down);  // SDL_Scancode
 void BeforeItems(CpuContext* ctx, uint32_t itemPlayer);
 void AfterItems(CpuContext* ctx, uint32_t itemPlayer);
 
+// While the player's camera is updated (tv_camera.cpp): the look-back button is down if it should be. Gives the buttons there were
+// before, to be put back with LookedBack; -1 if there is nothing to do.
+int LookBack(CpuContext* ctx);
+void LookedBack(CpuContext* ctx, int before, bool looks);  // looks: the camera did
+
 // The computer steers the player's racer (auto_driver.cpp) while the race runs; everywhere else the pad is the player's.
 bool ComputerDrives();
 // Karts pass through each other, all of them (far_pairs.cpp).

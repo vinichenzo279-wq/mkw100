@@ -66,7 +66,7 @@ finish. The same thing again within a few seconds is not told twice.
 
 What it passes to the game: `--race-studio` (a race to play or watch, not a test: it goes on to the results and the menus), `--race=<track>`,
 `--race-players=`, `--race-laps=`, `--race-roster=`, `--race-player=0:<character>:<vehicle>`, `--race-start=<place>`, `--race-cpu` (the
-game's own computer driver drives your racer; the camera and the display stay yours), `--race-record` (records this run without turning the setting on), `--race-results=scroll` (the results roll by themselves from your place up to the winner; F10 VS settings has it as a setting; a video goes on until they are there), `--race-camera=you|leader|crowd|tv`, `--race-skins=off|rr|cx`, `--race-rivals=<character>:<vehicle>:<share>,...` (the game's numbers or `any`, and `together`), `--chaos=<name>:<number>,...` and
+game's own computer driver drives your racer; the camera and the display stay yours), `--race-record` (records this run without turning the setting on), `--race-results=scroll` (the results roll by themselves from your place up to the winner, or down to the last place if you won; F10 VS settings has it as a setting; a video goes on until they are there), `--race-camera=you|leader|crowd|tv`, `--race-skins=off|rr|cx`, `--race-rivals=<character>:<vehicle>:<share>,...` (the game's numbers or `any`, and `together`), `--chaos=<name>:<number>,...` and
 `--race-help=<lap>:<item or repeat=...>,...` (the items for you; `use=0` before them leaves them in your slot instead of using them at once, so `--race-help=0:use=0,0:mushroom` starts you with a mushroom; the words are in `race_studio.cpp`).
 
 ## Race controls (F9)
@@ -101,6 +101,7 @@ in `[chaos]`. With everything at its normal value the game is not touched: the t
 | `my_size` | 0 to 1000 % | 0 | your own; 0 is like the others. The camera moves away from a giant and closer to a small kart |
 | `size_mix` | 0, 1 | 0 | every kart another size, from half to twice |
 | `size_wave` | 0 to 60 s | 0 | karts grow and shrink, half to twice |
+| `bullet_size` | 0 to 1000 % | 0 | Bullet Bills, on screen and for hits; 0 is as big as the kart. Big ones for small karts, or the other way round |
 | `gravity` | 5 to 1000 % | 100 | |
 | `weight` | 1 to 1000 % | 100 | how hard karts push each other |
 | `my_weight` | 0 to 1000 % | 0 | your own; 0 is like the others. Low: everybody pushes you around |

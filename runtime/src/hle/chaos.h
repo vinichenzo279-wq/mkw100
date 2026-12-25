@@ -12,7 +12,7 @@ struct CpuContext;
 namespace Chaos {
 
 enum Option : uint32_t {
-    kCc, kGravity, kSize, kMySize, kSizeMix, kSizeWave, kWeight, kMyWeight, kHandling, kAcceleration, kGrip, kOffRoad, kItem,
+    kCc, kGravity, kSize, kMySize, kSizeMix, kSizeWave, kBulletSize, kWeight, kMyWeight, kHandling, kAcceleration, kGrip, kOffRoad, kItem,
     kEveryone, kEveryoneAgain, kRandomHits, kGo, kItemsEvery, kRain, kLightning, kLightningLength, kExplosions, kBlueShells, kBombsEvery, kBombsRacers, kExtraBoxes, kKnockout, kKnockoutRacers, kKnockoutMe, kOptions
 };
 struct Entry {

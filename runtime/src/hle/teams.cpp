@@ -330,7 +330,7 @@ bool PrepareAwardStandings(uint32_t racedata) {
             if (TeamOf(i) != s.team || Memory::Read32(player(i) + kType) == kTypeNone) continue;
             if (local(i)) { pick = i; break; }
             if (pick == kNoTeam) { pick = i; continue; }
-            const uint32_t a = Memory::Read16(player(i) + 0xDA), b = Memory::Read16(player(pick) + 0xDA);
+            const uint32_t a = LocalVs::SeriesTotal(i, Memory::Read16(player(i) + 0xDA)), b = LocalVs::SeriesTotal(pick, Memory::Read16(player(pick) + 0xDA));
             if (a > b || (a == b && Memory::Read8(player(i) + 0xE2) < Memory::Read8(player(pick) + 0xE2))) pick = i;
         }
         racerOf.push_back(pick);

@@ -76,6 +76,13 @@ enum class ItemCycler : uint32_t { Off, Debug, Infinite };
 ItemCycler CurrentItemCycler();
 // Points for finishing `place` (1-based) of `count` racers under the current scoring.
 uint32_t PointsFor(uint32_t place, uint32_t count);
+// A racer's series points. The game's fields (menu and race scenario player +0xDA, before the last race +0xD8) are u16, and a
+// win among 10,240 racers is 12,800 points: they stop at 65,535 and the whole number is kept here. `field` is what the game has.
+uint32_t SeriesTotal(uint32_t racer, uint32_t field);
+// The next race: the totals become the points before it, as +0xDA -> +0xD8.
+void AdvanceSeriesTotals();
+// The awards: the whole points of the racers in slots 0 to 11, which the page shows.
+void SetAwardTotals(std::vector<uint32_t> totals);
 // The 0-based ItemSlot.bin row (of `rows`) that race position `position` (0-based) of `count` draws from.
 uint32_t ItemRowFor(uint32_t position, uint32_t count, uint32_t rows);
 uint32_t ItemRowFor(uint32_t position, uint32_t count, uint32_t rows, ItemDistribution distribution);

@@ -71,6 +71,7 @@ std::atomic<int> g_drives{-1};          // -1: as the race was started (--race-a
 std::atomic<bool> g_noBumps{false};
 std::atomic<bool> g_panel{false};
 std::atomic<bool> g_racing{false};      // an offline race runs
+bool g_looksBack = false;               // game thread: now
 
 // Now and then: every 12 seconds of the race for 2.5, while the kart drives.
 constexpr uint32_t kLookEvery = 720, kLookLong = 150;
@@ -250,6 +251,7 @@ void RaceStudio::BeforeItems(CpuContext* ctx, uint32_t player) {
     const bool racing = StudioRam(raceinfo) && Memory::Read32(raceinfo + 0x28) == 2 && StudioOffline() && !Knockout::Out(0);
     g_racing = racing;
     if (!racing) {
+        g_looksBack = false;
         g_wanted = 0;
         g_pressLeft = 0;
         g_turn = g_lastBomb = g_drove = 0;
@@ -265,6 +267,7 @@ void RaceStudio::BeforeItems(CpuContext* ctx, uint32_t player) {
     const StudioState now = StudioLook(player);
     if (now.drives) ++g_drove;
     const bool look = g_lookHeld || g_lookOn || (g_lookOften && !now.back && g_drove % kLookEvery >= kLookEvery - kLookLong);
+    g_looksBack = look;
     uint16_t press = look ? kStudioLookBack : 0;
     if (g_pressLeft > 0) {
         --g_pressLeft;
@@ -279,6 +282,29 @@ void RaceStudio::BeforeItems(CpuContext* ctx, uint32_t player) {
     if (const uint32_t holder = StudioHolder(ctx, player)) {
         Memory::Write16(holder + kStudioActions, uint16_t(Memory::Read16(holder + kStudioActions) | press));
     }
+}
+
+// The button is set again right before the camera reads it, in case something has written the buttons since BeforeItems.
+int RaceStudio::LookBack(CpuContext* ctx) {
+    if (!g_racing || !g_looksBack) return -1;
+    const uint32_t manager = Memory::Read32(kStudioItemManager), player = StudioRam(manager) ? Memory::Read32(manager + 0x14) : 0;
+    const uint32_t holder = StudioRam(player) ? StudioHolder(ctx, player) : 0;
+    if (holder == 0) return -1;
+    const uint16_t before = Memory::Read16(holder + kStudioActions);
+    Memory::Write16(holder + kStudioActions, uint16_t(before | kStudioLookBack));
+    return before;
+}
+void RaceStudio::LookedBack(CpuContext* ctx, int before, bool looks) {
+    if (before < 0) return;
+    static uint32_t gone = 0, refused = 0;  // in the log at 1, 2, 4, 8, ... frames
+    const uint32_t frame = g_lastFrame;
+    if ((before & kStudioLookBack) == 0 && (gone++ & (gone - 1)) == 0) RT_LOGF("race-studio", "race frame %u: the look-back button was gone again before the camera (%u frames)\n", frame, gone);
+    if (!looks && (refused++ & (refused - 1)) == 0) {
+        const uint32_t state = Memory::Read32(Memory::Read32(Memory::Read32(Memory::Read32(kStudioItemManager) + 0x14)) + 4);
+        RT_LOGF("race-studio", "race frame %u: the camera does not look back, kart state %08X %08X (%u frames)\n", frame, Memory::Read32(state + 4), Memory::Read32(state + 0xC), refused);
+    }
+    if (const uint32_t holder = StudioHolder(ctx, Memory::Read32(Memory::Read32(kStudioItemManager) + 0x14)))
+        Memory::Write16(holder + kStudioActions, uint16_t(before));
 }
 
 void RaceStudio::AfterItems(CpuContext* ctx, uint32_t player) {

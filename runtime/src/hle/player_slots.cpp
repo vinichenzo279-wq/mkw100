@@ -207,6 +207,7 @@ extern "C" void RaceConfigScenario_InitRace_8052fb90(CpuContext* ctx) {
             Memory::Write16(player + 0xD8, Memory::Read16(player + 0xDA));
             WideBytes::Write(player + 0xE1, WideBytes::Read(player + 0xE2));  // places past 255
         }
+        LocalVs::AdvanceSeriesTotals();
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052FB90, RaceConfigScenario_InitRace_8052fb90, "RaceConfigScenario_InitRace_8052fb90");
@@ -312,6 +313,7 @@ void PrepareTeamAwardSlots(uint32_t racedata, uint32_t count) {
 
 void PrepareAwardSlots(uint32_t racedata) {
     const uint32_t count = WideBytes::Read(racedata + 0x24);
+    LocalVs::SetAwardTotals({});
     if (count <= kInlineSlots || count > kMaxPlayers) return;
     if (Teams::PrepareAwardStandings(racedata)) return;  // a teams series: a slot a team
     const uint32_t menu = racedata + kScenarioOffsets[1];
@@ -322,8 +324,10 @@ void PrepareAwardSlots(uint32_t racedata) {
     const auto player = [&](uint32_t i) { return PlayerAddress(racedata, menu, i); };
     std::vector<uint32_t> order(count);
     for (uint32_t i = 0; i < count; ++i) order[i] = i;
+    std::vector<uint32_t> who = order;  // slot -> racer id
+    const auto points = [&](uint32_t slot) { return LocalVs::SeriesTotal(who[slot], Memory::Read16(player(slot) + 0xDA)); };
     const auto better = [&](uint32_t a, uint32_t b) {
-        const uint32_t ta = Memory::Read16(player(a) + 0xDA), tb = Memory::Read16(player(b) + 0xDA);
+        const uint32_t ta = points(a), tb = points(b);
         if (ta != tb) return ta > tb;
         return WideBytes::Read(player(a) + 0xE2) < WideBytes::Read(player(b) + 0xE2);
     };
@@ -332,8 +336,7 @@ void PrepareAwardSlots(uint32_t racedata) {
     std::vector<uint32_t> chosen;
     for (uint32_t id : order) if (id != 0 && chosen.size() < kInlineSlots - 1) chosen.push_back(id);
     std::vector<uint32_t> where(count);  // racer id -> current slot
-    std::vector<uint32_t> who(count);    // slot -> racer id
-    for (uint32_t i = 0; i < count; ++i) where[i] = who[i] = i;
+    for (uint32_t i = 0; i < count; ++i) where[i] = i;
     std::vector<uint32_t> tmp(kStride / 4);
     for (uint32_t k = 1; k < kInlineSlots && k - 1 < chosen.size(); ++k) {
         const uint32_t from = where[chosen[k - 1]];
@@ -354,7 +357,12 @@ void PrepareAwardSlots(uint32_t racedata) {
     for (uint32_t r = 0; r < kInlineSlots; ++r) WideBytes::Write(player(slots[r]) + 0xE0, r + 1);
     // The award ranking shows +0xD8 as the score; the expanded scoring keeps the running total at
     // +0xDA (+0xD8 is the total before the last race), so the ranking read 0 / the last-but-one.
-    for (uint32_t k = 0; k < kInlineSlots; ++k) Memory::Write16(player(k) + 0xD8, Memory::Read16(player(k) + 0xDA));
+    std::vector<uint32_t> totals(kInlineSlots);
+    for (uint32_t k = 0; k < kInlineSlots; ++k) {
+        Memory::Write16(player(k) + 0xD8, Memory::Read16(player(k) + 0xDA));
+        totals[k] = points(k);
+    }
+    LocalVs::SetAwardTotals(std::move(totals));
 }
 
 extern "C" void Racedata_InitAwards_80530864(CpuContext* ctx) {
