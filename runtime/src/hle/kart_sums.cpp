@@ -2,6 +2,7 @@
 // checksum per kart and per object its Kart::Pointers name, so that two runs can be compared down to the first kart that differs
 // (scripts/mkw100/kart_sums_diff.py). MKW100_TEST_KART_RAW=<file>,<first>,<last>: the objects themselves (kart_raw_diff.py).
 #include "guest_abi/array_overflow.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 
 #include <cstdint>

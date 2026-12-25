@@ -31,6 +31,8 @@ void GxVertexStats(uint64_t out[12]);
 void GxFifoParserStats();  // gx_vertex.cpp  // gx_vertex.cpp
 
 namespace {
+std::atomic<bool> g_running{false};  // never outside Windows
+int g_profileIntervalUs = 500;
 #ifdef _WIN32
 struct Target {
     const char* name;
@@ -45,7 +47,7 @@ struct ThreadTimes {
 };
 
 constexpr int kMaxDepth = 64;
-std::atomic<bool> g_running{false};
+const char* g_profilePath = nullptr;  // the file the dump goes to
 std::thread g_sampler;
 Target g_targets[2] = {{"game"}, {"gx"}};
 std::vector<ThreadTimes> g_threads;
@@ -115,9 +117,30 @@ void Walk(const CONTEXT& start, Target& t) {
 #endif
 } // namespace
 
+namespace {
+void ProfilerStartSampling(const char* path, int intervalUs);
+}
+
 void TestProfiler_Start() {
-#ifdef _WIN32
     if (g_running || std::getenv("MKW100_TEST_PROFILE") == nullptr) return;
+    ProfilerStartSampling(std::getenv("MKW100_TEST_PROFILE"), 500);
+}
+
+// MKW100_TEST_PROFILE_LOAD=file (tests): the same sampler over the loading, every 10 ms, from the
+// first GameScene::enter to the first race's start (race_heap.cpp), to see what takes minutes past
+// 1024 racers.
+void TestProfiler_StartLoad() {
+    const char* path = std::getenv("MKW100_TEST_PROFILE_LOAD");
+    if (g_running || path == nullptr) return;
+    ProfilerStartSampling(path, 10000);
+}
+bool TestProfiler_LoadMode() { return g_running && g_profileIntervalUs == 10000; }
+
+namespace {
+void ProfilerStartSampling(const char* path, int intervalUs) {
+#ifdef _WIN32
+    g_profilePath = path;
+    g_profileIntervalUs = intervalUs;
     constexpr DWORD kAccess = THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION;
     if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_targets[0].handle, kAccess,
                          FALSE, 0))
@@ -133,6 +156,9 @@ void TestProfiler_Start() {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         while (g_running) {
             for (Target& t : g_targets) {
+                // No allocation while the thread is stopped: it may hold the process heap's lock, and both
+                // would wait for good (the 5120-racer load of 23.12.2026, once loading allocated all the time).
+                if (t.stacks.capacity() - t.stacks.size() < kMaxDepth + 1) t.stacks.reserve(2 * t.stacks.capacity() + 65536);
                 if (t.handle == nullptr || SuspendThread(t.handle) == DWORD(-1)) continue;
                 CONTEXT c{};
                 c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
@@ -142,12 +168,17 @@ void TestProfiler_Start() {
                 }
                 ResumeThread(t.handle);
             }
-            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(500);
+            if (g_profileIntervalUs >= 1000) {  // the load mode: no core spinning for half an hour
+                std::this_thread::sleep_for(std::chrono::microseconds(g_profileIntervalUs));
+                continue;
+            }
+            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(g_profileIntervalUs);
             while (std::chrono::steady_clock::now() < until) std::this_thread::yield();
         }
     });
 #endif
 }
+} // namespace
 
 void TestProfiler_Dump() {
 #ifdef _WIN32
@@ -155,8 +186,8 @@ void TestProfiler_Dump() {
     g_running = false;
     g_sampler.join();
     const double wallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_wallStart).count();
-    const char* path = std::getenv("MKW100_TEST_PROFILE");
-    FILE* f = std::fopen(path, "w");
+    const char* path = g_profilePath;
+    FILE* f = path == nullptr ? nullptr : std::fopen(path, "w");
     if (f == nullptr) return;
     HMODULE mods[1024];
     DWORD needed = 0;

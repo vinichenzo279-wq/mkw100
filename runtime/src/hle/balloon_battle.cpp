@@ -25,7 +25,9 @@
 #include "guest_abi/array_overflow.h"
 #include "guest_abi/player_slots.h"
 #include "guest_function_imports.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
+#include "hle/extra_boxes.h"
 #include "hle/rank_icons.h"
 #include "rr_ko_modes.h"
 
@@ -65,7 +67,7 @@ std::vector<Balloon> g_balloons;
 
 uint32_t BalloonPlayerCount() {
     const uint32_t mgr = Memory::Read32(kBalloonKartManager);
-    return mgr == 0 ? 0 : Memory::Read8(mgr + 0x24);
+    return mgr == 0 ? 0 : WideBytes::Read(mgr + 0x24);
 }
 
 uint32_t Entry(uint32_t mgr, uint32_t player) {
@@ -392,11 +394,11 @@ constexpr uint32_t kOperatorNewArray = 0x80229DF0;
 extern "C" void ObjectsMgr_ct_8082a38c(CpuContext* ctx) {
     MKW_GUEST_NEXT(8082A38C)(ctx);
     const uint32_t racedata = Memory::Read32(kBalloonRacedata);
-    const uint32_t players = racedata == 0 ? 0 : Memory::Read8(racedata + 0x24);
-    if (players <= kBalloonInline) return;
+    const uint32_t players = racedata == 0 ? 0 : WideBytes::Read(racedata + 0x24);
+    if (players <= kBalloonInline && ExtraBoxes::Added() == 0) return;
     Saved s(ctx);
     const uint32_t mgr = s.r3;
-    const uint32_t bytes = 4 * (kObjListBase + kObjListPerPlayer * players);
+    const uint32_t bytes = 4 * (kObjListBase + kObjListPerPlayer * players + ExtraBoxes::Added());
     for (uint32_t off : kObjListOffsets) {
         const uint32_t list = Guest(ctx, kOperatorNewArray, {bytes});
         if (list != 0) Memory::Write32(mgr + off, list);
@@ -419,7 +421,7 @@ constexpr uint32_t kPlayerBattleScore = 0x22;
 
 extern "C" void GMDataBattle_HandlePositionTracking_80538418(CpuContext* ctx) {
     const uint32_t racedata = Memory::Read32(kBalloonRacedata);
-    const uint32_t count = racedata == 0 ? 0 : Memory::Read8(racedata + 0x24);
+    const uint32_t count = racedata == 0 ? 0 : WideBytes::Read(racedata + 0x24);
     if (count <= kBalloonInline) return MKW_GUEST_NEXT(80538418)(ctx);
     Saved s(ctx);
     const uint32_t raceinfo = Memory::Read32(s.r3 + 4);
@@ -446,7 +448,7 @@ extern "C" void GMDataBattle_HandlePositionTracking_80538418(CpuContext* ctx) {
     }
     for (uint32_t k = 0; k < count; ++k) {
         if (idx[k] >= count) continue;
-        Memory::Write8(Memory::Read32(players + 4 * idx[k]) + kPlayerPosition, uint8_t(k + 1));
+        WideBytes::Write(Memory::Read32(players + 4 * idx[k]) + kPlayerPosition, k + 1);
         Memory::Write8(Memory::Read32(raceinfo + kRaceinfoRankTable) + k, idx[k]);
     }
     s.Done(s.r3);
@@ -478,7 +480,7 @@ extern "C" void Raceinfo_ct_805327a0(CpuContext* ctx) {
     const uint32_t raceinfo = ctx->gpr[3];
     const uint32_t racedata = Memory::Read32(kBalloonRacedata);
     const uint32_t holder = raceinfo == 0 ? 0 : Memory::Read32(raceinfo + kRaceinfoKmgHolder);
-    if (racedata == 0 || holder == 0 || Memory::Read8(racedata + 0x24) <= kBalloonInline) return;
+    if (racedata == 0 || holder == 0 || WideBytes::Read(racedata + 0x24) <= kBalloonInline) return;
     Saved s(ctx);
     const int32_t arena = int16_t(Guest(ctx, kKmgArenaIndex, {holder, Memory::Read32(racedata + kRacedataCourse)}));
     const uint32_t table =

@@ -12,16 +12,25 @@
 
 #include "abi_bridge.h"
 #include "boot_race.h"
+#include "hle/auto_driver.h"
+#include "hle/race_heap.h"
+#include "hle/start_route.h"
+#include "hle/write_watch.h"
 #include "guest_abi/guest_region.h"
 #include "guest_function_imports.h"
 #include "hle_stubs.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
+#include "race_recorder.h"
 #include "recomp_mod_loader.h"
 #include "runtime_exit.h"
 #include "runtime_log.h"
 #include "local_vs.h"
 #include "hle/teams.h"
 #include "hle/item_fever.h"
+#include "hle/knockout.h"
+#include "hle/race_moments.h"
+#include "hle/tv_camera.h"
 #include "hle/insane_kart.h"
 #include "hle/rr_item_fever.h"
 #include "hle/thunder_cloud.h"
@@ -52,7 +61,7 @@ constexpr uint32_t kStageFinished = 4;
 
 // RaceinfoPlayer, size 0x54
 constexpr uint32_t kPlayerCompletion = 0x0C;  // f32 race completion
-constexpr uint32_t kPlayerPosition = 0x20;    // u8, 1 is first
+constexpr uint32_t kPlayerPosition = 0x20;    // u8, 1 is first (wbyte past 255 racers)
 constexpr uint32_t kPlayerLap = 0x24;         // u16
 constexpr uint32_t kPlayerStateFlags = 0x38;  // u32
 constexpr uint32_t kPlayerFinishTime = 0x40;  // Timer*
@@ -81,10 +90,13 @@ const uint32_t kTraceEvery = [] {
     const char* text = std::getenv("MKW100_TEST_TRACE_EVERY");
     return text ? uint32_t(std::strtoul(text, nullptr, 0)) : 0u;
 }();
-// Diagnostic: sleep this long in every race frame to simulate a host too slow for 60 fps, the
-// situation 100 karts will create. At 40000 both hashes matched the baseline with and without
-// --lockstep (10.11.2026). 0 in normal use.
-constexpr uint32_t kHostDelayMicros = 0;
+// Diagnostic, MKW100_TEST_HOST_DELAY=<microseconds>: sleep this long in every race frame to simulate
+// a host too slow for 60 fps, the situation 100 karts will create. At 40000 both hashes matched the
+// baseline with and without --lockstep (10.11.2026). 0 in normal use.
+const uint32_t kHostDelayMicros = [] {
+    const char* v = std::getenv("MKW100_TEST_HOST_DELAY");
+    return v ? uint32_t(std::strtoul(v, nullptr, 0)) : 0u;
+}();
 
 // VI retrace counter (vi.cpp kViRetraceCountAddr). Without --lockstep guest time is wall-clock
 // driven, so a race frame the host produced late spans 2+ retraces: a lag frame, logged and
@@ -115,7 +127,7 @@ void Fold(uint64_t& hash, uint32_t value) {
 // The trace's kart position bits (x, z): Kart::Manager (0x809C18F8) +0x20 karts, then as
 // auto_driver.cpp's KartPose. Battles have no completion, so their trace needs where the karts are.
 bool OracleKartXZ(uint32_t id, uint32_t& x, uint32_t& z) {
-    const auto ram = [](uint32_t a) { return (a >= 0x80000000u && a < 0x81800000u) || (a >= 0x90000000u && a < 0x98000000u); };
+    const auto ram = [](uint32_t a) { return Memory::IsObjectRam(a); };
     const uint32_t manager = Memory::Read32(0x809C18F8);
     const uint32_t karts = ram(manager) ? Memory::Read32(manager + 0x20) : 0;
     const uint32_t kart = ram(karts) ? Memory::Read32(karts + id * 4) : 0;
@@ -146,6 +158,11 @@ bool g_done = false;
 // race (--race-auto taps through them) and ends after <races> races, or when the series does.
 uint32_t g_seriesRaces = 0;
 bool g_seriesWait = false;
+// A recorded test race (race_recorder.cpp) goes on until its video has the seconds after the finish.
+bool g_exitAfterVideo = false;
+void ExitOnceRecorded() {
+    if (g_exitAfterVideo && !RaceRecorder::CurrentStatus().recording) RuntimeFlushAndExit(EXIT_SUCCESS);
+}
 uint32_t SeriesLimit() {
     static const uint32_t limit = [] {
         const char* value = std::getenv("MKW100_TEST_SERIES");
@@ -156,7 +173,7 @@ uint32_t SeriesLimit() {
 
 uint32_t PlayerCount() {
     const uint32_t racedata = Memory::Read32(MKW_GADDR(809BD728));
-    return racedata ? Memory::Read8(racedata + kRacedataRaceScenarioPlayerCount) : 0;
+    return racedata ? WideBytes::Read(racedata + kRacedataRaceScenarioPlayerCount) : 0;
 }
 
 void Finish(uint32_t raceinfo, uint32_t playerCount) {
@@ -167,7 +184,7 @@ void Finish(uint32_t raceinfo, uint32_t playerCount) {
                 Memory::Read32(raceinfo + kRaceinfoFrames), playerCount);
     for (uint32_t id = 0; id < playerCount; ++id) {
         const uint32_t player = Memory::Read32(players + id * 4);
-        const uint32_t position = Memory::Read8(player + kPlayerPosition);
+        const uint32_t position = WideBytes::Read(player + kPlayerPosition);
         const uint32_t timer = Memory::Read32(player + kPlayerFinishTime);
         const bool timed = timer && Memory::Read8(timer + kTimerActive);
         const uint32_t minutes = timed ? Memory::Read16(timer + kTimerMinutes) : 0;
@@ -186,7 +203,7 @@ void Finish(uint32_t raceinfo, uint32_t playerCount) {
     if (Teams::Active()) {
         std::vector<std::pair<uint32_t, uint32_t>> points;
         for (uint32_t id = 0; id < playerCount; ++id) {
-            const uint32_t position = Memory::Read8(Memory::Read32(players + id * 4) + kPlayerPosition);
+            const uint32_t position = WideBytes::Read(Memory::Read32(players + id * 4) + kPlayerPosition);
             points.emplace_back(id, LocalVs::PointsFor(position, playerCount));
         }
         Teams::Log("race", points);
@@ -225,6 +242,10 @@ void Finish(uint32_t raceinfo, uint32_t playerCount) {
         }).detach();
         return;
     }
+    if (RaceRecorder::CurrentStatus().recording) {
+        g_exitAfterVideo = true;
+        return;
+    }
     // Skips teardown of the audio and GX worker threads, which the oracle does not need.
     RuntimeFlushAndExit(EXIT_SUCCESS);
 }
@@ -248,6 +269,14 @@ void RaceOracle::Reset() {
 // Raceinfo::Update
 extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     const uint32_t raceinfo = ctx->gpr[3];
+    // Tests: MKW100_TEST_LOAD_ONLY ends the run at the race scene's first update, to see whether a field loads on a course, and
+    // with how much memory ([race-heap] arena).
+    static const bool loadOnly = std::getenv("MKW100_TEST_LOAD_ONLY") != nullptr;
+    if (loadOnly) {
+        std::printf("[race-oracle] loaded, %u racers\n", PlayerCount());
+        std::fflush(stdout);
+        RuntimeFlushAndExit(EXIT_SUCCESS);
+    }
     MKW_GUEST_NEXT(805331B4)(ctx);
     // Tests: MKW100_TEST_HEARTBEAT=<n> logs the race stage and frame every n updates (to stderr,
     // flushed), so a stuck headless race shows where it stopped.
@@ -319,8 +348,21 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     InsaneKart::RaceFrame(raceinfo);
     RrItemFever::TestGiveItem(ctx, raceinfo);
     ThunderCloud::RaceFrame(ctx, raceinfo);
+    StartRoute::RaceFrame(ctx, raceinfo);  // past 255 racers only
+    CpuWay::RaceFrame(ctx, raceinfo);  // past 255 racers only
+    StarTrace::RaceFrame(ctx, raceinfo);   // tests (MKW100_TEST_STAR_TRACE)
+    StartCheck::RaceFrame(raceinfo);  // past 12 racers: start respawns logged
+    PositionTrace::RaceFrame(raceinfo);  // tests (MKW100_TEST_POSITIONS)
+    FinishOrder::RaceFrame(raceinfo);  // past 255 racers: same-frame finishers by time
+    WriteWatch::RaceFrame(raceinfo);  // MKW100_WATCH_WRITE only
+    if (Memory::Read32(raceinfo + kRaceinfoFrames) % 30 == 0) RaceHeap_Check("race frame");  // MKW100_HEAP_CHECK only
+    Knockout::RaceFrame(ctx, raceinfo);  // chaos option
+    TvCamera::RaceFrame(raceinfo);
     LocalVs::PollFinishNow(ctx);
     LocalVs::AdaptiveFramerate(ctx);
+    RaceRecorder::RaceStep(raceinfo);
+    RaceMoments::RaceFrame(raceinfo);
+    ExitOnceRecorded();
     if (g_done && g_seriesWait && Memory::Read32(raceinfo + kRaceinfoStage) < kStageRace) {
         // The series' next race: check it like the first.
         g_seriesWait = false;
@@ -330,7 +372,8 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
         g_raceinfo = 0;
         g_trajectory = kFnvOffset;
     }
-    if (!BootRace::Scripted() || g_done) {
+    // MKW100_TEST_MENU_AUTO (auto_driver.cpp): races started from the menus are checked too.
+    if (!(BootRace::Scripted() || AutoDriver::MenuAuto()) || g_done) {
         return;
     }
     // Boot and loading keep wall-clock retraces (they wait on retraces before any frame is
@@ -351,7 +394,13 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
         return;
     }
     g_raceinfo = raceinfo;
-    static const bool performanceTest = std::getenv("MKW100_TEST_PERF") != nullptr;
+    if (g_framesSeen == 0) RaceHeap_LogUse(ctx, "race start");
+    // MKW100_TEST_PERF=<frames>: the performance run ends there; any number up to 120: after 1200.
+    static const uint32_t performanceFrames = [] {
+        const char* v = std::getenv("MKW100_TEST_PERF");
+        const int n = v ? std::atoi(v) : 0;
+        return v == nullptr ? 0u : n > 120 ? uint32_t(n) : 1200u;
+    }();
     static const auto performanceStart = std::chrono::steady_clock::now();
     const uint32_t retrace = Memory::Read32(kRetraceCountAddr);
     if (g_framesSeen > 0 && retrace - g_lastRetrace != 1) {
@@ -373,7 +422,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     if (lastFlags.size() < playerCount) lastFlags.resize(playerCount, 0);
     for (uint32_t id = 0; id < playerCount; ++id) {
         const uint32_t player = Memory::Read32(players + id * 4);
-        Fold(g_trajectory, Memory::Read8(player + kPlayerPosition));
+        Fold(g_trajectory, WideBytes::Read(player + kPlayerPosition));
         Fold(g_trajectory, Memory::Read16(player + kPlayerLap));
         Fold(g_trajectory, FloatBits(Memory::ReadFloat32(player + kPlayerCompletion)));
         Fold(g_trajectory, Memory::Read32(player + kPlayerStateFlags));
@@ -384,7 +433,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
             uint32_t kx = 0, kz = 0;
             OracleKartXZ(id, kx, kz);
             std::printf("[race-trace] f%u r%u pos %u lap %u comp %08x flags %08x score %u xz %08x %08x\n", g_framesSeen, id,
-                        Memory::Read8(player + kPlayerPosition), Memory::Read16(player + kPlayerLap),
+                        WideBytes::Read(player + kPlayerPosition), Memory::Read16(player + kPlayerLap),
                         FloatBits(Memory::ReadFloat32(player + kPlayerCompletion)),
                         Memory::Read32(player + kPlayerStateFlags),
                         unsigned(Memory::Read16(player + 0x22)), kx, kz);  // RaceinfoPlayer battle score (coins)
@@ -395,8 +444,8 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
                     Memory::Read32(raceinfo + kRaceinfoFrames), stage);
     }
     ++g_framesSeen;
-    if (performanceTest && g_framesSeen == 120) TestProfiler_Start();  // past the race start
-    if (performanceTest && g_framesSeen==1200) {
+    if (performanceFrames != 0 && g_framesSeen == 120) TestProfiler_Start();  // past the race start
+    if (performanceFrames != 0 && g_framesSeen == performanceFrames) {
         TestProfiler_Dump();
         const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-performanceStart).count();
         std::printf("[race-perf] frames=%u seconds=%.3f simulation_hz=%.2f trajectory=%016llx\n",
@@ -417,6 +466,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     }
     if (stage >= kStageFinished) {
         g_done = true;
+        RaceHeap_LogUse(ctx, "race end");
         Finish(raceinfo, playerCount);
     }
     if (g_framesSeen >= kFrameLimit && !Netplay::MenuRace()) {  // the room's races end at 5:00 anyway
@@ -427,7 +477,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
             if ((Memory::Read32(player + kPlayerStateFlags) & 0x2) != 0) continue;
             ++shown;
             std::printf("[race-oracle] unfinished racer %u pos %u lap %u comp %.3f flags %08x\n", id,
-                        Memory::Read8(player + kPlayerPosition), Memory::Read16(player + kPlayerLap),
+                        WideBytes::Read(player + kPlayerPosition), Memory::Read16(player + kPlayerLap),
                         Memory::ReadFloat32(player + kPlayerCompletion), Memory::Read32(player + kPlayerStateFlags));
         }
         std::fflush(stdout);
@@ -455,7 +505,7 @@ namespace {
 // has its vtable there; leaving the overlay out blanked that screen, issue #17).
 bool GuestCode(uint32_t a) { return a >= 0x80000000 && a < 0x81A00000; }
 bool GuestData(uint32_t a) {
-    return (a >= 0x80000000 && a < 0x81A00000) || (a >= 0x90000000 && a < 0x98000000);
+    return (a >= 0x80000000 && a < 0x81A00000) || Memory::IsObjectRam(a);
 }
 // A page Activate can run: its vtable and its input manager's vtable (called at +0x28) are code.
 bool ActivatablePage(uint32_t page) {
@@ -483,7 +533,7 @@ extern "C" void RaceOracle_PageActivate_80601aec(CpuContext* ctx) {
         std::printf("[race-oracle] page 0x%02X activated (0x%08X, input 0x%08X, lr 0x%08X)\n",
                     Memory::Read32(ctx->gpr[3] + 4), ctx->gpr[3], Memory::Read32(ctx->gpr[3] + 0x38), ctx->lr);
         std::fflush(stdout);
-    } else if (const uint32_t rd = Memory::Read32(0x809BD728); rd != 0 && Memory::Read8(rd + 0x24) > 12) {
+    } else if (const uint32_t rd = Memory::Read32(0x809BD728); rd != 0 && WideBytes::Read(rd + 0x24) > 12) {
         // Past 12 racers every page change is logged, to place a stuck screen (battle results).
         RT_LOGF("pages", "page 0x%02X activated\n", Memory::Read32(ctx->gpr[3] + 4));
     }
@@ -495,6 +545,8 @@ REGISTER_NATIVE_WRAPPER_AS(0x80601AEC, RaceOracle_PageActivate_80601aec, "RaceOr
 
 // SectionMgr::SetNextSection(this, id, animDirection)
 extern "C" void RaceOracle_SetNextSection_80635a3c(CpuContext* ctx) {
+    RaceRecorder::RaceLeft();
+    ExitOnceRecorded();
     // Netplay: the online buttons open the in-game room's panel; after a race of the room, back to it.
     if (const uint32_t routed = Netplay::RouteSection(ctx->gpr[4]); routed != ctx->gpr[4]) {
         if (routed == Netplay::kRouteHold) return;
@@ -506,7 +558,13 @@ extern "C" void RaceOracle_SetNextSection_80635a3c(CpuContext* ctx) {
     // Series tests: after a race the next one starts straight away in the boot race's section
     // (same course; the menu scenario carries the series on), not through the menus.
     // Any other section after a race (the series is over: back to the menus) ends the test.
+    // Menu series (MKW100_TEST_MENU_AUTO) follow the game's own sections (a Grand Prix's next race
+    // goes through 0x19) and end after their races are counted.
     constexpr uint32_t kSectionNextRace = 0x4B;
+    if (AutoDriver::MenuAuto()) {
+        MKW_GUEST_NEXT(80635A3C)(ctx);
+        return;
+    }
     if (SeriesLimit() != 0 && g_seriesWait && ctx->gpr[4] != kSectionNextRace && ctx->gpr[4] != BootRace::Section()) {
         std::printf("[race-oracle] series over after %u races (next section 0x%02X)\n", g_seriesRaces, ctx->gpr[4]);
         RuntimeFlushAndExit(EXIT_SUCCESS);

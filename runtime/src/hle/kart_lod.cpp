@@ -31,6 +31,7 @@
 #include "guest_abi/player_slots.h"
 #include "guest_function_imports.h"
 #include "hle/mod_build.h"
+#include "guest_abi/wide_bytes.h"
 #include "hle/netplay.h"
 #include "hle/rr_skins.h"
 #include "memory.h"
@@ -51,7 +52,7 @@ constexpr uint32_t KartLod_HandleMergedKart = 0x11;   // Kart::BRRESHandle: u8, 
 constexpr uint32_t KartLod_HandleSplitLocal = 0x12;   // Kart::BRRESHandle: u8, a split-screen local player
 constexpr uint32_t KartLod_HandleRacer = 0x13;        // Kart::BRRESHandle: u8 racer
 constexpr uint32_t KartLod_DriverCpuModel = 0xA8;     // DriverController: u8, build "model_cpu"
-constexpr uint32_t KartLod_Racers = 256;
+constexpr uint32_t KartLod_Racers = PlayerSlots::kMaxPlayers;
 
 bool g_lowDetail[KartLod_Racers];  // racers whose archive was loaded at level 2 here
 
@@ -71,7 +72,7 @@ bool KartLod_UseLowDetail(uint32_t racer, uint32_t character) {
     if (!retroRewind && kind != ModBuild::Kind::None && kind != ModBuild::Kind::ItemFever && kind != ModBuild::Kind::FormulaKart &&
         kind != ModBuild::Kind::SplitScreen8 && kind != ModBuild::Kind::GeckoCodes) return false;
     const uint32_t rd = Memory::Read32(KartLod_Racedata);
-    if (rd < 0x80000000u || rd >= 0x98000000u) return false;
+    if (!Memory::IsObjectRam(rd)) return false;
     // Netplay: every human but slot 0 is a CPU-type racer (netplay.md, "Racers"), and the
     // low-detail driver ("model_cpu", DriverController +0xA8) has no animations: the trick
     // (DriverController vtable +0x1C, 0x807D18EC, does nothing while +0xA8 is set), leaning and the
@@ -87,7 +88,7 @@ bool KartLod_UseLowDetail(uint32_t racer, uint32_t character) {
         return false;
     }
     const bool setting = netplay ? true : RuntimeConfigFile::LowDetailCpus(true);
-    if (forced < 0 && (!setting || Memory::Read8(rd + KartLod_RacerCount) <= 12)) {
+    if (forced < 0 && (!setting || WideBytes::Read(rd + KartLod_RacerCount) <= 12)) {
         return false;
     }
     if (Memory::Read32(rd + MKW100_PlayerSlotOffset(racer) + KartLod_PlayerType) != 1) return false;  // CPUs only
@@ -109,7 +110,7 @@ void KartLod_OnLoadKartArchive(CpuContext* ctx) {
     // Once per process, when the first race's last racer has loaded.
     static bool logged = false;
     const uint32_t rd = Memory::Read32(KartLod_Racedata);
-    const uint32_t count = rd >= 0x80000000u && rd < 0x98000000u ? Memory::Read8(rd + KartLod_RacerCount) : 0;
+    const uint32_t count = Memory::IsObjectRam(rd) ? WideBytes::Read(rd + KartLod_RacerCount) : 0;
     if (!logged && racer + 1 == count) {
         uint32_t low = 0;
         for (uint32_t i = 0; i < count && i < KartLod_Racers; ++i) low += g_lowDetail[i];
@@ -123,7 +124,8 @@ void KartLod_OnLoadKartArchive(CpuContext* ctx) {
 // Kart::BRRESHandle::__ct(this, ?, ghost, racer): the merged kart for a low-detail racer.
 extern "C" void KartBRRESHandle_ct_80576b3c(CpuContext* ctx) {
     const uint32_t handle = ctx->gpr[3];
-    const uint32_t racer = ctx->gpr[6] & 0xFF;
+    // u8 racer; past 255 racers the whole value a wbyte load gives (guest_abi/wide_bytes.h).
+    const uint32_t racer = WideBytes::Enabled() && ctx->gpr[6] < WideBytes::kLimit ? ctx->gpr[6] : ctx->gpr[6] & 0xFF;
     MKW_GUEST_NEXT(80576B3C)(ctx);
     if (racer < KartLod_Racers && g_lowDetail[racer]) {
         Memory::Write8(handle + KartLod_HandleMergedKart, 1);
@@ -148,7 +150,7 @@ extern "C" void ArchiveMgr_LoadCourseArchive_80540760(CpuContext* ctx) {
         bool use = forced == 1;
         if (forced < 0 && RuntimeConfigFile::LowDetailCourse(false)) {
             const uint32_t rd = Memory::Read32(KartLod_Racedata);
-            use = rd >= 0x80000000u && rd < 0x98000000u && Memory::Read8(rd + KartLod_RacerCount) > 12;
+            use = Memory::IsObjectRam(rd) && WideBytes::Read(rd + KartLod_RacerCount) > 12;
         }
         if (use) {
             static uint32_t logged = 0;
@@ -164,8 +166,8 @@ REGISTER_NATIVE_WRAPPER_AS(0x80540760, ArchiveMgr_LoadCourseArchive_80540760, "A
 // low-detail racer.
 extern "C" void DriverController_CreateModelDirectors_807d21f8(CpuContext* ctx) {
     const uint32_t handle = ctx->gpr[6];
-    if (handle >= 0x80000000u && handle < 0x98000000u) {
-        const uint32_t racer = Memory::Read8(handle + KartLod_HandleRacer);
+    if (Memory::IsObjectRam(handle)) {
+        const uint32_t racer = WideBytes::Read(handle + KartLod_HandleRacer);
         if (racer < KartLod_Racers && g_lowDetail[racer]) Memory::Write8(ctx->gpr[3] + KartLod_DriverCpuModel, 1);
     }
     MKW_GUEST_NEXT(807D21F8)(ctx);

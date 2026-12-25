@@ -30,18 +30,43 @@ struct CpuContext;
 namespace ArrayOverflow {
 
 inline constexpr uint32_t kInlineSlots = 12;
-inline constexpr uint32_t kMaxPlayers = 255;  // PlayerSlots::kMaxPlayers
+inline constexpr uint32_t kMaxPlayers = 10240;  // PlayerSlots::kMaxPlayers
 inline constexpr uint32_t kWindows = kMaxPlayers - kInlineSlots;
-// Above the player slot overflow (0x81A00000..0x82000000), below MEM2.
+// Above the Kamek overlay (0x81800000, 2 MiB) and below the extra RAM (0x84000000, memory.h).
 inline constexpr uint32_t kShadowBase = 0x82000000;
 inline constexpr uint32_t kClassSpan = 0x100000;
 inline constexpr uint32_t kMaxClasses = 16;
 inline constexpr uint32_t kShadowSize = kClassSpan * kMaxClasses;
-// The last class span is not a class's: it holds fixed-address tables the runtime gives the game in
-// place of tables sized for 12 players that live as long as the game (effect_groups.cpp).
-inline constexpr uint32_t kNativeTables = kShadowBase + (kMaxClasses - 1) * kClassSpan;
-// Its second half: runtime strings handed to the menu text lookup (vs_racers_option.cpp).
-inline constexpr uint32_t kMenuText = kNativeTables + kClassSpan / 2;
+// Fixed-address tables the runtime gives the game in place of tables sized for 12 players that live
+// as long as the game (effect_groups.cpp), in a region of their own above the player slots (they
+// were the last class span; 10242 effect groups' activity lists alone take 1.1 MB). In 4 MiB parts:
+inline constexpr uint32_t kNativeTables = 0xE8000000;
+inline constexpr uint32_t kNativeTablesPart = 0x400000;
+inline constexpr uint32_t kNativeTablesSize = 7 * kNativeTablesPart;
+// Runtime strings handed to the menu text lookup (vs_racers_option.cpp).
+inline constexpr uint32_t kMenuText = kNativeTables + kNativeTablesPart;
+// The widened PowMgr of a race past 4096 racers (pow_manager.cpp), behind the menu texts.
+inline constexpr uint32_t kPowView = kMenuText + 0x100000;
+// The EntityManager's units and search results (entity_manager.cpp).
+inline constexpr uint32_t kEntityUnits = kNativeTables + 2 * kNativeTablesPart;
+// The windows of the classes that outgrow kClassSpan at 10240 racers (ClassBase).
+inline constexpr uint32_t kWideClasses = kNativeTables + 3 * kNativeTablesPart;
+inline constexpr uint32_t kWideClassIds[] = {5, 8, 9, 12};  // input_, driver_ and archive_manager, character_actors
+static_assert(3 + std::size(kWideClassIds) <= kNativeTablesSize / kNativeTablesPart);
+
+// objadd tables of the base game (array-sites.txt): 0x4000 bytes per object, room for 1012
+// elements of 12 bytes, where the player slots were up to 255 racers. Packs' objadd tables stay in
+// the class spans, 0x1000 per object.
+inline constexpr uint32_t kObjectShadowBase = 0x81A00000;
+inline constexpr uint32_t kObjectShadowSize = 0x600000;
+// One object's table in kObjectShadowBase: elements 12+ of up to 12 bytes, 0x4000 at least.
+static_assert(kMaxPlayers < 0x4000);
+inline constexpr uint32_t kObjectTableSpacing = ((kMaxPlayers - kInlineSlots) * 12 + 0xFFF) / 0x1000 * 0x1000 > 0x4000
+    ? ((kMaxPlayers - kInlineSlots) * 12 + 0xFFF) / 0x1000 * 0x1000 : 0x4000;
+// Flags per racer in objects of which there are many, not needed past racer 12: one table for all takes the writes.
+inline constexpr uint32_t kFlagSink = 0x81F00000, kFlagSinkSize = 0x10000;
+static_assert(kMaxPlayers <= kFlagSinkSize && kObjectShadowBase + kObjectShadowSize >= kFlagSink + kFlagSinkSize);
+static_assert(kObjectShadowBase + 8 * kObjectTableSpacing <= kFlagSink);  // MKW100_ObjectArrayAdd: 8 tables a base
 
 inline constexpr uint32_t kNoArray = 0xFFFFFFFF;
 // ArrayClass::member for a static object: instanceGlobal is the object itself, not a pointer to it.
@@ -102,21 +127,43 @@ inline constexpr ArrayClass kClasses[] = {
     // at 0x3C4 (stride 0x18), one per player. More than 12 players: balloon_battle.cpp runs its
     // methods natively; the game's other readers are rewritten sites.
     {11, "balloon_manager", 0x809C4748, -1, 0x3C4, 0x3DC, 0, {kNoArray, kNoArray}},
+    // The race audio manager the Audio::CharacterActors link into (0x4758 bytes, created by
+    // 0x80867CB8): u32 table[12][3] at 0x3F58 (stride 0xC, -1 when free) and CharacterActor*
+    // actors[12] at 0x3FEC, both indexed by the actor's racer index (actor+0x6EC). Unchecked:
+    // racers 12+ overwrote the sound objects after the table (main, 13+ racers), and at 512 racers
+    // racer 481 overwrote the vtable of the next heap object, which the audio code then called
+    // (r1k-512z). The game reads back slots 0..11 only. u32 [12] at 0x4728 is indexed the same way
+    // but only read (0x80863EB8): it stays inline and reads past the object, as in main.
+    // array_overflow.cpp sets the windows up in the manager's init.
+    {12, "character_actors", 0x809C4740, -1, 0x3F58, 0x3FF0, 0, {kNoArray, kNoArray}},
 };
+
+// First guest address of a class's window blocks, and the room there. The packs' tables sit at fixed
+// addresses among the class spans, so only the classes that need more room have it elsewhere.
+constexpr uint32_t WideClassIndex(uint32_t id) {
+    uint32_t i = 0;
+    while (i < std::size(kWideClassIds) && kWideClassIds[i] != id) ++i;
+    return i;
+}
+constexpr uint32_t ClassBase(uint32_t id) {
+    const uint32_t wide = WideClassIndex(id);
+    return wide < std::size(kWideClassIds) ? kWideClasses + wide * kNativeTablesPart : kShadowBase + (id - 1) * kClassSpan;
+}
+constexpr uint32_t ClassRoom(uint32_t id) {
+    return WideClassIndex(id) < std::size(kWideClassIds) ? kNativeTablesPart : kClassSpan;
+}
 
 constexpr bool ValidTable() {
     for (uint32_t i = 0; i < std::size(kClasses); ++i) {
         const ArrayClass& c = kClasses[i];
-        if (c.id != i + 1 || c.arraysEnd <= c.arraysBegin || (kWindows + 1) * c.window() > kClassSpan) {
+        if (c.id != i + 1 || c.arraysEnd <= c.arraysBegin || (kWindows + 1) * c.window() > ClassRoom(c.id)) {
             return false;
         }
     }
-    return std::size(kClasses) < kMaxClasses;  // the last span is kNativeTables
+    return std::size(kClasses) < kMaxClasses;
 }
 static_assert(ValidTable(), "class ids must be 1..n in order, and the windows must fit the span");
 
-// First guest address of a class's window blocks.
-constexpr uint32_t ClassBase(uint32_t id) { return kShadowBase + (id - 1) * kClassSpan; }
 
 // The object-relative origin of the window holding element `index` (>= 12) of every array.
 constexpr uint32_t Window(const ArrayClass& c, uint32_t index) {
@@ -152,16 +199,21 @@ extern "C" uint32_t MKW100_IndexedRestore(uint32_t base, uint32_t table, uint32_
 // shadow + (i - 12) * size for element i >= 12, else rA + rB.
 extern "C" uint32_t MKW100_IndexedAdd(uint32_t a, uint32_t b, uint32_t table, uint32_t size, uint32_t shadow);
 // objadd sites (a [12] array at +offset in an object that has several instances): `object + scaled`,
-// or for element 12+ that object's shadow table (one of 8 per site shadow base, 0x1000 apart, given
-// out per object on first use) minus offset.
+// or for element 12+ that object's shadow table (one of 8 per site shadow base, 0x1000 apart, 0x4000
+// in kObjectShadowBase, given out per object on first use) minus offset.
 // loadhook sites: the word at base + disp, or what hook `id` returns instead (cc200.cpp: 1, the
-// engine sound's status flags while brake drifting in 200cc).
+// engine sound's status flags while brake drifting in 200cc; 2, at `lbz`, a racer count of at most 256).
 extern "C" uint32_t MKW100_LoadHook(uint32_t base, int32_t disp, uint32_t id);
 extern "C" uint32_t MKW100_ObjectArrayAdd(uint32_t object, uint32_t scaled, uint32_t stride, uint32_t offset,
                                           uint32_t shadow);
 // sbyte sites: the result of an `extsb` on a racer index or place the game keeps in a signed byte.
-// 0x80..0xFE stay positive (racers 128..254); 0xFF is -1, the game's "none".
+// 0x80..0xFE stay positive (racers 128..254); 0xFF is -1, the game's "none". Past 255 racers a
+// value from a wbyte load (0x100 and up, guest_abi/wide_bytes.h) passes unchanged.
 extern "C" uint32_t MKW100_RacerByte(uint32_t value);
 // Diagnostic builds only (`!trace-sbyte` in array-sites.txt): called after every other extsb with
 // its result and address; lists the sites that produced -128..-2 in the file MKW100_TRACE_SBYTE names.
 extern "C" uint32_t MKW100_TraceSignedByte(uint32_t value, uint32_t address);
+// Research builds only (`!trace-ubyte`): called at every byte load (after) and store (before) with
+// the byte register and the instruction address (bit 0 set for a store); keeps the largest value
+// below 0xFF, the 0xFF count and value buckets per site in MKW100_TRACE_UBYTE (docs/mkw100/past-255.md).
+extern "C" uint32_t MKW100_TraceByte(uint32_t value, uint32_t address);

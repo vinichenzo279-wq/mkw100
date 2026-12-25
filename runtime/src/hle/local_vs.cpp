@@ -9,18 +9,24 @@
 #include "hle/custom_messages.h"
 #include "hle/teams.h"
 #include "hle/rank_icons.h"
+#include "hle/auto_driver.h"
 #include "hle/base_skins.h"
+#include "hle/chaos.h"
+#include "hle/knockout.h"
 #include "hle/mii_racers.h"
 #include "hle/my_stuff.h"
+#include "hle/rivals.h"
 #include "hle/mod_build.h"
 #include "hle/netplay.h"
 #include "hle/netplay_vr.h"
 #include "hle/splitscreen8.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "runtime_config.h"
 #include "runtime_product.h"
 #include "runtime_log.h"
 #include "rr_ko_modes.h"
+#include <SDL3/SDL_cpuinfo.h>
 #include <imgui.h>
 #include <algorithm>
 #include <cfloat>
@@ -29,6 +35,7 @@
 #include <array>
 #include <atomic>
 #include <mutex>
+#include <utility>
 #include <vector>
 #include <chrono>
 #include <cmath>
@@ -47,6 +54,17 @@ std::atomic<bool> thirtyFps{false};
 std::atomic<bool> adaptiveFps{true};
 std::atomic<bool> instantBoxes{true};
 std::atomic<int> laps{0};      // [local_vs] laps; 0: the game's count
+// [local_vs] start_position: your place on the grid of a series' first race. 0: last (the game's
+// way), kRandomStart: anywhere, else that position (past the field: last).
+constexpr int kRandomStart = 65535;
+std::atomic<int> startPosition{0};
+// The place it gives you in the series' first race (PrepareRace; AfterInitRace puts you there), 0: the
+// game's own grid.
+uint32_t firstRaceStart = 0;
+std::atomic<bool> crowdThrough{true};  // [local_vs] crowd_through: past 255 racers, karts in a jam pass through each other
+std::atomic<bool> resultsScroll{false};  // [local_vs] results_scroll: the results roll up to the winner by themselves
+std::atomic<bool> racerTotal{false};  // [local_vs] racer_total: past 255 racers, the count under your place
+std::atomic<bool> placeSound{true};  // [local_vs] place_sound: the sound when your place changes (rank_sound_pitch.cpp)
 std::atomic<int> bootLaps{0};  // --race-laps
 // [local_vs] cpu_difficulty (F10): 0 the rules page's CPU row, 1 Easy, 2 Normal, 3 Hard, 4 Very Hard,
 // 5 Impossible.
@@ -89,6 +107,9 @@ std::atomic<bool> speedometer{true};
 std::atomic<float> hudSpeed{0.0f};
 std::atomic<int64_t> hudSpeedTime{0};
 std::atomic<bool> finishRaceNow{false};  // F10 debug button: finish everyone on the next race frame
+// How old the HUD values above may get before the overlay stops showing them (no race on screen): 250 ms,
+// more while the race's own frames take that long (past 4096 racers a second and more each).
+std::atomic<int64_t> hudStep{0};
 int64_t NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 uint32_t seriesCount = 0;
 struct Entry { uint32_t id, character, place, earned, total; };
@@ -103,7 +124,9 @@ constexpr std::array<uint32_t,24> weights{{1,0,2,2,0,0,0,1,0,2,1,2,0,0,0,1,1,1,1
 std::array<uint8_t, PlayerSlots::kMaxPlayers> seriesCharacter{};
 std::array<uint8_t, PlayerSlots::kMaxPlayers> seriesVehicle{};
 std::atomic<uint32_t> seriesId{0};
-void DealSeriesRoster() {
+bool seriesRivals = false;  // the player chose who they are (rivals.h): counts for racers 2-12 too
+// firstCpu, racers: the slots of the series' computer racers.
+void DealSeriesRoster(uint32_t firstCpu, uint32_t racers) {
     std::mt19937 random(uint32_t(std::chrono::steady_clock::now().time_since_epoch().count()) ^ (seriesId.load() * 0x9E3779B9u));
     std::array<uint8_t, 24> bag{};
     uint32_t left = 0;
@@ -116,6 +139,12 @@ void DealSeriesRoster() {
         seriesCharacter[i] = bag[--left];
         seriesVehicle[i] = uint8_t(random() % 12);
     }
+    const std::vector<Rivals::Pick> rivals = Rivals::DealForMenuRace(racers > firstCpu ? racers - firstCpu : 0, uint32_t(random()));
+    seriesRivals = !rivals.empty();
+    for (uint32_t i = 0; i < rivals.size() && firstCpu + i < seriesCharacter.size(); ++i) {
+        seriesCharacter[firstCpu + i] = uint8_t(rivals[i].character);
+        seriesVehicle[firstCpu + i] = uint8_t(rivals[i].vehicle / 3);  // which one of its weight class
+    }
     seriesId.fetch_add(1);
 }
 constexpr std::array<const char*,24> names{{"Mario","Baby Peach","Waluigi","Bowser","Baby Daisy","Dry Bones","Baby Mario","Luigi","Toad","Donkey Kong","Yoshi","Wario","Baby Luigi","Toadette","Koopa Troopa","Daisy","Peach","Birdo","Diddy Kong","King Boo","Bowser Jr.","Dry Bowser","Funky Kong","Rosalina"}};
@@ -124,7 +153,7 @@ uint32_t Player(uint32_t scenario, uint32_t id) {
 }
 uint32_t RaceCount() {
     const auto rd = Memory::Read32(MKW_GADDR(809BD728));
-    return rd ? Memory::Read8(rd + 0x24) : 0;
+    return rd ? WideBytes::Read(rd + 0x24) : 0;
 }
 // This game's own racer: racer 0, or in netplay its slot (racer 0 is slot 0's human on every game; a
 // joiner whose own racer is another slot saw the results open around slot 0's, ww-play-g).
@@ -143,6 +172,7 @@ namespace LocalVs {
 void Initialize() {
     const auto& c = RuntimeConfigFile::Get();
     local_vs_detail::desiredCount = std::clamp(int(c.localVsPlayers.value_or(100)), 1, int(PlayerSlots::kMaxPlayers));
+    if (local_vs_detail::desiredCount > 0xFF) WideBytes::Enable(true);  // guest_abi/wide_bytes.h
     local_vs_detail::unlocks = c.localVsUnlocks.value_or(true);
     local_vs_detail::diversity = c.localVsDiversity.value_or(true);
     local_vs_detail::thirtyFps = c.localVsThirtyFps.value_or(false);
@@ -150,6 +180,11 @@ void Initialize() {
     KartWorkers::SetAllowed(c.localVsSeveralCores.value_or(true));
     local_vs_detail::instantBoxes = c.localVsInstantBoxes.value_or(true);
     local_vs_detail::laps = std::clamp(int(c.localVsLaps.value_or(0)), 0, 99);
+    local_vs_detail::startPosition = std::clamp(int(c.localVsStartPosition.value_or(0)), 0, local_vs_detail::kRandomStart);
+    local_vs_detail::crowdThrough = c.localVsCrowdThrough.value_or(true);
+    if (c.localVsResultsScroll.value_or(false)) local_vs_detail::resultsScroll = true;  // --race-results may have set it
+    local_vs_detail::racerTotal = c.localVsRacerTotal.value_or(false);
+    local_vs_detail::placeSound = c.localVsPlaceSound.value_or(true);
     local_vs_detail::cpuDifficulty = std::clamp(int(c.localVsCpuDifficulty.value_or(0)), 0, 5);
     local_vs_detail::veryHardBoost = std::clamp(int(c.localVsVeryHardBoost.value_or(40)), 0, local_vs_detail::kMaxCpuBoost);
     local_vs_detail::impossibleBoost = std::clamp(int(c.localVsImpossibleBoost.value_or(80)), 0, local_vs_detail::kMaxCpuBoost);
@@ -189,6 +224,26 @@ uint32_t PointsFor(uint32_t place, uint32_t count) {
     }
     }
 }
+namespace {
+constexpr uint32_t kFieldFull = 0xFFFF;
+struct SeriesPoints { uint32_t before = 0, total = 0; };
+std::vector<SeriesPoints> seriesPoints;  // by racer
+std::vector<uint32_t> awardTotals;       // by slot
+// The kept number counts only while the game's field is full: whatever else sets the field (a new series, a KO round) wins.
+uint32_t WholePoints(uint32_t field, uint32_t kept) { return field == kFieldFull ? std::max(field, kept) : field; }
+uint32_t PointsBefore(uint32_t racer, uint32_t field) {
+    return WholePoints(field, racer < seriesPoints.size() ? seriesPoints[racer].before : 0);
+}
+void KeepPoints(uint32_t racer, uint32_t before, uint32_t total) {
+    if (racer >= seriesPoints.size()) seriesPoints.resize(racer + 1);
+    seriesPoints[racer] = {before, total};
+}
+}
+uint32_t SeriesTotal(uint32_t racer, uint32_t field) {
+    return WholePoints(field, racer < seriesPoints.size() ? seriesPoints[racer].total : 0);
+}
+void AdvanceSeriesTotals() { for (SeriesPoints& p : seriesPoints) p.before = p.total; }
+void SetAwardTotals(std::vector<uint32_t> totals) { awardTotals = std::move(totals); }
 uint32_t ItemRowFor(uint32_t position, uint32_t count, uint32_t rows) {
     return ItemRowFor(position, count, rows, CurrentItemDistribution());
 }
@@ -230,8 +285,62 @@ constexpr int kSplitScreen8MaxRacers = 255;
 constexpr int kInsaneKartMaxRacers = 255;
 // A pack build MKW100's pack fixes were not measured on (mod_build.h) keeps the game's 12.
 constexpr int kUnknownModMaxRacers = 12;
+// A start is made for up to 255 racers, or for a multiple of 2048 (local_vs.h).
+constexpr uint32_t kSmallStart = 255;
+constexpr uint32_t kStartStep = 2048;
+static uint32_t startRacers = kStartStep;
+// [local_vs] graphics_memory.
+static bool SaveGraphicsMemory() {
+    const std::string mode = RuntimeConfigFile::Get().localVsGraphicsMemory.value_or("auto");
+    if (mode == "save") return true;
+    return mode != "full" && startRacers > kStartStep && SDL_GetSystemRAM() < 24 * 1024;
+}
+uint32_t PlanStart(uint32_t bootPlayers) {
+    startRacers = kSmallStart;  // the packs stay there: MaxRacers
+    if (!RuntimeProduct::IsRetroRewind()) {
+        const uint32_t wanted = std::clamp(std::max(bootPlayers, RuntimeConfigFile::Get().localVsPlayers.value_or(100)),
+                                           1u, PlayerSlots::kMaxPlayers);
+        if (wanted > kSmallStart) startRacers = std::min((wanted + kStartStep - 1) / kStartStep * kStartStep, PlayerSlots::kMaxPlayers);
+    }
+    PlayerSlots::g_capacity = std::max(PlayerSlots::g_capacity, startRacers);
+    return startRacers;
+}
+FrameBuffers StartFrameBuffers() {
+    // The renderer's own sizes hold 2048 racers (44, 27 and 64 of 64 vertex, 32 index and 96 storage
+    // MiB). 4096 filled 65, 39 and 95 MiB and 64 of uniforms on Luigi Circuit; past that in proportion with
+    // a quarter to spare. Ghost Valley 2 fills them (80, 48, 125 and 76 at 4096): far_cpu.cpp then draws
+    // fewer karts, and patches/aurora/0006 leaves out what does not fit.
+    const uint64_t k = startRacers / kStartStep, mib = 1u << 20;
+    FrameBuffers b{0, 0, 0, 0, SaveGraphicsMemory() ? 2u : 5u};
+    if (k == 0) b = {48 * mib, 96 * mib, 24 * mib, 48 * mib, b.staging};  // up to 255 racers; every staging buffer holds all four
+    if (k >= 2) {
+        b.vertex = std::max<uint64_t>(128, 40 * k) * mib;
+        b.uniform = std::max<uint64_t>(192, 40 * k) * mib;
+        b.index = std::max<uint64_t>(64, 24 * k) * mib;
+        b.storage = std::max<uint64_t>(192, 60 * k) * mib;
+    }
+    // Tests: MKW100_TEST_FRAME_BUFFERS=<percent> of these sizes, so that few racers fill them.
+    if (const char* percent = std::getenv("MKW100_TEST_FRAME_BUFFERS")) {
+        const uint64_t part = uint64_t(std::clamp(std::atoi(percent), 1, 100));
+        const auto shrink = [&](uint64_t& size, uint64_t own) {
+            size = std::max<uint64_t>((size != 0 ? size / mib : own) * part / 100, 2) * mib;
+        };
+        shrink(b.vertex, 64);
+        shrink(b.uniform, 96);
+        shrink(b.index, 32);
+        shrink(b.storage, 96);
+        RT_LOGF("local-vs", "test: frame buffers of %llu vertex, %llu uniform, %llu index and %llu storage MiB\n",
+                (unsigned long long)(b.vertex / mib), (unsigned long long)(b.uniform / mib),
+                (unsigned long long)(b.index / mib), (unsigned long long)(b.storage / mib));
+    }
+    if (k >= 2 || b.staging != 5) {
+        RT_LOGF("local-vs", "started for %u racers: %llu MiB of frame buffers, %u staging buffers\n", startRacers,
+                (unsigned long long)((b.vertex + b.uniform + b.index + b.storage) / mib), b.staging);
+    }
+    return b;
+}
 int MaxRacers() {
-    if (!RuntimeProduct::IsRetroRewind()) return int(PlayerSlots::kMaxPlayers);
+    if (!RuntimeProduct::IsRetroRewind()) return int(startRacers);
     switch (ModBuild::Current()) {
     case ModBuild::Kind::ItemFever: return kItemFeverMaxRacers;
     case ModBuild::Kind::FormulaKart: return kFormulaKartMaxRacers;
@@ -249,6 +358,9 @@ uint32_t LocalPlayers() {
     for (uint32_t i = 0; i < 4; ++i) humans += Memory::Read32(local_vs_detail::Player(rd + 0xC10, i) + 0x10) == 0;
     return humans;
 }
+bool CrowdThrough() { return local_vs_detail::crowdThrough.load(); }
+bool PlaceSound() { return local_vs_detail::placeSound.load(); }
+
 // SectionMgr (0x809C1E38) +0x98 -> +0x124, low byte.
 uint32_t SectionLocalPlayers() {
     const uint32_t mgr = Memory::Read32(0x809C1E38);
@@ -263,10 +375,14 @@ void ResetBootOptions() {
     local_vs_detail::bootLaps = 0;
     local_vs_detail::bootTier = 0;
 }
+int MaxOnlineRacers() { return std::min(MaxRacers(), 0xFF); }
 int DesiredCount() { return std::min(local_vs_detail::desiredCount.load(), MaxRacers()); }
+// What the setting may hold: past MaxRacers it applies from the next start.
+static int MaxSetting() { return RuntimeProduct::IsRetroRewind() ? MaxRacers() : int(PlayerSlots::kMaxPlayers); }
 void SetDesiredCount(int count) {
-    count = std::clamp(count, 1, MaxRacers());
+    count = std::clamp(count, 1, MaxSetting());
     local_vs_detail::desiredCount = count;
+    if (DesiredCount() > 0xFF) WideBytes::Enable(true);
     RuntimeConfigFile::WriteSetting("local_vs", "players", std::to_string(count));
 }
 void KoKeep(const std::vector<uint32_t>& kept) {
@@ -287,8 +403,22 @@ void DrawSettings() {
     using namespace local_vs_detail;
     int count = desiredCount.load();
     ImGui::SetNextItemWidth(240);
-    if (ImGui::SliderInt("Racers", &count, 1, MaxRacers(), "%d", ImGuiSliderFlags_AlwaysClamp)) {
+    if (ImGui::SliderInt("Racers", &count, 1, MaxSetting(), "%d", ImGuiSliderFlags_AlwaysClamp)) {
         SetDesiredCount(count);
+    }
+    if (count > MaxRacers()) ImGui::Text("More than %d racers: from the next start of the game.", MaxRacers());
+    if (!RuntimeProduct::IsRetroRewind()) ImGui::TextUnformatted("Ctrl+click types a number.");
+    {
+        static const char* const modes[] = {"auto", "save", "full"};
+        static const char* const names[] = {"Automatic", "Save memory", "Full"};
+        static int mode = [] {
+            const std::string set = RuntimeConfigFile::Get().localVsGraphicsMemory.value_or("auto");
+            return set == "save" ? 1 : set == "full" ? 2 : 0;
+        }();
+        ImGui::SetNextItemWidth(160);
+        if (ImGui::Combo("Graphics memory", &mode, names, 3)) RuntimeConfigFile::WriteSetting("local_vs", "graphics_memory", RuntimeConfigFile::FormatString(modes[mode]));
+        ImGui::TextUnformatted("Save: up to 2.5 GB less in the biggest races, less smooth in small ones. Automatic: only\n"
+                               "past 2048 racers on a PC with less than 24 GB. From the next start of the game.");
     }
     ImGui::TextUnformatted("Applies when starting a new single-player VS series.");
     int gpRaces = int(Netplay::GpRacesSetting());
@@ -299,8 +429,18 @@ void DrawSettings() {
     ImGui::TextUnformatted("When you host a friend room: from its next GP (racers and laps go with it too).");
     int lapCount = laps.load();
     if (!RuntimeProduct::IsRetroRewind()) {
+        // The slider is 2 pixels a lap, so 1 and 2 were hard to hit (it seemed to start at 3):
+        // - and + step one lap; Ctrl+click types a number.
         ImGui::SetNextItemWidth(240);
-        if (ImGui::SliderInt("Laps", &lapCount, 0, 99, lapCount == 0 ? "Default (3)" : "%d", ImGuiSliderFlags_AlwaysClamp)) {
+        bool lapsChanged = ImGui::SliderInt("##laps", &lapCount, 0, 99, lapCount == 0 ? "Default (3)" : "%d",
+                                            ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SameLine();
+        if (ImGui::Button("-##laps") && lapCount > 0) { --lapCount; lapsChanged = true; }
+        ImGui::SameLine();
+        if (ImGui::Button("+##laps") && lapCount < 99) { ++lapCount; lapsChanged = true; }
+        ImGui::SameLine();
+        ImGui::TextUnformatted("Laps");
+        if (lapsChanged) {
             laps = lapCount;
             RuntimeConfigFile::WriteSetting("local_vs", "laps", std::to_string(lapCount));
         }
@@ -315,11 +455,63 @@ void DrawSettings() {
         }
         ImGui::TextUnformatted("Past 12 racers. At most 50 laps: a field too big for that gets a few more per lap.");
     }
+    {
+        // Your grid position in a series' first race (later GP races go by the standings).
+        int start = startPosition.load();
+        int mode = start == 0 ? 0 : start == 1 ? 1 : start == kRandomStart ? 2 : 3;
+        const char* modes[] = {"Last", "First", "Random", "Position"};
+        ImGui::SetNextItemWidth(120);
+        bool changed = false;
+        if (ImGui::Combo("##start", &mode, modes, 4)) {
+            start = mode == 0 ? 0 : mode == 1 ? 1 : mode == 2 ? kRandomStart : std::max(2, std::min(int(desiredCount.load()), 12));
+            changed = true;
+        }
+        if (mode == 3) {
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(120);
+            if (ImGui::InputInt("##startpos", &start, 1, 100)) {
+                start = std::clamp(start, 1, int(PlayerSlots::kMaxPlayers));
+                changed = true;
+            }
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted("Your start position");
+        if (changed) {
+            startPosition = start;
+            RuntimeConfigFile::WriteSetting("local_vs", "start_position", std::to_string(start));
+        }
+        ImGui::TextUnformatted("Offline GP and VS: the grid of a series' first race (later GP races go by the standings).");
+    }
+    bool roll = resultsScroll.load();
+    if (ImGui::Checkbox("Results roll up to the winner by themselves (down to the last if you won)", &roll)) {
+        resultsScroll = roll;
+        RuntimeConfigFile::WriteSetting("local_vs", "results_scroll", roll ? "true" : "false");
+    }
+    bool total = racerTotal.load();
+    if (ImGui::Checkbox("Show the racer count under your place", &total)) {
+        racerTotal = total;
+        RuntimeConfigFile::WriteSetting("local_vs", "racer_total", total ? "true" : "false");
+    }
+    ImGui::TextUnformatted("Past 255 racers, from 13th place on. Applies at once.");
+    bool sound = placeSound.load();
+    if (ImGui::Checkbox("Play a sound when your place changes", &sound)) {
+        placeSound = sound;
+        RuntimeConfigFile::WriteSetting("local_vs", "place_sound", sound ? "true" : "false");
+    }
+    ImGui::TextUnformatted("In a big race it plays all the time. Any race, applies at once.");
+    bool through = crowdThrough.load();
+    if (ImGui::Checkbox("Karts in a jam drive through each other", &through)) {
+        crowdThrough = through;
+        RuntimeConfigFile::WriteSetting("local_vs", "crowd_through", through ? "true" : "false");
+    }
+    ImGui::TextUnformatted("Past 255 racers, offline: only where they are packed tight. Stars, megas and");
+    ImGui::TextUnformatted("Bullet Bills always hit. Off: a jam can hold you for good. Applies at once.");
     bool varied = diversity.load();
     if (ImGui::Checkbox("Varied CPU characters, karts and bikes", &varied)) {
         diversity = varied;
         RuntimeConfigFile::WriteSetting("local_vs", "diverse_roster", varied ? "true" : "false");
     }
+    Rivals::DrawSetting();
     BaseSkins::DrawSetting();
     MiiRacers::DrawSetting();
     MyStuff::DrawSetting();
@@ -392,7 +584,7 @@ void DrawSettings() {
         RuntimeConfigFile::WriteSetting("local_vs", "scoring", RuntimeConfigFile::FormatString(scoringKeys[score]));
     }
     {
-        const uint32_t n = std::max(13, desiredCount.load());
+        const uint32_t n = std::max(13, LocalVs::DesiredCount());
         ImGui::Text("At %u racers: 1st %u, 2nd %u, 3rd %u, middle %u, last %u.", n, LocalVs::PointsFor(1,n),
                     LocalVs::PointsFor(2,n), LocalVs::PointsFor(3,n), LocalVs::PointsFor((n+1)/2,n), LocalVs::PointsFor(n,n));
     }
@@ -542,7 +734,7 @@ float DrawSegmentNumber(ImDrawList* list, ImVec2 origin, float height, uint32_t 
 void DrawSpeedometer() {
     using namespace local_vs_detail;
     if (::HudSpeedometerNative()) return;  // the base game draws it in its own HUD (hud_speedometer.cpp)
-    if (!speedometer.load() || NowMs() - hudSpeedTime.load() > 250) return;
+    if (!speedometer.load() || NowMs() - hudSpeedTime.load() > 250 + 2 * hudStep.load()) return;
     const auto* vp = ImGui::GetMainViewport();
     ImDrawList* list = ImGui::GetForegroundDrawList();
     char text[32];
@@ -562,8 +754,8 @@ void DrawHud() {
     using namespace local_vs_detail;
     DrawSpeedometer();
     const uint32_t packed=hudRank.load();
-    if (!packed || NowMs()-hudTime.load()>250) return;
-    const uint32_t rank = packed & 255, count = packed >> 8;
+    if (!packed || NowMs()-hudTime.load()>250+2*hudStep.load()) return;
+    const uint32_t rank = packed & 0xFFFF, count = packed >> 16;  // both up to 1024 (LocalVs_Rank_807f4a08)
     const auto* vp=ImGui::GetMainViewport();
     ImDrawList* list = ImGui::GetForegroundDrawList();
     if (hudIcons.load()) {  // the game's counter shows the place; keep the game speed readout
@@ -584,7 +776,7 @@ void DrawHud() {
     const ImU32 outline = IM_COL32(15, 15, 30, 235);
     char total[8];
     std::snprintf(total, sizeof total, "%u", count);
-    const float width = big * 0.72f * float(rank >= 100 ? 3 : rank >= 10 ? 2 : 1) +
+    const float width = big * 0.72f * float(rank >= 10000 ? 5 : rank >= 1000 ? 4 : rank >= 100 ? 3 : rank >= 10 ? 2 : 1) +
                         small * 0.72f * float(std::strlen(total) + 1);
     ImVec2 at(vp->Pos.x + vp->Size.x * 0.96f - width, vp->Pos.y + vp->Size.y * 0.80f);
     const float end = DrawSegmentNumber(list, at, big, rank, fill, outline);
@@ -628,7 +820,7 @@ void TestItems(CpuContext* ctx, uint32_t info) {
     const uint32_t players=Memory::Read32(info+0xC);
     uint32_t powOwner=12, worstPlace=0;
     for (uint32_t i=12;i<count;++i) {
-        const uint32_t place=Memory::Read8(Memory::Read32(players+4*i)+0x20);
+        const uint32_t place=WideBytes::Read(Memory::Read32(players+4*i)+0x20);
         if (place>worstPlace) { worstPlace=place; powOwner=i; }
     }
     ctx->gpr[3]=manager; ctx->gpr[4]=powOwner;
@@ -639,11 +831,19 @@ void TestItems(CpuContext* ctx, uint32_t info) {
 
 void PrepareRace(uint32_t rd) {
     using namespace local_vs_detail;
+    const uint32_t lastFirstRaceStart = std::exchange(firstRaceStart, 0u);
     if (BootRace::Requested()) return; // keep the deterministic direct-boot instrument separate
     const uint32_t menu = rd + 0xC10;
     RT_LOGF("local-vs", "prepare: mode=%u type=%u flags=0x%X p0=%u p1=%u raceNumber=%u\n",
         Memory::Read32(menu+0xB50),Memory::Read32(menu+0xB54),Memory::Read32(menu+0xB70),
         Memory::Read32(Player(menu,0)+0x10),Memory::Read32(Player(menu,1)+0x10),Memory::Read8(menu+0xB6C));
+    // Tests: MKW100_TEST_MENU_AUTO taps A through the menus, which picks 50cc; race 150cc instead
+    // (settings +0x4, engine class: 0 50cc, 1 100cc, 2 150cc), or MKW100_TEST_MENU_CC's class.
+    if (AutoDriver::MenuAuto()) {
+        const char* cc = std::getenv("MKW100_TEST_MENU_CC");
+        const uint32_t engineClass = cc ? std::min<uint32_t>(uint32_t(std::atoi(cc)), 2) : 2;
+        Memory::Write32(menu+0xB4C, engineClass);
+    }
     // The CPU row reads, by the game's stored option (vs_racers_option.cpp relabels the buttons):
     //   1P (3 buttons, 0-2):    Hard, Very Hard, Impossible
     //   2-4P (4 options, 0-3):  Normal, Hard, Very Hard, Impossible ("Off", the game's no-CPUs)
@@ -702,14 +902,17 @@ void PrepareRace(uint32_t rd) {
     const bool restart = lastWasFirstRace && !preview && Memory::Read8(menu+0xB6C)==0 && seriesCount!=0;
     lastWasFirstRace = eligible && !preview && Memory::Read8(menu+0xB6C)==0;
     if (!eligible) {
-        for (uint32_t i=12;i<PlayerSlots::kMaxPlayers;++i) Memory::Write32(Player(menu,i)+0x10,5);
+        for (uint32_t i=12;i<PlayerSlots::Capacity();++i) Memory::Write32(Player(menu,i)+0x10,5);
         seriesCount=0;
         return;
     }
-    if (restart) RT_LOGF("local-vs", "race restarted: series %u keeps its roster\n", seriesId.load());
+    if (restart) {
+        firstRaceStart = lastFirstRaceStart;
+        RT_LOGF("local-vs", "race restarted: series %u keeps its roster\n", seriesId.load());
+    }
     const bool first = !restart && (Memory::Read8(menu+0xB6C)==0 || seriesCount==0);
     if (first) {
-        seriesCount=desiredCount.load();
+        seriesCount=uint32_t(LocalVs::DesiredCount());
         // Every local player races: with fewer racers than players the slots past the count were
         // emptied below (4 players with Racers on 2 raced as 2 players). The section's count too:
         // the course intro may not have the players in its slots yet, and it loads the karts.
@@ -730,13 +933,13 @@ void PrepareRace(uint32_t rd) {
         // the karts: the race keeps the intro's deal, or it waited for karts never loaded (black
         // screen after the intro).
         static bool rosterDealtInPreview = false;
-        if (!rosterDealtInPreview || preview) DealSeriesRoster();
+        if (!rosterDealtInPreview || preview) DealSeriesRoster(locals, seriesCount);
         rosterDealtInPreview = preview;
     }
-    for (uint32_t i=0;i<PlayerSlots::kMaxPlayers;++i) {
+    for (uint32_t i=0;i<PlayerSlots::Capacity();++i) {
         const uint32_t p=Player(menu,i);
         Memory::Write32(p+0x10, i>=seriesCount ? 5 : i==0 ? firstType : i<locals ? Memory::Read32(p+0x10) : 1);
-        if (i>=locals && i<seriesCount && (diversity.load() || i>=12)) {
+        if (i>=locals && i<seriesCount && (diversity.load() || seriesRivals || i>=12)) {
             // The series' deal (DealSeriesRoster); any vehicle of the character's weight, battles
             // too: a vehicle without team-coloured archives loads its normal one there
             // (LocalVs_BattleKartArchive below).
@@ -746,8 +949,15 @@ void PrepareRace(uint32_t rd) {
         }
         if (first) {
             Memory::Write16(p+0xD8,0); Memory::Write16(p+0xDA,0);
-            Memory::Write8(p+0xE1, i<seriesCount ? seriesCount-i : 0);
-            Memory::Write8(p+0xE2, i<seriesCount ? seriesCount-i : 0);
+            WideBytes::Write(p+0xE1, i<seriesCount ? seriesCount-i : 0);
+            WideBytes::Write(p+0xE2, i<seriesCount ? seriesCount-i : 0);
+        }
+    }
+    if (first && startPosition.load() != 0) {
+        firstRaceStart = uint32_t(startPosition.load());
+        if (firstRaceStart == uint32_t(kRandomStart)) {
+            std::mt19937 random(uint32_t(std::chrono::steady_clock::now().time_since_epoch().count()));
+            firstRaceStart = std::uniform_int_distribution<uint32_t>(1, seriesCount)(random);
         }
     }
     // The course preview (gameType 5) and the battle after it are both race 0: the preview's deal
@@ -792,6 +1002,28 @@ void PrepareRace(uint32_t rd) {
 }
 }
 
+namespace {
+// Your start position in the series' first race (F10): you swap grid places with the racer there. It
+// has to wait until the game has set the race up: Scenario::InitRace (0x8052FCD4) gives every racer of
+// race 1 its place itself, racer i the place count - i, so you started last whatever PrepareRace had
+// written before it (a 10240-racer GP set to 5120, 23.12.2026).
+void PlaceInFirstRace(uint32_t race) {
+    using namespace local_vs_detail;
+    const uint32_t count = RaceCount();
+    if (firstRaceStart == 0 || count < 2 || count > PlayerSlots::kMaxPlayers) return;
+    const uint32_t want = std::min(firstRaceStart, count);
+    const uint32_t me = Player(race, 0), mine = WideBytes::Read(me + 0xE1);
+    for (uint32_t i = 1; i < count && mine != want; ++i) {
+        const uint32_t them = Player(race, i);
+        if (WideBytes::Read(them + 0xE1) != want) continue;
+        WideBytes::Write(me + 0xE1, want);
+        WideBytes::Write(them + 0xE1, mine);
+        break;
+    }
+    RT_LOGF("local-vs", "start position: you start %u of %u\n", WideBytes::Read(me + 0xE1), count);
+}
+} // namespace
+
 // GP: between races the game recomputes each racer's start position (race scenario player +0xE1)
 // from the cup points, for racers 0-11 only; the rest kept their first-race value and collided
 // with those (race_positions.cpp: "racer 13 has rank 11 of 24"). Past 12 every racer's start
@@ -800,17 +1032,22 @@ namespace LocalVs {
 void AfterInitRace(uint32_t rd) {
     using namespace local_vs_detail;
     const uint32_t race = rd + 0x20;
-    if (Memory::Read32(race + 0xB50) != 0 || Memory::Read8(race + 0xB6C) == 0) return;  // GP, after race 1
+    const uint32_t gameMode = Memory::Read32(race + 0xB50);  // 0 GP, 1 VS
+    if (Memory::Read8(race + 0xB6C) == 0) {
+        if (gameMode <= 1) PlaceInFirstRace(race);
+        return;
+    }
+    if (gameMode != 0) return;
     const uint32_t count = RaceCount();
     if (count <= 12 || count > PlayerSlots::kMaxPlayers) return;
     std::vector<uint32_t> order(count);
     std::iota(order.begin(), order.end(), 0u);
     std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
-        const uint32_t ta = Memory::Read16(Player(race, a) + 0xDA), tb = Memory::Read16(Player(race, b) + 0xDA);
+        const uint32_t ta = SeriesTotal(a, Memory::Read16(Player(race, a) + 0xDA)), tb = SeriesTotal(b, Memory::Read16(Player(race, b) + 0xDA));
         if (ta != tb) return ta > tb;
-        return Memory::Read8(Player(race, a) + 0xE2) < Memory::Read8(Player(race, b) + 0xE2);
+        return WideBytes::Read(Player(race, a) + 0xE2) < WideBytes::Read(Player(race, b) + 0xE2);
     });
-    for (uint32_t k = 0; k < count; ++k) Memory::Write8(Player(race, order[k]) + 0xE1, uint8_t(k + 1));
+    for (uint32_t k = 0; k < count; ++k) WideBytes::Write(Player(race, order[k]) + 0xE1, k + 1);
     RT_LOGF("local-vs", "gp grid: %u racers by standings (leader racer %u)\n", count, order[0]);
 }
 } // namespace LocalVs
@@ -839,11 +1076,12 @@ extern "C" void LocalVs_AdvanceRace_8052e770(CpuContext* ctx) {
     const uint32_t scenario = ctx->gpr[3];
     MKW_GUEST_NEXT(8052E770)(ctx);
     if (Memory::Read32(MKW_GADDR(809BD728)) == 0) return;
-    for (uint32_t i = 12; i < PlayerSlots::kMaxPlayers; ++i) {
+    for (uint32_t i = 12; i < PlayerSlots::Capacity(); ++i) {
         const uint32_t p = local_vs_detail::Player(scenario, i);
-        Memory::Write8(p + 0xE1, Memory::Read8(p + 0xE2));
+        WideBytes::Write(p + 0xE1, WideBytes::Read(p + 0xE2));  // places past 255 (racers-1024)
         Memory::Write16(p + 0xD8, Memory::Read16(p + 0xDA));
     }
+    LocalVs::AdvanceSeriesTotals();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052E770, LocalVs_AdvanceRace_8052e770, "LocalVs_AdvanceRace_8052e770");
 
@@ -910,9 +1148,9 @@ extern "C" void LocalVs_UpdatePoints_8052e950(CpuContext* ctx) {
         const uint32_t count = RaceCount();
         for (uint32_t i = 0; i < count; ++i) {
             const uint32_t p = Player(menu, i), info = Memory::Read32(infos + 4 * i);
-            const uint32_t place = Memory::Read8(info + 0x20);
+            const uint32_t place = WideBytes::Read(info + 0x20);
             if (place != 0) {
-                Memory::Write8(p + 0xE2, uint8_t(place));
+                WideBytes::Write(p + 0xE2, place);
                 Memory::Write16(p + 0xDA, uint16_t(Memory::Read16(p + 0xD8) + Memory::Read16(info + 0x22)));
             }
             const uint32_t rating = Memory::Read16(p + 0xE8);  // RKSYS::Rating::AddPoints(+0xE4, 0)
@@ -928,12 +1166,16 @@ extern "C" void LocalVs_UpdatePoints_8052e950(CpuContext* ctx) {
     std::vector<Entry> rows;
     for (uint32_t i=0;i<count;++i) {
         const uint32_t p=Player(menu,i), raceP=Player(rd+0x20,i);
-        const uint32_t place=Memory::Read8(Memory::Read32(infos+4*i)+0x20);
-        const uint32_t earned=LocalVs::PointsFor(place,count);
-        const uint32_t previous=Memory::Read16(raceP+0xD8);
-        const uint32_t total=std::min(65535u,previous+earned);
-        Memory::Write16(p+0xD8,previous); Memory::Write16(p+0xDA,total);
-        Memory::Write8(p+0xE2,place);
+        const uint32_t place=WideBytes::Read(Memory::Read32(infos+4*i)+0x20);
+        // MKW100_TEST_POINTS=<n> (tests): n times the points, for the room of the results' numbers.
+        static const uint32_t testPoints=[] { const char* t=std::getenv("MKW100_TEST_POINTS"); return t ? uint32_t(std::max(1,std::atoi(t))) : 1u; }();
+        const uint32_t earned=LocalVs::PointsFor(place,count)*testPoints;
+        const uint32_t previous=LocalVs::PointsBefore(i,Memory::Read16(raceP+0xD8));
+        const uint32_t total=previous+earned;
+        LocalVs::KeepPoints(i,previous,total);
+        Memory::Write16(p+0xD8,uint16_t(std::min(LocalVs::kFieldFull,previous)));
+        Memory::Write16(p+0xDA,uint16_t(std::min(LocalVs::kFieldFull,total)));
+        WideBytes::Write(p+0xE2,place);  // places past 255 (racers-1024): the next start rank
         rows.push_back({i,Memory::Read32(raceP+0xC),place,earned,total});
     }
     if (Netplay::VrRace()) ScoreVr(ctx, menu, rd, info, rows);
@@ -974,6 +1216,23 @@ extern "C" void LocalVs_RowCount_8085c4f4(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8085C4F4, LocalVs_RowCount_8085c4f4, "LocalVs_RowCount_8085c4f4");
 
+// Text::PaneHandler::Init(handler, text box) makes room for as many characters as the text box's own buffer holds (its size in
+// bytes at +0xFC). The results rows' "+N" box ("get_point") holds five: the winner of 10240 racers gets 12800 points and showed
+// "+1280" (23.12.2026). Past 255 racers it gets room for eight.
+extern "C" void LocalVs_TextRoom_805cdbe4(CpuContext* ctx) {
+    constexpr uint32_t kPaneName = 0xBC, kBufferBytes = 0xFC;  // nw4r::lyt::Pane, TextBox
+    constexpr uint16_t kRoom = 2 * (8 + 1);                    // with the terminator
+    const uint32_t box = ctx->gpr[4];
+    const uint16_t bytes = Memory::Read16(box + kBufferBytes);
+    bool points = bytes != 0 && bytes < kRoom && local_vs_detail::ExpandedOffline() && local_vs_detail::RaceCount() > 255;
+    constexpr char kName[] = "get_point";
+    for (uint32_t i = 0; points && i < sizeof kName; ++i) points = Memory::Read8(box + kPaneName + i) == uint8_t(kName[i]);
+    if (points) Memory::Write16(box + kBufferBytes, kRoom);
+    MKW_GUEST_NEXT(805CDBE4)(ctx);
+    if (points) Memory::Write16(box + kBufferBytes, bytes);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805CDBE4, LocalVs_TextRoom_805cdbe4, "LocalVs_TextRoom_805cdbe4");
+
 // Scrolling results. Both leaderboard pages (after each race: GPVSLeaderboardUpdate, by place;
 // series standings: GPVSLeaderboardTotal, by total) keep the game's 12 CtrlRaceResult rows and
 // show a 12-row window of the whole field. Up/down moves the window a row (holding the stick
@@ -986,8 +1245,17 @@ REGISTER_NATIVE_WRAPPER_AS(0x8085C4F4, LocalVs_RowCount_8085c4f4, "LocalVs_RowCo
 // the row's message holder re-applies its message when drawn. The "+N" box (get_point) is set
 // with message 1315 and the racer's points on every fill: FillScoreDiff only runs on the first
 // fill, because re-arming its animation ends the page.
+//
+// How long a page stays: Leaderboard::AfterControlUpdate (0x8085C0C4) ends it on the frame its
+// state's frame counter (+0x1C) equals its duration (+0x44, 600 frames: 10 s); A ends it at once.
+// 10 s showed about 800 of 4096 racers (the user's race, 22.12.2026). Past 12 racers a page stays
+// kPageSeconds, counted again from each scroll, in real time: a big field runs at a few frames a
+// second. Online the room's results clock decides (netplay.cpp kNetplayResultsTime) and the pages
+// keep the game's time.
 namespace results_scroll {
 constexpr uint32_t kRows = 12;
+constexpr uint32_t kStateFrames = 0x1C, kDuration = 0x44;  // Page: frames in this state; Leaderboard: its length
+constexpr float kPageSeconds = 60.0f;
 constexpr uint32_t kPositionPane = 0x808AA470;  // "position", CtrlRaceResult's place text box
 constexpr uint32_t kGetPointPane = 0x808AF204;  // "get_point", hidden on the standings page
 constexpr uint32_t kNumberMessage = 1313;       // FillScore's style message ("pts")
@@ -1001,7 +1269,19 @@ uint32_t page = 0;       // the leaderboard page being scrolled, 0 when none
 bool standingsPage = false;
 uint32_t offset = 0;
 uint32_t count = 0;
-uint32_t repeat = 0;
+using Clock = std::chrono::steady_clock;
+Clock::time_point keptSince{};   // the page opened, or was scrolled last
+Clock::time_point heldSince{};   // the stick is held since then; none when it is let go
+Clock::time_point lastFrame{};
+float heldRows = 0;              // rows a held stick still has to move
+bool expired = false;            // the page's time is up
+// By itself, in frames of the game, so that a recorded video shows it smoothly however slow the race is: a look at the own place, up
+// through the field, slower towards the top, and a look at the winner.
+constexpr uint32_t kRollWait = 180, kRollTop = 300;
+uint32_t rollFrames = 0, rollTopFrames = 0;
+double rollRows = 0;
+bool rollDone = false;
+bool rollDown = false;           // the own place is at the top already: down to the last one instead
 std::array<uint32_t, 12> rowPlayer{};  // racer shown in each row, for the team tint re-applied each frame
 
 uint32_t Control(uint32_t pg, uint32_t row) { return Memory::Read32(Memory::Read32(pg + 0x1A0) + 4 * row); }
@@ -1098,7 +1378,7 @@ void FillStandingsRows(CpuContext* ctx, const CpuContext& saved, uint32_t pg,
         const auto& e = rows[index];
         const uint32_t control = Control(pg, row);
         const uint32_t entry = Memory::Read32(pg + 0x1A4) + 12 * row;
-        Memory::Write32(entry, e.total); Memory::Write32(entry + 4, e.earned); Memory::Write8(entry + 8, e.id);
+        Memory::Write32(entry, e.total); Memory::Write32(entry + 4, e.earned); WideBytes::Write(entry + 8, e.id);
         FillPlace(ctx, saved, control, index + 1, e.id);
         Call(ctx, saved, 0x807F56D4, control, e.total, Netplay::VrRace() ? kVrMessage : kNumberMessage);
         Call(ctx, saved, 0x8063DEEC, control, kGetPointPane);  // as the game's standings page does
@@ -1113,6 +1393,74 @@ std::vector<local_vs_detail::Entry> StandingsByTotal() {
     std::vector<local_vs_detail::Entry> rows;
     { std::lock_guard lock(local_vs_detail::standingsMutex); rows = local_vs_detail::standings; }
     std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.total > b.total; });
+    return rows;
+}
+
+float Seconds(Clock::time_point from, Clock::time_point to) { return std::chrono::duration<float>(to - from).count(); }
+
+void ResetScroll() {
+    keptSince = lastFrame = Clock::now();
+    heldSince = Clock::time_point{};
+    heldRows = 0;
+    expired = false;
+    rollFrames = rollTopFrames = 0;
+    rollRows = 0;
+}
+
+// The rows to go up this frame (less than 0: down); the after-race page only.
+int RollRows(Clock::time_point now) {
+    if (rollDone || standingsPage || Netplay::Active() || !local_vs_detail::resultsScroll.load()) return 0;
+    keptSince = now;
+    if (++rollFrames <= kRollWait) return 0;
+    if (rollDown) {
+        const uint32_t last = count - kRows;
+        if (offset >= last) {
+            if (++rollTopFrames >= kRollWait) {
+                rollDone = true;
+                RT_LOGF("local-vs", "results: at the last place after %u frames\n", rollFrames);
+            }
+            return 0;
+        }
+        rollRows += (double(std::min(offset, last - offset)) * 1.2 + 30.0) / 60.0;  // slow at both ends
+        const int down = std::min(int(rollRows), int(last - offset));
+        rollRows -= double(down);
+        return -down;
+    }
+    if (offset == 0) {
+        if (++rollTopFrames >= kRollTop) {
+            rollDone = true;
+            RT_LOGF("local-vs", "results: at the winner after %u frames\n", rollFrames);
+        }
+        return 0;
+    }
+    const double start = std::min(1.0, double(rollFrames - kRollWait) / 60.0);
+    rollRows += (double(offset) * 0.5 + 8.0) * start / 60.0;
+    const int rows = std::min(int(rollRows), int(offset));
+    rollRows -= double(rows);
+    return rows;
+}
+
+// Once a frame: the page's end (a test for equality) stays two frames ahead until its time is up.
+void KeepPageOpen(uint32_t pg, Clock::time_point now) {
+    if (count <= kRows || Netplay::MenuRace() || expired) return;
+    if (Seconds(keptSince, now) >= kPageSeconds) {
+        expired = true;
+        RT_LOGF("local-vs", "results page of %u rows ends: %.0f s without a scroll\n", count, kPageSeconds);
+        return;
+    }
+    Memory::Write32(pg + kDuration, Memory::Read32(pg + kStateFrames) + 2);
+}
+
+// The rows a held stick moves this frame: from 0.2 s on 15 a second, and after another second as
+// many as cross the whole field in 20 s (205 a second at 4096 racers, still 15 up to 300).
+int HeldRows(Clock::time_point now) {
+    if (heldSince == Clock::time_point{}) heldSince = now;
+    const float held = Seconds(heldSince, now);
+    if (held < 0.2f) return 0;
+    const float rate = held < 1.2f ? 15.0f : std::max(15.0f, float(count) / 20.0f);
+    heldRows += rate * std::min(Seconds(lastFrame, now), 0.5f);
+    const int rows = int(heldRows);
+    heldRows -= float(rows);
     return rows;
 }
 
@@ -1136,8 +1484,9 @@ extern "C" void LocalVs_UpdateRows_8085c858(CpuContext* ctx) {
     const auto byPlace = StandingsByPlace();
     uint32_t mine = 0;
     for (const auto& e : byPlace) if (e.id == local_vs_detail::OwnRacer()) mine = e.place;
-    page = pg; standingsPage = false; count = uint32_t(byPlace.size()); repeat = 0;
+    page = pg; standingsPage = false; count = uint32_t(byPlace.size()); ResetScroll();
     offset = OffsetAround(mine, count);
+    rollDown = offset == 0;
     for (uint32_t row = 0; row < kRows && row < count; ++row) FillRaceRow(ctx, saved, pg, row, true, byPlace);
     *ctx = saved;
     InvokeIndirectCpu(Memory::Read32(Memory::Read32(pg) + 0x6C), ctx);  // vf 0x6c, as the game's FillRows ends
@@ -1159,11 +1508,11 @@ extern "C" void LocalVs_TotalRows_8085cae8(CpuContext* ctx) {
     }
     uint32_t mine = 0;
     for (uint32_t i = 0; i < rows.size(); ++i) if (rows[i].id == local_vs_detail::OwnRacer()) mine = i + 1;
-    page = pg; standingsPage = true; repeat = 0;
+    page = pg; standingsPage = true; ResetScroll();
     count = uint32_t(rows.size() + (Teams::Active() ? Teams::LastStandings().size() : 0));
     {
         const uint32_t rd = Memory::Read32(MKW_GADDR(809BD728));
-        for (uint32_t i = 0; i < rows.size(); ++i) Memory::Write8(rd + MKW100_PlayerSlotOffset(rows[i].id) + 0xCF8, uint8_t(i + 1));
+        for (uint32_t i = 0; i < rows.size(); ++i) WideBytes::Write(rd + MKW100_PlayerSlotOffset(rows[i].id) + 0xCF8, i + 1);
     }
     // With teams the page opens at the top, on the team standings; otherwise around the player.
     offset = Teams::Active() ? 0 : OffsetAround(mine, count);
@@ -1206,13 +1555,18 @@ extern "C" void LocalVs_LeaderboardScroll_8085c0c4(CpuContext* ctx) {
         *ctx = before;
     }
     if (count <= kRows) return;
+    const auto frameTime = Clock::now();
+    const int roll = RollRows(frameTime);
+    KeepPageOpen(pg, frameTime);
     const CpuContext saved = *ctx;
     Call(ctx, saved, 0x805EEE0C, 0);  // ManipulatorManager::GetControllerHolder(0)
     const uint32_t holder = ctx->gpr[3];
     *ctx = saved;
     if (holder < 0x80000000u) return;
     const uint32_t now = Memory::Read16(holder + 0x5C), before = Memory::Read16(holder + 0x90);  // UIState actions
-    const float stickY = Memory::ReadFloat32(holder + 0x64);
+    // MKW100_TEST_RESULTS_HOLD (tests): as if the stick was held down until the last row shows.
+    static const bool testHold = std::getenv("MKW100_TEST_RESULTS_HOLD") != nullptr;
+    const float stickY = testHold && offset + kRows < count ? -1.0f : Memory::ReadFloat32(holder + 0x64);
     const auto pressed = [&](uint32_t bit) { return (now & bit) != 0 && (before & bit) == 0; };
     if (pressed(0x1)) LocalVsFinishCounting(pg, true);  // A: skip the count-up
     int step = 0;
@@ -1224,15 +1578,22 @@ extern "C" void LocalVs_LeaderboardScroll_8085c0c4(CpuContext* ctx) {
     else if (dpad && pressed(0x20)) step = -int(kRows);
     else if (dpad && pressed(0x40)) step = int(kRows);
     else if (stickY > 0.6f || stickY < -0.6f) {
-        if (++repeat >= 12 && repeat % 4 == 0) step = stickY > 0 ? -1 : 1;  // hold to repeat after ~0.2 s
+        const int rows = HeldRows(frameTime);
+        step = stickY > 0 ? -rows : rows;
     } else {
-        repeat = 0;
+        heldSince = Clock::time_point{};
+        heldRows = 0;
     }
+    lastFrame = frameTime;
+    if (step != 0) rollDone = true;  // the player scrolls
+    else step = -roll;
     if (step == 0) return;
+    keptSince = frameTime;
     const int last = int(count - kRows);
     const uint32_t moved = uint32_t(std::clamp(int(offset) + step, 0, last));
     if (moved == offset) return;
     offset = moved;
+    if (testHold && int(offset) == last) RT_LOGF("local-vs", "results: last row after %.1f s of holding\n", Seconds(heldSince, frameTime));
     if (standingsPage) FillStandingsRows(ctx, saved, pg, StandingsByTotal());
     else {
         const auto byPlace = StandingsByPlace();
@@ -1242,6 +1603,13 @@ extern "C" void LocalVs_LeaderboardScroll_8085c0c4(CpuContext* ctx) {
     *ctx = saved;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8085C0C4, LocalVs_LeaderboardScroll_8085c0c4, "LocalVs_LeaderboardScroll_8085c0c4");
+
+void LocalVs::ScrollResultsThisRun() { local_vs_detail::resultsScroll = true; }
+void LocalVs::NewRaceResults() { results_scroll::rollDone = false; }
+bool LocalVs::ResultsStillScroll() {
+    return local_vs_detail::resultsScroll.load() && !results_scroll::rollDone && !Netplay::Active() && local_vs_detail::ExpandedOffline() &&
+           local_vs_detail::RaceCount() > results_scroll::kRows;
+}
 
 extern "C" void LocalVs_CharacterUnlocked_8054fed8(CpuContext* ctx) {
     if (LocalVs::UnlocksEnabled()) ctx->gpr[3]=1; else MKW_GUEST_NEXT(8054FED8)(ctx);
@@ -1263,7 +1631,7 @@ namespace {
 // This game's kart position (Kart::Manager players[own racer] -> pointers -> body +0x90 holder -> physics,
 // position at +0x68; as auto_driver.cpp reads it).
 bool LocalVsKartPosition(float& x, float& y, float& z) {
-    const auto ram = [](uint32_t a) { return (a >= 0x80000000u && a < 0x81800000u) || (a >= 0x90000000u && a < 0x98000000u); };
+    const auto ram = [](uint32_t a) { return Memory::IsObjectRam(a); };
     const uint32_t manager = Memory::Read32(MKW_GADDR(809C18F8));
     if (!ram(manager)) return false;
     const uint32_t players = Memory::Read32(manager + 0x20);
@@ -1287,7 +1655,7 @@ bool LocalVsKartPosition(float& x, float& y, float& z) {
 // Debug: every racer still racing finishes now, in its current place (RaceinfoPlayer::EndRace
 // 0x805347F4 with a Timer: minutes u16 +4, seconds u8 +6, ms u16 +8, valid +0xA). Times step up a
 // millisecond a place from the current race time, so the results keep that order.
-void LocalVsFinishRaceNow(CpuContext* ctx) {
+void LocalVsFinishRaceNow(CpuContext* ctx, uint64_t from = 0) {
     const uint32_t info = Memory::Read32(MKW_GADDR(809BD730));
     if (info < 0x80000000u || Memory::Read32(info + 0x28) != 2) return;  // racing
     const uint32_t count = local_vs_detail::RaceCount();
@@ -1296,11 +1664,11 @@ void LocalVsFinishRaceNow(CpuContext* ctx) {
     for (uint32_t i = 0; i < count; ++i) {
         const uint32_t p = Memory::Read32(players + 4 * i);
         if (p < 0x80000000u || (Memory::Read32(p + 0x38) & 2)) continue;
-        racing.emplace_back(Memory::Read8(p + 0x20), i);
+        racing.emplace_back(WideBytes::Read(p + 0x20), i);
     }
     std::sort(racing.begin(), racing.end());
     const uint32_t timer = ArrayOverflow::kMenuText + 0x2100;
-    const uint64_t base = uint64_t(Memory::Read32(info + 0x20)) * 1000 / 60;
+    const uint64_t base = from != 0 ? from : uint64_t(Memory::Read32(info + 0x20)) * 1000 / 60;
     const CpuContext saved = *ctx;
     uint32_t k = 0;
     for (const auto& [place, racer] : racing) {
@@ -1340,13 +1708,17 @@ void LocalVsSampleSpeed() {
 } // namespace
 
 namespace LocalVs {
+void FinishRace(CpuContext* ctx, uint32_t ms) { LocalVsFinishRaceNow(ctx, ms); }
+
 // Every race frame (Raceinfo::Update, race_oracle.cpp), any mode: battles have no position counter.
 void PollFinishNow(CpuContext* ctx) {
     // Tests: MKW100_TEST_FINISH=<race frame> finishes every race at that frame (scripted runs only).
     static const long testFinish = std::getenv("MKW100_TEST_FINISH") ? std::atol(std::getenv("MKW100_TEST_FINISH")) : 0;
     const uint32_t info = Memory::Read32(MKW_GADDR(809BD730));
-    if (testFinish > 0 && BootRace::Scripted() && info >= 0x80000000u && Memory::Read32(info + 0x20) == uint32_t(testFinish))
+    if (testFinish > 0 && (BootRace::Scripted() || AutoDriver::MenuAuto()) && info >= 0x80000000u &&
+        Memory::Read32(info + 0x20) == uint32_t(testFinish)) {
         local_vs_detail::finishRaceNow = true;
+    }
     // Netplay: the race ends as online races do: once every racer but one has finished (the last
     // place is decided), 30 s after the leader finished, or 5:00 after the start, so a frozen or lost
     // racer cannot hold up everyone. The rest finish in their places. Every client sees the same
@@ -1412,14 +1784,18 @@ extern "C" void LocalVs_Rank_807f4a08(CpuContext* ctx) {
     const uint32_t info=Memory::Read32(MKW_GADDR(809BD730));
     if (id>=local_vs_detail::RaceCount()) return;
     const uint32_t player=Memory::Read32(Memory::Read32(info+0xC)+4*id);
-    const uint32_t rank=Memory::Read8(player+0x20);
+    const uint32_t rank=WideBytes::Read(player+0x20);
     if (!rank || rank>local_vs_detail::RaceCount()) return;
-    const bool icon=RankIcons::Show(ctx,self,rank);
+    const uint32_t count=local_vs_detail::RaceCount();
+    const bool icon=RankIcons::Show(ctx,self,rank,count,count>0xFF && local_vs_detail::racerTotal.load());
     // No icon: Show hid the counter, and the overlay draws player 1's number.
     if (id!=local_vs_detail::OwnRacer()) return;  // other local players: the icon, or no counter
     local_vs_detail::hudIcons=icon;
-    local_vs_detail::hudRank=rank | (local_vs_detail::RaceCount()<<8);
-    local_vs_detail::hudTime=local_vs_detail::NowMs();
+    if (!icon) Memory::Write8(self+0x80,1);  // no icon: hide the counter, the overlay draws the number
+    // 16 bits each: with 8 for the place, 1021st of 1024 showed as "253/1027".
+    local_vs_detail::hudRank=rank | (local_vs_detail::RaceCount()<<16);
+    const int64_t now=local_vs_detail::NowMs(), step=now-local_vs_detail::hudTime.exchange(now);
+    local_vs_detail::hudStep=step<10000 ? step : 0;  // longer: the first frame of a race
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F4A08, LocalVs_Rank_807f4a08, "LocalVs_Rank_807f4a08");
 
@@ -1443,19 +1819,21 @@ REGISTER_NATIVE_WRAPPER_AS(0x80828CB8, LocalVs_ItemBox_80828cb8, "LocalVs_ItemBo
 // The normal effect function retains star/bullet/other immunity handling.
 // Only replace the rank-to-duration lookup, whose stock guard rejects rank >12.
 extern "C" void LocalVs_Lightning_80580438(CpuContext* ctx) {
-    if (!local_vs_detail::ExpandedOffline()) { MKW_GUEST_NEXT(80580438)(ctx); return; }
     const uint32_t self=ctx->gpr[3];
-    const uint32_t id=Memory::Read8(Memory::Read32(Memory::Read32(self))+0x10);
+    if (Knockout::GoneKart(self)) { ctx->gpr[3]=0; return; }  // chaos option
+    if (!local_vs_detail::ExpandedOffline()) { MKW_GUEST_NEXT(80580438)(ctx); return; }
+    const uint32_t id=WideBytes::Read(Memory::Read32(Memory::Read32(self))+0x10);
     const uint32_t count=local_vs_detail::RaceCount();
     if (id>=count) { ctx->gpr[3]=0; return; }
     const uint32_t info=Memory::Read32(MKW_GADDR(809BD730));
-    const uint32_t place=Memory::Read8(Memory::Read32(Memory::Read32(info+0xC)+4*id)+0x20);
+    const uint32_t place=WideBytes::Read(Memory::Read32(Memory::Read32(info+0xC)+4*id)+0x20);
     if (!place || place>count) { ctx->gpr[3]=0; return; }
     const uint32_t row=(place-1)*11/(count-1);
-    const uint32_t frames=Memory::Read16(0x80891A20u+2*row)+72; // PAL duration table
+    const uint32_t frames=Chaos::LightningFrames(Memory::Read16(0x80891A20u+2*row)+72); // PAL duration table; chaos option
     ctx->gpr[4]=frames; ctx->gpr[5]=0; ctx->gpr[6]=0;
     MKW_GUEST_FUNC(80580778)(ctx);
-    RT_LOGF("local-vs", "lightning: slot=%u place=%u duration=%u applied=%u\n",id,place,frames,ctx->gpr[3]);
+    static const bool logAll=std::getenv("MKW100_TEST_ITEMS")!=nullptr; // run-hash.ps1 reads them
+    if (count<=255 || logAll || id<4) RT_LOGF("local-vs", "lightning: slot=%u place=%u duration=%u applied=%u\n",id,place,frames,ctx->gpr[3]);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80580438, LocalVs_Lightning_80580438, "LocalVs_Lightning_80580438");
 
@@ -1647,11 +2025,22 @@ extern "C" void LocalVs_AwardResultItems_805bcdc4(CpuContext* ctx) {
     };
     bool fits = true;
     for (uint32_t i = 0; i < count; ++i) fits = fits && itemOf(i) < kItems;
-    if (fits) { MKW_GUEST_NEXT(805BCDC4)(ctx); return; }
+    const CpuContext saved = *ctx;
+    // Points past the game's u16 (SeriesTotal).
+    const auto wholePoints = [&] {
+        const CpuContext after = *ctx;
+        for (uint32_t i = 0; i < count && i < LocalVs::awardTotals.size(); ++i) {
+            const uint32_t item = itemOf(i);
+            if (item >= kItems || LocalVs::awardTotals[i] <= LocalVs::kFieldFull) continue;
+            results_scroll::SetPaneMessage(ctx, saved, page + 1532 + item * 372, kAwardPointPane, results_scroll::kIntegerMessage,
+                                           LocalVs::awardTotals[i]);
+        }
+        *ctx = after;
+    };
+    if (fits) { MKW_GUEST_NEXT(805BCDC4)(ctx); wholePoints(); return; }
     RT_LOGF("local-vs", "award results: a rank without an item, that racer is left out\n");
     const uint32_t mode = Memory::Read8(page + 5998);
     const uint32_t flag = (int32_t((mode | ~2u) - ((mode - 2u) >> 1)) < 0) ? 1u : 0u;  // the game's r30
-    const CpuContext saved = *ctx;
     const auto setValues = [&](uint32_t item, uint32_t player) {
         *ctx = saved;
         ctx->gpr[3] = page + 1532 + item * 372;
@@ -1667,6 +2056,7 @@ extern "C" void LocalVs_AwardResultItems_805bcdc4(CpuContext* ctx) {
         if (const uint32_t item = itemOf(i); item < kItems) setValues(item, i);
     if (teams == 0) for (uint32_t k = count; k < kItems; ++k) setValues(k, k);
     *ctx = saved;
+    wholePoints();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805BCDC4, LocalVs_AwardResultItems_805bcdc4, "LocalVs_AwardResultItems_805bcdc4");
 

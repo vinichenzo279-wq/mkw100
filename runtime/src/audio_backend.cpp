@@ -3,6 +3,7 @@
 #include "runtime_log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -15,7 +16,7 @@ AudioBackend& AudioBackend::Instance() {
 }
 
 float AudioBackend::EffectiveGainLocked() const {
-    return m_muted || m_silenced ? 0.0f : m_masterVolume;
+    return m_muted || m_silenced || m_tooSlow ? 0.0f : m_masterVolume;
 }
 
 void AudioBackend::ApplyGainLocked() {
@@ -40,6 +41,46 @@ void AudioBackend::SetSilenced(bool silenced) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_silenced = silenced;
     ApplyGainLocked();
+}
+
+void AudioBackend::SetPace(float pace) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_pace == 0.0f) {
+        m_queuedMs = -1.0f;
+    }
+    m_pace = pace;
+    const bool tooSlow = pace != 0.0f && pace < (m_tooSlow ? 0.7f : 0.6f);
+    if (tooSlow != m_tooSlow) {
+        m_tooSlow = tooSlow;
+        ApplyGainLocked();
+    }
+    if (pace == 0.0f) {
+        FollowPaceLocked();
+    }
+}
+
+// Before each block: plays at the pace the blocks come in, a little slower while the queue is short, so that it
+// neither runs dry nor fills up.
+void AudioBackend::FollowPaceLocked() {
+    if (!m_stream || (m_pace == 0.0f && m_playedPace == 1.0f)) {
+        return;
+    }
+    constexpr float kQueueMs = 40.0f;
+    float pace = 1.0f;
+    if (m_pace != 0.0f) {
+        const float queuedMs = static_cast<float>(SDL_GetAudioStreamQueued(m_stream)) * 1000.0f /
+                               static_cast<float>(m_spec.freq * m_spec.channels * static_cast<int>(sizeof(int16_t)));
+        m_queuedMs = m_queuedMs < 0.0f ? queuedMs : m_queuedMs + (queuedMs - m_queuedMs) * 0.05f;
+        const float shortBy = std::clamp(1.0f - m_queuedMs / kQueueMs, -1.0f, 1.0f);
+        const float most = m_pace > 0.97f ? 0.005f : 0.03f;  // at full speed too little to be heard
+        pace = std::clamp(m_pace * (1.0f - most * shortBy), 0.1f, 1.0f);
+        if (std::abs(pace - m_playedPace) < 0.002f) {
+            return;
+        }
+    }
+    if (SDL_SetAudioStreamFrequencyRatio(m_stream, pace)) {
+        m_playedPace = pace;
+    }
 }
 
 bool AudioBackend::EnsureInitializedLocked(uint32_t sampleRate, uint32_t channels) {
@@ -89,6 +130,7 @@ bool AudioBackend::EnsureInitializedLocked(uint32_t sampleRate, uint32_t channel
     }
 
     m_stream = stream;
+    m_playedPace = 1.0f;
     m_spec = spec;
     m_sampleRate = sampleRate;
     m_channels = channels;
@@ -185,6 +227,7 @@ bool AudioBackend::PushWiiAiSamplesBE16(const uint8_t* data, size_t bytes) {
     }
 
     const int lenBytes = static_cast<int>(frameCount * 2 * sizeof(int16_t));
+    FollowPaceLocked();
     if (!QueueHasCapacityLocked(lenBytes)) {
         return true;
     }

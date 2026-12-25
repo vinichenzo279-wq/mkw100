@@ -1,5 +1,7 @@
 # Updating karts on several cores
 
+The wider plan: `fps-plan.md`.
+
 Offline GP and VS races of more than 12 racers in the base game update their karts on several CPU cores. To turn it off: F10 >
 Local VS > "Use several CPU cores for the karts", or `several_cores = false` under `[local_vs]` in `Config.toml`. It takes effect
 at once. The race should come out the same either way.
@@ -100,3 +102,42 @@ running, average of two runs:
 | 255 | 31.5 ms (32 FPS) | 24.0 ms (42 FPS) | x1.31 |
 
 FPS here is 1000 / ms, without the 60 FPS limit of the game. Up to 24 racers it gains nothing worth having and costs nothing.
+
+### More than 255 racers
+
+23 and 24.12.2026. The same laptop (Ryzen 7 PRO 6850U, 8 cores), Luigi Circuit, no window, no items, every second step drawn, nothing else running. The real start
+grid (`MKW100_TEST_ROAD_GRID=1`; without it all karts past the grid of a test race start on one spot, which no real race does). First
+1200 race steps, at 10,240 the first 120.
+
+| Racers | One thread | Six threads | Gain | Steps per second |
+|---|---|---|---|---|
+| 512 | 62.2 s | 40.2 s | 1.55x | 19.3 → 29.9 |
+| 1024 | 116.7 s | 69.8 s | 1.67x | 10.3 → 17.2 |
+| 10,240 | 1528 ms a picture | 891 ms a picture | 1.7x | about 1.3 → 2.2 |
+
+- 255 racers, old test grid: 35.9 → 24.3 s, 1.47x. 1024 on the old grid by threads: 2: 1.29x, 4: 1.62x, 6: 1.63x, 8: 1.66x. More than
+  four to six threads hardly helps on this laptop.
+- What is left is mostly the rest of the game thread: model lists, effects, drawing, sound (`fps-plan.md`).
+
+**Same race, checked by checksum:**
+
+| Race | Threads | Compared |
+|---|---|---|
+| 255, items, whole race | 2, 4, 6, 7 | running checksum every 600 steps, places and times, against the game's own loops |
+| 12, no items, whole race | 6 asked for, stays on one | the same: 12 racers or fewer are never split |
+| 255 at 200cc; Mushroom Gorge; Mushroom Gorge at 200cc | 4 or 6 | first 1800 steps |
+| 1024, and 1024 on Mushroom Gorge at 200cc | 6 | first 1200 steps |
+| 1024 and 512 on the real start grid | 6 | first 1200 steps |
+| 10,240 on the real start grid | 6 | first 120 steps, every kart's objects after every loop (`MKW100_TEST_KART_SUMS`) |
+
+At 10,240, 22 of the 409,600 objects differ from the start and never change: memory past the end of the object or never written (heap
+headers, leftovers of files), seen with `MKW100_TEST_KART_RAW`. The plan check with 255 racers (200 steps from step 10 and from 1200)
+lists only the ink light (all karts write the same value), the entity index numbers and the item test ball (both locked).
+
+**The freeze of 24.12.2026** (10,240 racers, 6 threads, race frame 7328; fixed in 08f9eaa): the queue to the GX worker takes one writer, and
+an empty record stood in it, at which the game waited for good. Karts write to it (a star recolours a kart's models every frame). Which
+other writer met them was not found, so the commit text, which names two karts, says more than is known. Since then a kart's thread keeps
+its notices for the main thread, and any other queue write from a kart waits for its turn; the 10,240 race then ran to the end.
+
+**What that does not cover:** the plan check looked at parts of one race with 255 karts on one course. A gap it did not meet would show
+more often with more karts, so with 1024 to 10,240 racers a race is known to repeat only as far as the runs above went.

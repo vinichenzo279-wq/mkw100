@@ -1,0 +1,163 @@
+diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
+index 0f2a02a..6345e54 100644
+--- a/include/aurora/aurora.h
++++ b/include/aurora/aurora.h
+@@ -181,6 +181,8 @@ void aurora_set_present_schedule(uint64_t baseNanos, uint64_t intervalNanos);
+ // slot group from this, backing off after misses. Only paced presents may report.
+ void aurora_report_producer_paced(bool paced);
+ 
++// mkw100: multiplies the per-frame geometry buffers. Once, before aurora_initialize.
++void aurora_set_frame_buffer_scale(uint32_t scale);
+ void aurora_set_log_level(AuroraLogLevel level);
+ void aurora_set_pause_on_focus_lost(bool value);
+ void aurora_set_background_input(bool value);
+diff --git a/lib/aurora.cpp b/lib/aurora.cpp
+index d08aa8d..4a2ace4 100644
+--- a/lib/aurora.cpp
++++ b/lib/aurora.cpp
+@@ -843,6 +843,7 @@ const AuroraBackend* aurora_get_available_backends(size_t* count) {
+   return aurora::PreferredBackendOrder.data();
+ }
+ 
++void aurora_set_frame_buffer_scale(uint32_t scale) { aurora::gfx::scale_frame_buffers(scale); }
+ void aurora_set_log_level(AuroraLogLevel level) { aurora::g_config.logLevel = level; }
+ 
+ void aurora_set_pause_on_focus_lost(bool value) { aurora::g_config.pauseOnFocusLost = value; }
+diff --git a/lib/gfx/encoding.cpp b/lib/gfx/encoding.cpp
+index bc295e2..40347a4 100644
+--- a/lib/gfx/encoding.cpp
++++ b/lib/gfx/encoding.cpp
+@@ -343,11 +343,12 @@ void render(wgpu::CommandEncoder& cmd, FramePacket& frame, RenderPass& passInfo,
+   }
+ }
+ 
+-constexpr uint64_t VertexStagingOffset = 0;
+-constexpr uint64_t UniformStagingOffset = VertexStagingOffset + VertexBufferSize;
+-constexpr uint64_t IndexStagingOffset = UniformStagingOffset + UniformBufferSize;
+-constexpr uint64_t StorageStagingOffset = IndexStagingOffset + IndexBufferSize;
+-constexpr uint64_t TextureUploadStagingOffset = StorageStagingOffset + StorageBufferSize;
++// The order begin_frame maps them in. mkw100: read when used, the sizes are set at start (scale_frame_buffers).
++uint64_t vertex_staging_offset() noexcept { return 0; }
++uint64_t uniform_staging_offset() noexcept { return vertex_staging_offset() + VertexBufferSize; }
++uint64_t index_staging_offset() noexcept { return uniform_staging_offset() + UniformBufferSize; }
++uint64_t storage_staging_offset() noexcept { return index_staging_offset() + IndexBufferSize; }
++uint64_t texture_upload_staging_offset() noexcept { return storage_staging_offset() + StorageBufferSize; }
+ 
+ constexpr uint32_t align_down_copy_offset(uint32_t value) noexcept { return value & ~3u; }
+ 
+@@ -382,11 +383,11 @@ void copy_staging_to_high_water(wgpu::CommandEncoder& cmd, FramePacket& frame, c
+   const webgpu::gpu_prof::Zone zone{cmd, "Staging copies"};
+   const auto& highWater = op.highWater;
+   auto& res = resources();
+-  copy_staging_buffer_range(cmd, frame, frame.copied.verts, highWater.verts, VertexStagingOffset, res.vertexBuffer);
+-  copy_staging_buffer_range(cmd, frame, frame.copied.uniforms, highWater.uniforms, UniformStagingOffset,
++  copy_staging_buffer_range(cmd, frame, frame.copied.verts, highWater.verts, vertex_staging_offset(), res.vertexBuffer);
++  copy_staging_buffer_range(cmd, frame, frame.copied.uniforms, highWater.uniforms, uniform_staging_offset(),
+                             res.uniformBuffer);
+-  copy_staging_buffer_range(cmd, frame, frame.copied.indices, highWater.indices, IndexStagingOffset, res.indexBuffer);
+-  copy_staging_buffer_range(cmd, frame, frame.copied.storage, highWater.storage, StorageStagingOffset,
++  copy_staging_buffer_range(cmd, frame, frame.copied.indices, highWater.indices, index_staging_offset(), res.indexBuffer);
++  copy_staging_buffer_range(cmd, frame, frame.copied.storage, highWater.storage, storage_staging_offset(),
+                             res.storageBuffer);
+ 
+   if constexpr (UseTextureBuffer) {
+@@ -395,7 +396,7 @@ void copy_staging_to_high_water(wgpu::CommandEncoder& cmd, FramePacket& frame, c
+       const wgpu::TexelCopyBufferInfo buf{
+           .layout =
+               wgpu::TexelCopyBufferLayout{
+-                  .offset = item.buffer ? item.layout.offset : item.layout.offset + TextureUploadStagingOffset,
++                  .offset = item.buffer ? item.layout.offset : item.layout.offset + texture_upload_staging_offset(),
+                   .bytesPerRow = AURORA_ALIGN(item.layout.bytesPerRow, 256),
+                   .rowsPerImage = item.layout.rowsPerImage,
+               },
+diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
+index 0bf91fa..c937b42 100644
+--- a/lib/gfx/frame.cpp
++++ b/lib/gfx/frame.cpp
+@@ -268,7 +268,7 @@ void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
+   }
+ 
+   g_stagingBuffers[slot].MapAsync(
+-      wgpu::MapMode::Write, 0, StagingBufferSize, wgpu::CallbackMode::AllowSpontaneous,
++      wgpu::MapMode::Write, 0, staging_buffer_size(), wgpu::CallbackMode::AllowSpontaneous,
+       [slot, releaseSlotOnCompletion](wgpu::MapAsyncStatus status, wgpu::StringView message) {
+         if (status == wgpu::MapAsyncStatus::CallbackCancelled || status == wgpu::MapAsyncStatus::Aborted) {
+           Log.warn("Buffer mapping {}: {}", magic_enum::enum_name(status), message);
+@@ -499,7 +499,7 @@ void initialize() {
+ 
+   for (size_t i = 0; i < g_stagingBuffers.size(); ++i) {
+     const auto label = fmt::format("Staging Buffer {}", i);
+-    createBuffer(g_stagingBuffers[i], wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc, StagingBufferSize,
++    createBuffer(g_stagingBuffers[i], wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc, staging_buffer_size(),
+                  label.c_str());
+   }
+ 
+@@ -827,9 +827,10 @@ void end_frame(EndFrameCallback callback) {
+       loggedIndex = std::max<uint32_t>(loggedIndex, stats.lastIndexSize);
+       loggedStorage = std::max<uint32_t>(loggedStorage, stats.lastStorageSize);
+       loggedTextures = std::max<uint32_t>(loggedTextures, stats.lastTextureUploadSize);
+-      Log.info("Frame buffers: vertex {} of {}, index {} of {}, storage {} of {}, texture upload {} of {}",
++      Log.info("Frame buffers: vertex {} of {}, index {} of {}, storage {} of {}, texture upload {} of {}, uniform {} of {}",
+                stats.lastVertSize, VertexBufferSize, stats.lastIndexSize, IndexBufferSize, stats.lastStorageSize,
+-               StorageBufferSize, stats.lastTextureUploadSize, TextureUploadSize);
++               StorageBufferSize, stats.lastTextureUploadSize, TextureUploadSize, stats.lastUniformSize,
++               UniformBufferSize);
+     }
+ 
+     if (callback) {
+diff --git a/lib/gfx/frame.hpp b/lib/gfx/frame.hpp
+index 9e1152c..b247b5a 100644
+--- a/lib/gfx/frame.hpp
++++ b/lib/gfx/frame.hpp
+@@ -9,8 +9,10 @@ namespace aurora::gfx::detail {
+ 
+ inline constexpr size_t FrameSlotCount = 2;
+ inline constexpr size_t StagingBufferCount = FrameSlotCount + 3;
+-inline constexpr uint64_t StagingBufferSize = UniformBufferSize + VertexBufferSize + IndexBufferSize +
+-                                              StorageBufferSize + (UseTextureBuffer ? TextureUploadSize : 0);
++inline uint64_t staging_buffer_size() noexcept {
++  return UniformBufferSize + VertexBufferSize + IndexBufferSize + StorageBufferSize +
++         (UseTextureBuffer ? TextureUploadSize : 0);
++}
+ 
+ const wgpu::Buffer& staging_buffer(size_t slot);
+ 
+diff --git a/lib/gfx/resources.hpp b/lib/gfx/resources.hpp
+index b46de6e..21fd335 100644
+--- a/lib/gfx/resources.hpp
++++ b/lib/gfx/resources.hpp
+@@ -4,10 +4,17 @@
+ 
+ namespace aurora::gfx {
+ inline constexpr bool UseTextureBuffer = true;
+-inline constexpr uint64_t UniformBufferSize = 100663296; // 96 MiB (mkw100: 24 overflowed at 128 racers)
+-inline constexpr uint64_t VertexBufferSize = 67108864;   // 64 MiB (mkw100: was 5; 16 overflowed in 4P; 2048 racers used 32)
+-inline constexpr uint64_t IndexBufferSize = 33554432;    // 32 MiB (mkw100: was 2, overflowed at 128 racers; 2048 used 19)
+-inline constexpr uint64_t StorageBufferSize = 100663296; // 96 MiB (mkw100: was 8; 16 overflowed in 4P; 48 overflowed at 2048 racers)
++// mkw100: enough for 2048 racers. scale_frame_buffers (aurora_set_frame_buffer_scale) makes them larger, before initialize().
++inline uint64_t UniformBufferSize = 100663296; // 96 MiB (mkw100: 24 overflowed at 128 racers)
++inline uint64_t VertexBufferSize = 67108864;   // 64 MiB (mkw100: was 5; 16 overflowed in 4P; 2048 racers used 44)
++inline uint64_t IndexBufferSize = 33554432;    // 32 MiB (mkw100: was 2, overflowed at 128 racers; 2048 used 27)
++inline uint64_t StorageBufferSize = 100663296; // 96 MiB (mkw100: was 8; 16 overflowed in 4P; 48 overflowed at 2048 racers)
++inline void scale_frame_buffers(uint32_t scale) noexcept {
++  UniformBufferSize *= scale;
++  VertexBufferSize *= scale;
++  IndexBufferSize *= scale;
++  StorageBufferSize *= scale;
++}
+ inline constexpr uint64_t TextureUploadSize = 25165824; // 24 MiB
+ 
+ namespace detail {
+diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
+index 46cdbfc..55aada7 100644
+--- a/lib/webgpu/gpu.cpp
++++ b/lib/webgpu/gpu.cpp
+@@ -956,6 +956,8 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+         .maxTextureArrayLayers = supportedLimits.maxTextureArrayLayers == 0 ? WGPU_LIMIT_U32_UNDEFINED
+                                                                             : supportedLimits.maxTextureArrayLayers,
+         .maxStorageBuffersPerShaderStage = 2,
++        // mkw100: past 2048 racers the storage buffer (192 MiB) is past WebGPU's 128 MiB default.
++        .maxStorageBufferBindingSize = supportedLimits.maxStorageBufferBindingSize,
+         .minUniformBufferOffsetAlignment =
+             supportedLimits.minUniformBufferOffsetAlignment < 64 ? 64 : supportedLimits.minUniformBufferOffsetAlignment,
+         .minStorageBufferOffsetAlignment =

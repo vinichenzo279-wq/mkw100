@@ -329,10 +329,3 @@ extern "C" void KartGate_CoursePart_8081c958(CpuContext* ctx) {
     MKW_GUEST_NEXT(8081C958)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8081C958, KartGate_CoursePart_8081c958, "KartGate_CoursePart_8081c958");
-
-// Kart::StarAnmMgr::SetModelColorsImpl(this, ModelDirector*): changed colours go to the GX worker, whose queue takes one writer.
-extern "C" void KartGate_ModelColours_8056be20(CpuContext* ctx) {
-    KartWorkers::WaitForEarlier();
-    MKW_GUEST_NEXT(8056BE20)(ctx);
-}
-REGISTER_NATIVE_WRAPPER_AS(0x8056BE20, KartGate_ModelColours_8056be20, "KartGate_ModelColours_8056be20");

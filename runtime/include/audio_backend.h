@@ -25,6 +25,10 @@ public:
     // Mutes output without touching the user's persisted mute setting.
     void SetSilenced(bool silenced);
     bool Silenced() const { return m_silenced; }
+    // mkw100: how fast the sound comes against the clock while a race is recorded (race_recorder.cpp), 0 otherwise.
+    // A race below full speed makes its sound slower too: it is played slower and deeper to fit, and not at all when
+    // that is too slow to listen to.
+    void SetPace(float pace);
 
 private:
     AudioBackend() = default;
@@ -37,6 +41,7 @@ private:
     uint32_t QueueLimitBytesLocked() const;
     float EffectiveGainLocked() const;
     void ApplyGainLocked();
+    void FollowPaceLocked();
 
     mutable std::mutex m_mutex;
     SDL_AudioStream* m_stream = nullptr;
@@ -48,6 +53,10 @@ private:
     float m_masterVolume = 1.0f;
     bool m_muted = false;
     bool m_silenced = false;
+    float m_pace = 0.0f;
+    float m_playedPace = 1.0f;  // as set on the stream
+    float m_queuedMs = 0.0f;    // smoothed, while there is a pace; negative: not known yet
+    bool m_tooSlow = false;
     bool m_reportedDroppedBlock = false;
     std::vector<int16_t> m_convertBuffer;
 };

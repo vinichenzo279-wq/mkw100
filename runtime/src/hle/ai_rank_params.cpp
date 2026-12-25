@@ -15,6 +15,7 @@
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 
 #include <cstdint>
@@ -29,7 +30,7 @@ constexpr uint32_t kRankParamsEntries = 12;
 
 extern "C" void AIRankParams_Get_8073ac88(CpuContext* ctx) {
     const uint32_t racedata = Memory::Read32(kRankParamsRacedataGlobal);
-    const uint32_t count = racedata == 0 ? 0 : Memory::Read8(racedata + kRankParamsPlayerCount);
+    const uint32_t count = racedata == 0 ? 0 : WideBytes::Read(racedata + kRankParamsPlayerCount);
     const uint32_t index = ctx->gpr[4];
     if (count > kRankParamsEntries && index < count) {
         ctx->gpr[4] = index * kRankParamsEntries / count;

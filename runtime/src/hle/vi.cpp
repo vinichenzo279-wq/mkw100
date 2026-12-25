@@ -9,6 +9,7 @@
 #include "platform/host_platform.h"
 #include "runtime_log.h"
 #include "perf_stats.h"
+#include "race_recorder.h"
 
 #include <dolphin/vi.h>
 
@@ -454,6 +455,11 @@ void VI_HLE_SetTurbo(bool on) {
     RT_LOGF("vi", "turbo %s: a retrace every %lld us\n", on ? "on" : "off", (long long)g_vi.retraceInterval.count());
 }
 
+bool VI_HLE_TurboEnabled() {
+    std::lock_guard<std::mutex> lock(g_viMutex);
+    return g_vi.initialized && g_vi.retraceInterval == std::chrono::microseconds(1000);
+}
+
 bool VI_HLE_LockstepEnabled() {
     return s_lockstep.load(std::memory_order_acquire);
 }
@@ -652,6 +658,7 @@ void VI_HLE_PresentFrame(bool presentedXfb, bool paceToRetrace) {
         aurora_set_present_schedule(0, 0);
     }
 
+    RaceRecorder::BeforePresent(presentedXfb);
     EndAuroraFrame();
     if (paceThisFrame) {
         PaceToRetraceBoundary(paceDeadline);

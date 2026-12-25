@@ -9,6 +9,7 @@
 #include "hle/mii_racers.h"
 #include "hle/teams.h"
 #include "guest_function_imports.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "local_vs.h"
 #include "boot_race.h"
@@ -110,6 +111,7 @@ void CopyPlayer(uint32_t to, uint32_t from) {
     for (uint32_t offset = 4; offset < kStride; offset += 4) {
         Memory::Write32(to + offset, Memory::Read32(from + offset));
     }
+    if (WideBytes::Enabled()) WideBytes::Copy(to + 4, from + 4, kStride - 4);  // places past 255
 }
 
 struct SavedArgs {
@@ -131,7 +133,7 @@ extern "C" void RaceConfig_CreateInstance_8052fe58(CpuContext* ctx) {
     }
     const SavedArgs saved(ctx);
     for (const uint32_t offset : kScenarioOffsets) {
-        for (uint32_t i = kInlineSlots; i < kMaxPlayers; ++i) {
+        for (uint32_t i = kInlineSlots; i < Capacity(); ++i) {
             const uint32_t player = PlayerAddress(racedata, racedata + offset, i);
             ctx->gpr[3] = player;
             MKW_GUEST_FUNC(8052D96C)(ctx);  // RaceConfig::Player::Player
@@ -150,7 +152,7 @@ extern "C" void RaceConfigScenario_Copy_805305ac(CpuContext* ctx) {
     const uint32_t from = ctx->gpr[4];
     MKW_GUEST_NEXT(805305AC)(ctx);
     const uint32_t racedata = ScenarioRacedata(to);
-    for (uint32_t i = kInlineSlots; i < kMaxPlayers; ++i) {
+    for (uint32_t i = kInlineSlots; i < Capacity(); ++i) {
         CopyPlayer(PlayerAddress(racedata, to, i), PlayerAddress(racedata, from, i));
     }
 }
@@ -166,8 +168,8 @@ extern "C" void RaceConfigScenario_ComputePlayerCounts_8052f788(CpuContext* ctx)
         return;
     }
     const uint32_t racedata = ScenarioRacedata(scenario);
-    uint32_t count = Memory::Read8(playerCountOut);
-    for (uint32_t i = kInlineSlots; i < kMaxPlayers; ++i) {
+    uint32_t count = WideBytes::Read(playerCountOut);
+    for (uint32_t i = kInlineSlots; i < Capacity(); ++i) {
         const uint32_t type = Memory::Read32(PlayerAddress(racedata, scenario, i) + kPlayerTypeOffset);
         if (type == kTypeNone) {
             continue;
@@ -177,7 +179,8 @@ extern "C" void RaceConfigScenario_ComputePlayerCounts_8052f788(CpuContext* ctx)
         }
         ++count;
     }
-    Memory::Write8(playerCountOut, static_cast<uint8_t>(count));
+    if (count > 0xFF) WideBytes::Enable(true);  // a race past 255 racers (guest_abi/wide_bytes.h)
+    WideBytes::Write(playerCountOut, count);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052F788, RaceConfigScenario_ComputePlayerCounts_8052f788,
                            "RaceConfigScenario_ComputePlayerCounts_8052f788");
@@ -186,7 +189,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8052F788, RaceConfigScenario_ComputePlayerCounts_80
 extern "C" void RaceConfigScenario_InitRace_8052fb90(CpuContext* ctx) {
     const uint32_t scenario = ctx->gpr[3];
     const uint32_t racedata = ScenarioRacedata(scenario);
-    for (uint32_t i = kInlineSlots; i < kMaxPlayers; ++i) {
+    for (uint32_t i = kInlineSlots; i < Capacity(); ++i) {
         const uint32_t player = PlayerAddress(racedata, scenario, i);
         Memory::Write8(player + kLocalPlayerNumOffset, 0xFF);
         Memory::Write8(player + kPlayerInputIdxOffset, 0xFF);
@@ -198,13 +201,14 @@ extern "C" void RaceConfigScenario_InitRace_8052fb90(CpuContext* ctx) {
     // race's points only (AdvanceRace, 0x8052E770, has no direct caller and did not run there).
     const uint32_t gameMode = Memory::Read32(scenario + kSettingsGameModeOffset);
     if (!BootRace::CpuDriven() && scenario == racedata + kScenarioOffsets[1] && gameMode <= 1 &&
-        Memory::Read8(scenario + 4) > kInlineSlots && Memory::Read8(scenario + 0xB6C) != 0) {
-        const uint32_t count = std::min<uint32_t>(Memory::Read8(scenario + 4), kMaxPlayers);
+        WideBytes::Read(scenario + 4) > kInlineSlots && Memory::Read8(scenario + 0xB6C) != 0) {
+        const uint32_t count = std::min<uint32_t>(WideBytes::Read(scenario + 4), kMaxPlayers);
         for (uint32_t i = 0; i < count; ++i) {
             const uint32_t player = PlayerAddress(racedata, scenario, i);
             Memory::Write16(player + 0xD8, Memory::Read16(player + 0xDA));
-            Memory::Write8(player + 0xE1, Memory::Read8(player + 0xE2));
+            WideBytes::Write(player + 0xE1, WideBytes::Read(player + 0xE2));  // places past 255
         }
+        LocalVs::AdvanceSeriesTotals();
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052FB90, RaceConfigScenario_InitRace_8052fb90, "RaceConfigScenario_InitRace_8052fb90");
@@ -220,7 +224,8 @@ extern "C" void RaceConfig_InitRace_805302c4(CpuContext* ctx) {
     MiiRacers::OnInitRace(ctx, racedata);
     MKW_GUEST_NEXT(805302C4)(ctx);
     Cc200::OnInitRace(racedata);
-    for (uint32_t i = kInlineSlots; i < kMaxPlayers; ++i) {
+    LocalVs::NewRaceResults();
+    for (uint32_t i = kInlineSlots; i < Capacity(); ++i) {
         CopyPlayer(PlayerAddress(racedata, racedata + kScenarioOffsets[0], i),
                    PlayerAddress(racedata, racedata + kScenarioOffsets[1], i));
     }
@@ -263,7 +268,7 @@ void PrepareTeamAwardSlots(uint32_t racedata, uint32_t count) {
     const auto better = [&](uint32_t a, uint32_t b) {
         const uint32_t ta = Memory::Read16(player(a) + 0xDA), tb = Memory::Read16(player(b) + 0xDA);
         if (ta != tb) return ta > tb;
-        return Memory::Read8(player(a) + 0xE2) < Memory::Read8(player(b) + 0xE2);
+        return WideBytes::Read(player(a) + 0xE2) < WideBytes::Read(player(b) + 0xE2);
     };
     std::vector<bool> shown(count, false);
     uint32_t total = 0;
@@ -280,7 +285,7 @@ void PrepareTeamAwardSlots(uint32_t racedata, uint32_t count) {
         for (uint32_t r = 0; r < members.size(); ++r) {
             const uint32_t p = player(members[r]);
             shown[members[r]] = true;
-            Memory::Write8(p + 0xE0, uint8_t(r + 1));
+            WideBytes::Write(p + 0xE0, r + 1);
             Memory::Write16(p + 0xD8, Memory::Read16(p + 0xDA));  // the score the page shows, as below
         }
         total += uint32_t(members.size());
@@ -299,6 +304,7 @@ void PrepareTeamAwardSlots(uint32_t racedata, uint32_t count) {
             Memory::Write32(a + o, Memory::Read32(b + o));
             Memory::Write32(b + o, word);
         }
+        if (WideBytes::Enabled()) WideBytes::Swap(a + 4, b + 4, kStride - 4);
         shown[k] = true;
         shown[from] = false;
     }
@@ -308,7 +314,8 @@ void PrepareTeamAwardSlots(uint32_t racedata, uint32_t count) {
 } // namespace
 
 void PrepareAwardSlots(uint32_t racedata) {
-    const uint32_t count = Memory::Read8(racedata + 0x24);
+    const uint32_t count = WideBytes::Read(racedata + 0x24);
+    LocalVs::SetAwardTotals({});
     if (count <= kInlineSlots || count > kMaxPlayers) return;
     if (Teams::PrepareAwardStandings(racedata)) return;  // a teams series: a slot a team
     const uint32_t menu = racedata + kScenarioOffsets[1];
@@ -319,25 +326,27 @@ void PrepareAwardSlots(uint32_t racedata) {
     const auto player = [&](uint32_t i) { return PlayerAddress(racedata, menu, i); };
     std::vector<uint32_t> order(count);
     for (uint32_t i = 0; i < count; ++i) order[i] = i;
+    std::vector<uint32_t> who = order;  // slot -> racer id
+    const auto points = [&](uint32_t slot) { return LocalVs::SeriesTotal(who[slot], Memory::Read16(player(slot) + 0xDA)); };
     const auto better = [&](uint32_t a, uint32_t b) {
-        const uint32_t ta = Memory::Read16(player(a) + 0xDA), tb = Memory::Read16(player(b) + 0xDA);
+        const uint32_t ta = points(a), tb = points(b);
         if (ta != tb) return ta > tb;
-        return Memory::Read8(player(a) + 0xE2) < Memory::Read8(player(b) + 0xE2);
+        return WideBytes::Read(player(a) + 0xE2) < WideBytes::Read(player(b) + 0xE2);
     };
     std::stable_sort(order.begin(), order.end(), better);
     // Slots 1..11: the best racers other than slot 0, moved in by swapping whole players.
     std::vector<uint32_t> chosen;
     for (uint32_t id : order) if (id != 0 && chosen.size() < kInlineSlots - 1) chosen.push_back(id);
     std::vector<uint32_t> where(count);  // racer id -> current slot
-    std::vector<uint32_t> who(count);    // slot -> racer id
-    for (uint32_t i = 0; i < count; ++i) where[i] = who[i] = i;
+    for (uint32_t i = 0; i < count; ++i) where[i] = i;
     std::vector<uint32_t> tmp(kStride / 4);
     for (uint32_t k = 1; k < kInlineSlots && k - 1 < chosen.size(); ++k) {
         const uint32_t from = where[chosen[k - 1]];
         if (from == k) continue;
         const uint32_t a = player(k), b = player(from);
+        if (WideBytes::Enabled()) WideBytes::Swap(a + 4, b + 4, kStride - 4);  // before the words move
         for (uint32_t o = 4; o < kStride; o += 4) tmp[o / 4] = Memory::Read32(a + o);
-        CopyPlayer(a, b);
+        for (uint32_t o = 4; o < kStride; o += 4) Memory::Write32(a + o, Memory::Read32(b + o));
         for (uint32_t o = 4; o < kStride; o += 4) Memory::Write32(b + o, tmp[o / 4]);
         const uint32_t moved = who[k];
         who[k] = chosen[k - 1]; who[from] = moved;
@@ -347,10 +356,15 @@ void PrepareAwardSlots(uint32_t racedata) {
     std::vector<uint32_t> slots(kInlineSlots);
     for (uint32_t k = 0; k < kInlineSlots; ++k) slots[k] = k;
     std::stable_sort(slots.begin(), slots.end(), [&](uint32_t a, uint32_t b) { return better(a, b); });
-    for (uint32_t r = 0; r < kInlineSlots; ++r) Memory::Write8(player(slots[r]) + 0xE0, uint8_t(r + 1));
+    for (uint32_t r = 0; r < kInlineSlots; ++r) WideBytes::Write(player(slots[r]) + 0xE0, r + 1);
     // The award ranking shows +0xD8 as the score; the expanded scoring keeps the running total at
     // +0xDA (+0xD8 is the total before the last race), so the ranking read 0 / the last-but-one.
-    for (uint32_t k = 0; k < kInlineSlots; ++k) Memory::Write16(player(k) + 0xD8, Memory::Read16(player(k) + 0xDA));
+    std::vector<uint32_t> totals(kInlineSlots);
+    for (uint32_t k = 0; k < kInlineSlots; ++k) {
+        Memory::Write16(player(k) + 0xD8, Memory::Read16(player(k) + 0xDA));
+        totals[k] = points(k);
+    }
+    LocalVs::SetAwardTotals(std::move(totals));
 }
 
 extern "C" void Racedata_InitAwards_80530864(CpuContext* ctx) {
@@ -359,9 +373,9 @@ extern "C" void Racedata_InitAwards_80530864(CpuContext* ctx) {
     PrepareAwardSlots(racedata);
     MKW_GUEST_NEXT(80530864)(ctx);
     const uint32_t race = racedata + kScenarioOffsets[0];
-    const uint32_t count = Memory::Read8(racedata + 0x24);
+    const uint32_t count = WideBytes::Read(racedata + 0x24);
     if (count <= kInlineSlots) return;
-    for (uint32_t i = kInlineSlots; i < kMaxPlayers; ++i) Memory::Write32(PlayerAddress(racedata, race, i) + 0x10, 5);
-    Memory::Write8(racedata + 0x24, uint8_t(kInlineSlots));
+    for (uint32_t i = kInlineSlots; i < Capacity(); ++i) Memory::Write32(PlayerAddress(racedata, race, i) + 0x10, 5);
+    WideBytes::Write(racedata + 0x24, kInlineSlots);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80530864, Racedata_InitAwards_80530864, "Racedata_InitAwards_80530864");

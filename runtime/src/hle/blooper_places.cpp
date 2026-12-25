@@ -21,6 +21,7 @@
 
 #include "guest_abi/array_overflow.h"
 #include "guest_abi/player_slots.h"
+#include "guest_abi/wide_bytes.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -50,7 +51,7 @@ uint32_t InkAddress(uint32_t mgr, uint32_t player) {
 }
 
 uint32_t Team(uint32_t player) {
-    return Memory::Read32(Memory::Read32(kRacedata) + MKW100_PlayerSlotOffset(player & 0xFF) + 0xF4);
+    return Memory::Read32(Memory::Read32(kRacedata) + MKW100_PlayerSlotOffset(player) + 0xF4);
 }
 
 // The original's per-target checks (0x807A9868..0x807A9918).
@@ -86,7 +87,7 @@ void PointScreen(CpuContext* ctx, uint32_t mgr, uint32_t player) {
     const uint32_t screen = Memory::Read32(mgr + 0x44 + 4 * screenIndex);
     Memory::Write16(screen + 0xE, static_cast<uint16_t>(player));
     const uint32_t character =
-        Memory::Read32(Memory::Read32(kRacedata) + MKW100_PlayerSlotOffset(player & 0xFF) + 0x34);
+        Memory::Read32(Memory::Read32(kRacedata) + MKW100_PlayerSlotOffset(player) + 0x34);
     CpuContext saved = *ctx;
     ctx->gpr[3] = character;
     MKW_GUEST_FUNC(8081CD3C)(ctx);  // GetCharacterWeightClass
@@ -107,11 +108,12 @@ void BlooperInkMidPlaces(CpuContext* ctx, uint32_t mgr) {
     }
     const uint32_t raceinfo = Memory::Read32(kRaceinfo);
     const uint32_t user = Memory::Read16(mgr + 4);
-    const uint32_t userPlace = Memory::Read8(Memory::Read32(Memory::Read32(raceinfo + 0xC) + 4 * (user & 0xFF)) + 0x20);
+    // Places and racer ids past 255 live in the wide-byte side table (guest_abi/wide_bytes.h).
+    const uint32_t userPlace = WideBytes::Read(Memory::Read32(Memory::Read32(raceinfo + 0xC) + 4 * user) + 0x20);
     const uint32_t places = Memory::Read32(raceinfo + 0x18);
     static bool logged = false;
     for (uint32_t place = 13; place <= 16 && place < userPlace; ++place) {
-        const uint32_t player = Memory::Read8(places + place - 1);
+        const uint32_t player = WideBytes::Read(places + place - 1);
         if (player >= ArrayOverflow::kMaxPlayers || LeftOut(user, player)) {
             continue;
         }
@@ -130,7 +132,7 @@ void BlooperInkMidPlaces(CpuContext* ctx, uint32_t mgr) {
 
 // `timer`: the Blooper's frame counter (mgr +8) as Item::Manager::Update found it; it starts at the value at +0xC.
 void BlooperInkRest(CpuContext* ctx, uint32_t timer) {
-    const uint32_t racers = Memory::Read8(kItemPlayerCount), mgr = Memory::Read32(kGessoManager);
+    const uint32_t racers = WideBytes::Read(kItemPlayerCount), mgr = Memory::Read32(kGessoManager);
     if (racers <= ArrayOverflow::kInlineSlots || mgr == 0 || static_cast<int32_t>(timer) <= 0) {
         return;
     }

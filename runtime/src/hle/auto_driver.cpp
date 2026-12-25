@@ -8,21 +8,25 @@
 // With `--race-auto` player 0 stays a real local racer on GameCube port 1, and this fills that
 // port's PADStatus each frame instead of a host controller: connected, accelerate held once the
 // race has started, the stick steering at the midpoint of the checkpoint two ahead of the kart's
-// current one (CKPT; the CPUs' ENPT route when that fails: following the route alone was 3x
-// slower on Luigi Circuit), the item button pressed every few seconds, and a short reverse when the kart has not
-// moved for a while. The race stays deterministic
+// current one (CKPT; the CPUs' ENPT route when that fails), the item button pressed every few seconds, and
+// a short reverse when the kart has not moved for a while. The race stays deterministic
 // with the same seeds `--race-cpu` uses, so its result hash is a regression baseline.
+// MKW100_AUTO_ROUTE=<units> steers at the point that far ahead on the CPUs' route instead: the checkpoints'
+// midpoints cut across bends (on DS Yoshi Falls the kart fell off there and needed twice the CPUs' time).
 
 #include "auto_driver.h"
 
 #include "boot_race.h"
 #include "memory.h"
+#include "hle/race_studio.h"
 #include "runtime_log.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <vector>
 #include "hle/netplay.h"
 
 namespace {
@@ -38,7 +42,7 @@ constexpr uint32_t kCkptNext = 0x13;                 // u8, 0xFF on the last che
 constexpr uint32_t kLookAhead = 2;                   // checkpoints ahead of the current one
 constexpr uint32_t kKmpEnphSection = 0xC;            // PointGroup {u8 start, length, prev[6], next[6]}
 constexpr uint32_t kKmpEnptSection = 0x10;           // ENPT: Vec3 position, float width (0x14)
-constexpr uint32_t kRouteAhead = 3;                  // route points ahead of the nearest one
+constexpr float kRouteAhead = 2500.0f;               // units ahead on the route, about half a second
 
 constexpr uint32_t kItemPeriod = 240;                // frames between item presses
 constexpr uint32_t kStuckFrames = 90;                // moved less than kStuckDistance in this long: back up
@@ -49,13 +53,14 @@ uint32_t g_frame = 0;
 uint32_t g_lastProgressFrame = 0;
 float g_stuckX = 0, g_stuckZ = 0;
 uint32_t g_reverseUntil = 0;
+std::chrono::steady_clock::time_point g_finishedAt{};  // of this race; none before the finish
 
 bool InGuestRam(uint32_t address) {
-    return (address >= 0x80000000u && address < 0x81800000u) || (address >= 0x90000000u && address < 0x98000000u);
+    return Memory::IsObjectRam(address);
 }
 
 // Kart::Link::GetKartPosition (0x8059020C) and GetMtx (0x80590264), read directly.
-bool KartPose(uint32_t kart, float& x, float& z, float& forwardX, float& forwardZ) {
+bool KartPose(uint32_t kart, float& x, float& y, float& z, float& forwardX, float& forwardZ) {
     const uint32_t pointers = Memory::Read32(kart);
     if (!InGuestRam(pointers)) return false;
     const uint32_t body = Memory::Read32(pointers + 8);
@@ -65,6 +70,7 @@ bool KartPose(uint32_t kart, float& x, float& z, float& forwardX, float& forward
     const uint32_t physics = Memory::Read32(holder + 4);
     if (!InGuestRam(physics)) return false;
     x = Memory::ReadFloat32(physics + 0x68);
+    y = Memory::ReadFloat32(physics + 0x6C);
     z = Memory::ReadFloat32(physics + 0x70);
     const uint32_t mtx = holder + 0x9C;  // Mtx34, the kart's +Z axis is its forward
     forwardX = Memory::ReadFloat32(mtx + 0x08);
@@ -96,43 +102,68 @@ uint32_t Raw(uint32_t section, uint32_t index) {
     return Memory::Read32(Memory::Read32(Memory::Read32(section) + index * 4));
 }
 
-// The route point `ahead` links past the ENPT point nearest (x, z).
-bool RouteTarget(float x, float z, uint32_t ahead, float& tx, float& tz) {
+// The point `ahead` units on along the CPUs' route from where the kart is beside it (a little further when it is far from
+// it), on the paths CPUs take without a mushroom (a point with setting 1, +0x10, = 1 needs one). A point's holder has
+// its record at +4, a path's and a checkpoint's at +0.
+struct AutoRoutePoint { float x = 0, y = 0, z = 0; uint32_t next = 0; bool drivable = false; };
+
+bool RouteTarget(float x, float y, float z, float ahead, float& tx, float& tz) {
     const uint32_t manager = Memory::Read32(kKmpManager);
     if (!InGuestRam(manager)) return false;
     const uint32_t points = Memory::Read32(manager + kKmpEnptSection);
     const uint32_t paths = Memory::Read32(manager + kKmpEnphSection);
     if (!InGuestRam(points) || !InGuestRam(paths)) return false;
     const uint32_t count = Memory::Read16(points + 4), groups = Memory::Read16(paths + 4);
-    if (count == 0 || groups == 0) return false;
-    uint32_t nearest = 0;
-    float best = 1e30f;
+    std::vector<AutoRoutePoint> route(count);
+    std::vector<uint8_t> withoutItem(groups, 0);
+    for (uint32_t g = 0; g < groups; ++g) {
+        const uint32_t raw = Raw(paths, g), first = Memory::Read8(raw), end = first + Memory::Read8(raw + 1);
+        if (first == end || end > count) continue;
+        withoutItem[g] = 1;
+        for (uint32_t i = first; i < end; ++i) {
+            const uint32_t point = Memory::Read32(Memory::Read32(Memory::Read32(points) + i * 4) + 4);
+            route[i] = {Memory::ReadFloat32(point), Memory::ReadFloat32(point + 4), Memory::ReadFloat32(point + 8), i + 1, false};
+            if (Memory::Read16(point + 0x10) == 1) withoutItem[g] = 0;
+        }
+    }
+    for (uint32_t g = 0; g < groups; ++g) {
+        if (!withoutItem[g]) continue;
+        const uint32_t raw = Raw(paths, g), first = Memory::Read8(raw), end = first + Memory::Read8(raw + 1);
+        for (uint32_t i = first; i < end; ++i) route[i].drivable = true;
+        route[end - 1].next = count;
+        for (uint32_t k = 0; k < 6 && route[end - 1].next == count; ++k) {
+            const uint32_t next = Memory::Read8(raw + 8 + k);  // 0xFF for none
+            if (next < groups && withoutItem[next]) route[end - 1].next = Memory::Read8(Raw(paths, next));
+        }
+    }
+    uint32_t at = count;
+    float best = 1e30f, along = 0, off = 0;
     for (uint32_t i = 0; i < count; ++i) {
-        const uint32_t raw = Raw(points, i);
-        const float dx = Memory::ReadFloat32(raw) - x, dz = Memory::ReadFloat32(raw + 8) - z;
-        if (dx * dx + dz * dz < best) { best = dx * dx + dz * dz; nearest = i; }
+        const AutoRoutePoint& a = route[i];
+        if (!a.drivable || a.next >= count) continue;
+        const AutoRoutePoint& b = route[a.next];
+        const float dx = b.x - a.x, dz = b.z - a.z, length2 = dx * dx + dz * dz;
+        const float t = length2 > 1 ? std::clamp(((x - a.x) * dx + (z - a.z) * dz) / length2, 0.0f, 1.0f) : 0.0f;
+        const float ex = a.x + t * dx - x, ez = a.z + t * dz - z, ey = a.y + t * (b.y - a.y) - y;  // roads over each other
+        const float error = ex * ex + ez * ez + 4 * ey * ey;
+        if (error < best) { best = error; at = i; along = t; off = std::sqrt(ex * ex + ez * ez); }
     }
-    uint32_t index = nearest;
-    for (uint32_t step = 0; step < ahead; ++step) {
-        uint32_t group = 0;
-        while (group < groups) {
-            const uint32_t g = Raw(paths, group);
-            if (index >= Memory::Read8(g) && index < uint32_t(Memory::Read8(g)) + Memory::Read8(g + 1)) break;
-            ++group;
+    if (at == count) return false;
+    float left = ahead + 0.5f * off;
+    for (uint32_t step = 0;; ++step) {
+        const AutoRoutePoint& a = route[at];
+        const AutoRoutePoint& b = route[a.next];
+        const float length = std::max(1.0f, std::hypot(b.x - a.x, b.z - a.z)), rest = (1 - along) * length;
+        if (left <= rest || step >= count || b.next >= count) {
+            const float t = std::min(along + left / length, 1.0f);
+            tx = a.x + t * (b.x - a.x);
+            tz = a.z + t * (b.z - a.z);
+            return true;
         }
-        if (group == groups) break;
-        const uint32_t g = Raw(paths, group);
-        if (index + 1 < uint32_t(Memory::Read8(g)) + Memory::Read8(g + 1)) {
-            ++index;
-        } else {
-            const uint32_t next = Memory::Read8(g + 8);  // first next link, 0xFF for none
-            index = Memory::Read8(Raw(paths, next < groups ? next : 0));
-        }
+        left -= rest;
+        at = a.next;
+        along = 0;
     }
-    const uint32_t raw = Raw(points, index < count ? index : 0);
-    tx = Memory::ReadFloat32(raw);
-    tz = Memory::ReadFloat32(raw + 8);
-    return true;
 }
 
 float SteerSign() {
@@ -143,13 +174,41 @@ float SteerSign() {
     return sign;
 }
 
+// The race runs and is not paused: its frame count goes on.
+bool StudioRaceRuns() {
+    static uint32_t last = 0, still = 0;
+    const uint32_t raceinfo = Memory::Read32(kRaceinfoGlobal);
+    if (!InGuestRam(raceinfo) || Memory::Read32(raceinfo + kRaceinfoStage) != 2) return false;
+    const uint32_t frames = Memory::Read32(raceinfo + 0x20);
+    still = frames == last ? still + 1 : 0;
+    last = frames;
+    return still < 3;
+}
+
 } // namespace
 
+bool AutoDriver::MenuAuto() {
+    static const bool on = std::getenv("MKW100_TEST_MENU_AUTO") != nullptr;
+    return on;
+}
+
 void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
-    if (!BootRace::AutoDriven()) {
+    // Tests: MKW100_TEST_MENU_AUTO drives the same way without a boot race: it taps A through the
+    // title screen and menus (their default choices: Grand Prix, 50cc, the first cup), drives the
+    // races and taps through the results, so a series started from the menus runs to its end.
+    // Race studio (hle/race_studio.cpp): it drives for the player while the race runs, on the CPUs' route, and only as long
+    // as they want; the menus, the start, a pause and the results are the player's.
+    const bool studio = RaceStudio::ComputerDrives();
+    if (studio ? !StudioRaceRuns() : (!BootRace::AutoDriven() || BootRace::Studio()) && !MenuAuto()) {
+        // A race to watch needs no controller: without one the game would stop at its "controller disconnected" screen.
+        if (BootRace::Studio() && player == 0 && status.err != PAD_ERR_NONE) {
+            status = PADStatus{};
+            status.err = PAD_ERR_NONE;
+        }
         return;
     }
     ++g_frame;
+    const PADStatus own = status;
     status = PADStatus{};
     status.err = PAD_ERR_NONE;
 
@@ -172,6 +231,7 @@ void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
         return;
     }
     const uint32_t stage = Memory::Read32(raceinfo + kRaceinfoStage);
+    if (stage <= 2) g_finishedAt = {};
     if (stage < 2) {
         // Countdown: holding A early would burn out. Netplay tests (MKW100_NETPLAY_COUNTDOWN_INPUT=1):
         // each human holds A in its own pattern, as players do, so a countdown input that lockstep
@@ -184,8 +244,29 @@ void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
         return;
     }
     if (stage > 2) {  // finished: tap A through the results pages
+        // MKW100_TEST_RESULTS_PAD=<seconds>: for that long after the finish the pad is the player's own,
+        // to look through the results of a race this drove.
+        static const std::chrono::seconds ownPad{[] { const char* t = std::getenv("MKW100_TEST_RESULTS_PAD"); return t ? std::atoi(t) : 0; }()};
+        const auto now = std::chrono::steady_clock::now();
+        if (g_finishedAt == std::chrono::steady_clock::time_point{}) g_finishedAt = now;
+        if (now - g_finishedAt < ownPad) {
+            if (own.err == PAD_ERR_NONE) status = own;
+            return;
+        }
         status.button = (g_frame / 20) % 2 == 0 ? PAD_BUTTON_A : 0;
         return;
+    }
+    // Tests: MKW100_TEST_PAUSE=<race frame> pauses the race there for about three seconds: Start, then A on the pause
+    // menu's first entry, which goes on.
+    static const uint32_t pauseAt = [] { const char* t = std::getenv("MKW100_TEST_PAUSE"); return t ? uint32_t(std::strtoul(t, nullptr, 0)) : 0u; }();
+    static uint32_t pausedAt = 0;
+    if (pauseAt != 0 && Memory::Read32(raceinfo + 0x20) >= pauseAt) {
+        if (pausedAt == 0) pausedAt = g_frame;
+        const uint32_t paused = g_frame - pausedAt;
+        if (paused < 200) {
+            status.button = paused < 5 ? PAD_BUTTON_START : paused >= 180 && paused < 185 ? PAD_BUTTON_A : 0;
+            return;
+        }
     }
     const uint32_t players = Memory::Read32(raceinfo + 0xC);
     const uint32_t player0 = InGuestRam(players) ? Memory::Read32(players + player * 4) : 0;
@@ -209,9 +290,9 @@ void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
         g_reverseUntil = 0;
     }
     const uint32_t checkpoint = Memory::Read16(player0 + kRaceinfoPlayerCheckpoint);
-    float x = 0, z = 0, fx = 0, fz = 1, tx = 0, tz = 0;
+    float x = 0, y = 0, z = 0, fx = 0, fz = 1, tx = 0, tz = 0;
     float steer = 0.0f;
-    const bool posed = KartPose(kart, x, z, fx, fz);
+    const bool posed = KartPose(kart, x, y, z, fx, fz);
     if (posed && clock - g_lastProgressFrame >= kStuckFrames) {
         const float mx = x - g_stuckX, mz = z - g_stuckZ;
         if (mx * mx + mz * mz < kStuckDistance * kStuckDistance && g_reverseUntil < clock) {
@@ -219,7 +300,10 @@ void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
         }
         g_stuckX = x; g_stuckZ = z; g_lastProgressFrame = clock;
     }
-    if (posed && (CheckpointTarget(checkpoint, kLookAhead, tx, tz) || RouteTarget(x, z, kRouteAhead, tx, tz))) {
+    static const float routeAhead = [] { const char* t = std::getenv("MKW100_AUTO_ROUTE"); return t ? std::strtof(t, nullptr) : 0.0f; }();
+    const float onRoute = studio && routeAhead <= 0 ? 1800.0f : routeAhead;
+    if (posed && ((onRoute > 0 && RouteTarget(x, y, z, onRoute, tx, tz)) || CheckpointTarget(checkpoint, kLookAhead, tx, tz) ||
+                  RouteTarget(x, y, z, kRouteAhead, tx, tz))) {
         const float dx = tx - x, dz = tz - z;
         const float length = std::sqrt(dx * dx + dz * dz);
         const float flen = std::sqrt(fx * fx + fz * fz);
@@ -240,6 +324,10 @@ void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
     if (!reversing && clock % kItemPeriod < 2) {
         status.button |= PAD_TRIGGER_L;
         status.triggerL = 255;
+    }
+    if (studio && own.err == PAD_ERR_NONE) {  // still the player's: pause, look back, use an item
+        status.button |= own.button & (PAD_BUTTON_START | PAD_BUTTON_X | PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z);
+        status.triggerL = std::max(status.triggerL, own.triggerL);
     }
     if (g_frame % 600 == 0) {
         RT_LOGF("race-auto", "frame %u (race frame %u) checkpoint %u pos (%.0f, %.0f) target (%.0f, %.0f) steer %d%s\n", g_frame,

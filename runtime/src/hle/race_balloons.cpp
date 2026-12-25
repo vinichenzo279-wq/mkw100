@@ -12,7 +12,7 @@
 // per race HUD screen, so it is not a singleton array class. Every access forms the element's address
 // as `add rD, object, i * 12` and then reads or writes +0x20: those four adds (0x807F1128, 0x807F1758,
 // 0x807F1AD8, 0x807F1DA8) are `objadd` sites in projects/mkwii/mkw100/array-sites.txt, which send
-// players 12+ to a shadow table per object (MKW100_ObjectArrayAdd, at 0x82D10000). Update then runs
+// players 12+ to a shadow table per object (MKW100_ObjectArrayAdd, at 0x81A00000, 0x4000 each). Update then runs
 // over every racer, so any racer near the camera can get a name tag. (Until 2026-11-13 Update ran with
 // the player count lowered to 12, and only players 0..11 ever got one.)
 //

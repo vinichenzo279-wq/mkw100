@@ -14,6 +14,7 @@
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 
 #include <cstdint>
@@ -37,7 +38,7 @@ constexpr uint32_t kLinksRaceCount = 0x24;             // u8, race scenario play
 
 extern "C" void AiSub90_Init_80739f4c(CpuContext* ctx) {
     MKW_GUEST_NEXT(80739F4C)(ctx);
-    const uint32_t players = Memory::Read8(Memory::Read32(kLinksRacedataGlobal) + kLinksRaceCount);
+    const uint32_t players = WideBytes::Read(Memory::Read32(kLinksRacedataGlobal) + kLinksRaceCount);
     const ArrayOverflow::ArrayClass& c = ArrayOverflow::Class(kAiSub90Class);
     const CpuContext saved = *ctx;
     for (uint32_t i = ArrayOverflow::kInlineSlots; i < players && i < ArrayOverflow::kMaxPlayers; ++i) {

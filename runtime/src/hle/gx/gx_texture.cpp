@@ -76,7 +76,9 @@ static void WriteGuestTexObj(uint32_t addr, uint32_t dataAddr, uint16_t width, u
         ((width - 1u) & 0x3FFu) |
         (((height - 1u) & 0x3FFu) << 10) |
         ((format & 0xFu) << 20);
-    const uint32_t word3 = (dataAddr >> 5) & 0x00FFFFFFu;
+    // The hardware's 24 bits, and mkw100's 25th for the extra RAM above MEM2 (Memory::kExtraRam2*):
+    // the register number the top byte is for is written by GXLoadTexObj, which is native here.
+    const uint32_t word3 = (dataAddr >> 5) & 0x01FFFFFFu;
     const uint32_t blocksX = (static_cast<uint32_t>(width) + ((1u << blockShiftX) - 1u)) >> blockShiftX;
     const uint32_t blocksY = (static_cast<uint32_t>(height) + ((1u << blockShiftY) - 1u)) >> blockShiftY;
     const uint16_t blockCount = static_cast<uint16_t>((blocksX * blocksY) & 0x7FFFu);

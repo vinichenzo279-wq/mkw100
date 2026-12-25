@@ -28,6 +28,7 @@
 #include "hle/mii_racers.h"
 
 #include "abi_bridge.h"
+#include "guest_abi/wide_bytes.h"
 #include "boot_race.h"
 #include "guest_abi/player_slots.h"
 #include "guest_function_imports.h"
@@ -314,17 +315,19 @@ bool Wanted(uint32_t k) {
 
 bool AnyWanted() { return Wanted(0); }
 
+constexpr uint32_t kMostFaces = 255;  // different Miis in one race
+
 uint32_t MaxFaces() {
     static const uint32_t faces = [] {
         const char* value = std::getenv("MKW100_TEST_MII_FACES");
-        return value ? uint32_t(std::clamp(std::atoi(value), 1, 255)) : 255u;
+        return value ? std::clamp(uint32_t(std::max(std::atoi(value), 1)), 1u, kMostFaces) : kMostFaces;
     }();
     return faces;
 }
 
 // --- the race ---------------------------------------------------------------------------------
 
-bool GuestRamAt(uint32_t address) { return address >= 0x80000000u && address < 0x98000000u; }
+bool GuestRamAt(uint32_t address) { return Memory::IsObjectRam(address); }
 
 uint32_t Racedata() {
     const uint32_t racedata = Memory::Read32(PlayerSlots::kRacedataGlobal);
@@ -555,7 +558,7 @@ void OnInitRace(CpuContext* ctx, uint32_t racedata) {
     std::vector<StoreData> miis = g_pool.miis;
     const bool madeUp = miis.empty();
     if (madeUp)
-        for (uint32_t i = 0; i < PlayerSlots::kMaxPlayers; ++i) miis.push_back(MakeUp(random, i));
+        for (uint32_t i = 0; i < kMostFaces; ++i) miis.push_back(MakeUp(random, i));
     std::shuffle(miis.begin(), miis.end(), random);
     if (miis.size() > MaxFaces()) miis.resize(MaxFaces());
 
@@ -611,7 +614,8 @@ void DrawSetting() {
 // (kind 1, the online racers'), a quarter of the memory of the seven a local racer's has (kind 0).
 extern "C" void MiiRacers_HeadCt_807dbe0c(CpuContext* ctx) {
     const uint32_t kind = ctx->gpr[4];
-    const uint32_t slot = kind <= 1 ? MiiRacers::MiiSlot(ctx->gpr[7] & 0xFF) : 0;
+    const uint32_t racer = WideBytes::Enabled() && ctx->gpr[7] < WideBytes::kLimit ? ctx->gpr[7] : ctx->gpr[7] & 0xFF;
+    const uint32_t slot = kind <= 1 ? MiiRacers::MiiSlot(racer) : 0;
     if (slot == 0) {
         MKW_GUEST_NEXT(807DBE0C)(ctx);
         return;

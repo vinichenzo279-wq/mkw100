@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 struct CpuContext;
 
@@ -17,6 +18,9 @@ struct DiscFolder {
     std::string prefix;  // "/mkw100/skins/"
 };
 std::optional<DiscFolder> ChosenDiscFolder();
+
+// --race-skins=off|rr|cx: this run only, instead of the setting.
+bool ParseArgument(std::string_view arg);
 
 // ArchiveMgr::LoadKartArchive and its second-array twin, before the game's code: r4 racer, r5 kart,
 // r6 character, r7 colour, r8 detail level. True when this racer gets a skin (it then keeps the

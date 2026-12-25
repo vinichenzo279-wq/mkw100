@@ -1,4 +1,5 @@
 #include "guest_flat_memory.h"
+#include "memory.h"
 
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
@@ -42,6 +43,8 @@ inline uint64_t RoundUp(uint64_t value, uint64_t align) {
 uint64_t Offset(const RegionRequest& r) {
     if (r.backing == Backing::Mem1) return r.base & 0x1fffffffu;
     if (r.backing == Backing::Mem2) return (r.base & 0x1fffffffu) - 0x10000000u;
+    if (r.backing == Backing::Extra) return (r.base & 0x0fffffffu) - Memory::kExtraRamPhysicalBase;
+    if (r.backing == Backing::Extra2) return r.base & 0x1fffffffu;
     return 0;
 }
 

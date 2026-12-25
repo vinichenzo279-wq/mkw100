@@ -135,7 +135,8 @@ public sealed partial class PpcLifter
                 knownFunctionEntryPoints);
             ir = ArrayOverflowSites.Current.Rewrite(ins, ir);
             ir = PlayerSlotStrideSites.Current.RewriteDeref(ins, ir);
-            ir = ArrayOverflowSites.Current.RewriteScratch(ins, ir);
+            ir = ArrayOverflowSites.Current.RewriteWide(ins, ir);
+            ir = ArrayOverflowSites.Current.TraceByteAccess(ins, ir);
             result.Add(new LiftedInstruction(ins, ir));
         }
         return result;

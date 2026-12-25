@@ -5,6 +5,7 @@
 #include "audio_backend.h"
 #include "ax_dsp.h"
 #include "music_attenuation.h"
+#include "race_recorder.h"
 #include "runtime_log.h"
 
 #include <algorithm>
@@ -53,6 +54,7 @@ struct AIDmaState {
 };
 
 AIDmaState g_ai{};
+uint32_t g_blocksDelivered = 0;  // guest thread only
 
 // Audio degradation is invisible to the player except as silence, so every
 // notice below reaches stderr unconditionally. The ones that sit on the
@@ -439,6 +441,7 @@ void Audio_HLE_Tick(CpuContext* ctx, uint32_t deltaMicros)
         // aux-out shadow.
         AxDspHle::JoinMixWorker();
 
+        RaceRecorder::Sound(startAddr, length);
         if (!EnsureAudioBackend(sampleRate)) {
             std::lock_guard<std::mutex> lock(g_ai.mutex);
             if (!g_ai.loggedBackendFailure) {
@@ -484,6 +487,17 @@ void Audio_HLE_Tick(CpuContext* ctx, uint32_t deltaMicros)
             g_ai.bytesLeft = g_ai.length;
         }
 
+        ++g_blocksDelivered;
+        // Tests: MKW100_TEST_SOUND_COST=<microseconds> makes every block cost that much more, as thousands of karts can.
+        static const int extraCost = [] {
+            const char* v = std::getenv("MKW100_TEST_SOUND_COST");
+            return v != nullptr ? std::atoi(v) : 0;
+        }();
+        if (extraCost > 0) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(extraCost);
+            while (std::chrono::steady_clock::now() < until) {
+            }
+        }
         if (++blocksCompleted >= kMaxBlocksPerTick) {
             break;
         }
@@ -507,6 +521,7 @@ namespace {
 // Wall-clock delta since the previous poll, from whichever pump ran it. All
 // pumps live on the guest thread, so the one thread_local cursor is shared and
 // no interval is ever counted twice or dropped between them.
+// mkw100: while a race is recorded its own time decides (RaceRecorder::SoundMicros).
 int64_t ConsumeAudioPollDeltaMicros()
 {
     using Clock = std::chrono::steady_clock;
@@ -519,14 +534,19 @@ int64_t ConsumeAudioPollDeltaMicros()
     const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(now - lastPoll);
     if (elapsed.count() < 0 || elapsed > kMaxCatchUp) {
         lastPoll = now;
-        return elapsed.count() < 0 ? 0 : kMaxCatchUp.count();
+        return RaceRecorder::SoundMicros(elapsed.count() < 0 ? 0 : kMaxCatchUp.count());
     }
     // Keep the sub-microsecond remainder for the next poll.
     lastPoll += elapsed;
-    return elapsed.count();
+    return RaceRecorder::SoundMicros(elapsed.count());
 }
 
 } // namespace
+
+uint32_t Audio_HLE_BlocksDelivered()
+{
+    return g_blocksDelivered;
+}
 
 void Audio_HLE_Poll(CpuContext* ctx)
 {

@@ -39,10 +39,14 @@
 
 #include "abi_bridge.h"
 #include "hle/cc200.h"
+#include "hle/chaos.h"
+#include "guest_abi/wide_bytes.h"
 #include "guest_function_imports.h"
 #include "memory.h"
 #include "runtime_log.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
@@ -97,13 +101,14 @@ constexpr Cc200SpeedGlobal kCcSpeedGlobals[] = {
 constexpr uint32_t kCcMinDriftSpeedRatio = 0x808B5B1C;  // 0.55, divided by the factor
 
 bool g_ccis200 = false;
-bool g_ccglobalsScaled = false;
+float g_ccStat = 1.0f;          // the kart stats' factor in this race
+float g_ccCannon = kCcCannonExit;
+float g_ccGlobals = 1.0f;       // the speed globals' factor as last written
 
-void Cc200ApplyGlobals(bool scaled) {
-    const float f = scaled ? kCcGlobalFactor : 1.0f;
+void Cc200ApplyGlobals(float f) {
     for (const Cc200SpeedGlobal& g : kCcSpeedGlobals) Memory::WriteFloat32(g.addr, g.vanilla * f);
     Memory::WriteFloat32(kCcMinDriftSpeedRatio, 0.55f / f);
-    g_ccglobalsScaled = scaled;
+    g_ccGlobals = f;
 }
 
 uint32_t Cc200CallGuest(CpuContext* ctx, uint32_t function, uint32_t r3) {
@@ -142,7 +147,10 @@ bool Cc200IsBrakeDrifting(CpuContext* ctx, uint32_t status) {
 namespace Cc200 {
 
 void OnInitRace(uint32_t racedata) {
+    Chaos::OnInitRace(racedata);
     g_ccis200 = false;
+    g_ccStat = 1.0f;
+    g_ccCannon = kCcCannonExit;
     if (kMirrorIs200cc && racedata != 0) {
         const uint32_t s = racedata + kCcRacesSettings;
         const uint32_t flags = Memory::Read32(s + kCcModeFlags);
@@ -150,9 +158,22 @@ void OnInitRace(uint32_t racedata) {
             Memory::Read32(s + kCcGameMode) <= kCcModeVs) {
             Memory::Write32(s + kCcModeFlags, flags & ~kCcMirrorFlag);
             g_ccis200 = true;
+            g_ccStat = kCcStatFactor;
         }
     }
-    if (g_ccis200 != g_ccglobalsScaled) Cc200ApplyGlobals(g_ccis200);
+    float globals = g_ccis200 ? kCcGlobalFactor : 1.0f;
+    // A speed of the player's own (hle/chaos.cpp): on the 150cc slot like 200cc and with its driving from 200cc on, below on
+    // the slot next to it, whose speed ratio (0.8, 0.9, 1.0) and CPU speeds the game uses.
+    if (const int cc = Chaos::Cc(); cc != 0 && racedata != 0) {
+        const uint32_t slot = cc < 75 ? 0 : cc < 125 ? 1 : kCcCc150;
+        Memory::Write32(racedata + kCcRacesSettings + kCcEngineClass, slot);
+        g_ccStat = Chaos::SpeedFactor(cc) / (0.8f + 0.1f * float(slot));
+        if (std::fabs(g_ccStat - 1.0f) < 1e-4f) g_ccStat = 1.0f;
+        g_ccis200 = cc >= 200;
+        g_ccCannon = 1.0f / g_ccStat;
+        globals = g_ccis200 ? g_ccStat * (kCcGlobalFactor / kCcStatFactor) : 1.0f;
+    }
+    if (globals != g_ccGlobals) Cc200ApplyGlobals(globals);
 }
 
 bool Active() { return g_ccis200; }
@@ -163,12 +184,15 @@ bool ReplacesMirror() { return kMirrorIs200cc; }
 
 extern "C" void Cc200_ComputeStats_80591fa4(CpuContext* ctx) {
     const bool site = ctx->lr == 0x8058F674;
+    const uint32_t racer = ctx->gpr[28];  // of Kart::Manager::SetupPlayer, the caller
     MKW_GUEST_NEXT(80591FA4)(ctx);
     const uint32_t stats = ctx->gpr[3];
-    if (!g_ccis200 || !site || stats == 0) return;
+    if (!site || stats == 0) return;
+    Chaos::Stats(stats, racer);
+    if (g_ccStat == 1.0f) return;
     for (uint32_t off = 0x18; off <= 0x30; off += 4) {  // baseSpeed, then as[0..3] from 0x24
         if (off == 0x1C || off == 0x20) continue;       // handling multiplier, tilt
-        Memory::WriteFloat32(stats + off, Memory::ReadFloat32(stats + off) * kCcStatFactor);
+        Memory::WriteFloat32(stats + off, Memory::ReadFloat32(stats + off) * g_ccStat);
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80591FA4, Cc200_ComputeStats_80591fa4, "Cc200_ComputeStats_80591fa4");
@@ -198,10 +222,9 @@ extern "C" void Cc200_StatusUpdateFromInput_8059487c(CpuContext* ctx) {
         const uint32_t airtime = Memory::Read32(status + 0x1C);
         const bool flag96 = Memory::Read8(status + 0x96) != 0;
         if (airtime >= 2 && (!flag96 || airtime > 19)) {
-            const uint32_t lr = ctx->lr;
+            const CpuContext saved = *ctx;  // the call overwrites r4 as well, which the gravity below is found by
             const uint32_t holder = Cc200ControllerHolderOf(ctx, status);
-            ctx->gpr[3] = status;
-            ctx->lr = lr;
+            *ctx = saved;
             if (holder != 0) {
                 const float up = Memory::ReadFloat32(holder + 0x28 + 0xC);  // inputStates[0].stick y
                 if (up > 0.0f) {
@@ -209,6 +232,17 @@ extern "C" void Cc200_StatusUpdateFromInput_8059487c(CpuContext* ctx) {
                                          Memory::ReadFloat32(physics + 0x148) - 2.0f * up * kCcFastFallGravity);
                 }
             }
+        }
+    }
+    if (ctx->lr == 0x805967A8) {
+        const uint32_t gravity = ctx->gpr[4] + 0x148;
+        if (const float g = Chaos::Gravity(); g != 1.0f) Memory::WriteFloat32(gravity, Memory::ReadFloat32(gravity) * g);
+        const uint32_t status = ctx->gpr[3];
+        if (Chaos::AlwaysAccelerate() && (Memory::Read32(status + 0x14) & 2) != 0) {  // a racer with a pad
+            const CpuContext saved = *ctx;
+            const uint32_t holder = Cc200ControllerHolderOf(ctx, status);
+            *ctx = saved;
+            if (holder != 0) Memory::Write16(holder + 0x2C, uint16_t((Memory::Read16(holder + 0x2C) | 0x1) & ~0x2));  // accelerate, no brake
         }
     }
     MKW_GUEST_NEXT(8059487C)(ctx);
@@ -220,13 +254,17 @@ extern "C" void Cc200_UpdateCannon_80584d58(CpuContext* ctx) {
     const uint32_t movement = ctx->gpr[3];
     MKW_GUEST_NEXT(80584D58)(ctx);
     if (!g_ccis200 || movement == 0) return;
-    const float cap = Memory::ReadFloat32(movement + 0x14) * kCcCannonExit;
+    const float cap = Memory::ReadFloat32(movement + 0x14) * g_ccCannon;
     if (Memory::ReadFloat32(movement + 0x20) > cap) Memory::WriteFloat32(movement + 0x20, cap);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80584D58, Cc200_UpdateCannon_80584d58, "Cc200_UpdateCannon_80584d58");
 
 // 200cc wheel fast falling (see the header).
 extern "C" void Cc200_WheelPhysicsUpdate_8059a278(CpuContext* ctx) {
+    if (ctx->lr == 0x805973B8) {
+        const uint32_t gravity = ctx->gpr[4] + 4;
+        if (const float g = Chaos::Gravity(); g != 1.0f) Memory::WriteFloat32(gravity, Memory::ReadFloat32(gravity) * g);
+    }
     if (g_ccis200 && ctx->lr == 0x805973B8) {
         const uint32_t kart = ctx->gpr[28];                        // Kart::Player (a Link)
         const uint32_t status = Memory::Read32(Memory::Read32(kart) + 0x4);
@@ -281,8 +319,10 @@ extern "C" void Cc200_GetDriftState_805911d8(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x805911D8, Cc200_GetDriftState_805911d8, "Cc200_GetDriftState_805911d8");
 
 // loadhook sites (array-sites.txt). 1: Audio::EngineMgr::Update's status flags read as 2 while that
-// kart brake drifts in 200cc, as Pulsar's BrakeDriftingSoundWrapper.
+// kart brake drifts in 200cc, as Pulsar's BrakeDriftingSoundWrapper. 2 (a byte): a racer count of at most 256, for
+// course objects that make an effect for every racer and only play it for those with a screen or by the id's low byte.
 extern "C" uint32_t MKW100_LoadHook(uint32_t base, int32_t disp, uint32_t id) {
+    if (id == 2) return std::min<uint32_t>(WideBytes::Read(base + uint32_t(disp)), 0x100);
     const uint32_t word = Memory::Read32(base + uint32_t(disp));
     if (id == 1 && g_ccis200 && disp == 0x4 && BrakeDriftingNow(base)) return 2;
     return word;

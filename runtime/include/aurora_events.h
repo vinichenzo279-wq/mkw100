@@ -6,6 +6,7 @@
 #include "runtime_config.h"
 #include "gx_worker.h"
 #include "perf_stats.h"
+#include "race_recorder.h"
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
@@ -66,6 +67,7 @@ inline void Flush(bool force = false) {
     settings_overlay::ReleaseControllers();
     SteamInputLayout::Release();
     WindowPlacementPersistence::Flush(true);
+    RaceRecorder::Finish();
 #if defined(_WIN32)
     ::ExitProcess(0);
 #else

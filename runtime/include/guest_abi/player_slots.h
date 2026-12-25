@@ -22,21 +22,30 @@ namespace PlayerSlots {
 inline constexpr uint32_t kInlineSlots = 12;
 inline constexpr uint32_t kStride = 0xF0;
 // Capacity, not the race size: the race uses as many slots as have a player type set.
-// 255: racer counts and ids are u8 in the game, and 0xFF means "none". Past 127 the game's signed
-// racer bytes are rewritten sites (array-sites.txt, kind sbyte); docs/mkw100/255-racers.md.
-inline constexpr uint32_t kMaxPlayers = 255;
+// Racer counts and ids are u8 in the game, and 0xFF means "none". Past 127 the game's signed racer
+// bytes are rewritten sites (array-sites.txt, kind sbyte; docs/mkw100/255-racers.md); past 255 the
+// byte loads and stores of racer values are (kind wbyte, guest_abi/wide_bytes.h,
+// docs/mkw100/past-255.md).
+inline constexpr uint32_t kMaxPlayers = 10240;
 // One window per overflow player; must cover Racedata's three scenarios (Racedata + 0x23F0; the
-// last player field ends at 0x18F8). 16 KiB windows leave room for every overflow player.
-inline constexpr uint32_t kWindow = 0x4000;
-// Above the Kamek overlay (0x81800000, 2 MiB), below MEM2; nothing on a Wii maps it.
-inline constexpr uint32_t kOverflowBase = 0x81A00000;
-inline constexpr uint32_t kOverflowSize = 0x600000;
+// last player field ends at 0x18F8).
+inline constexpr uint32_t kWindow = 0x2400;
+// Above the locked cache (0xE0000000, 1 MiB and a page); nothing on a Wii maps it, and the GPU never
+// reads a slot. 90 MiB: 10228 windows of 9 KiB. (Up to 4096 racers they were at 0xA0000000, where the
+// second extra RAM is now, guest_abi/memory.h.)
+inline constexpr uint32_t kOverflowBase = 0xE1000000;
+inline constexpr uint32_t kOverflowSize = 0x5A00000;
 static_assert((kMaxPlayers - kInlineSlots) * kWindow <= kOverflowSize);
 static_assert(kWindow >= 0x23F0);
 
 inline constexpr uint32_t kRacedataGlobal = 0x809BD728;  // System::RaceConfig::spInstance
 inline constexpr uint32_t kScenarioOffsets[3] = {0x20, 0xC10, 0x1800};  // race, menu, award
 inline constexpr uint32_t kPlayersOffset = 0x8;  // inside a scenario
+
+// The racers this game was started for (LocalVs::PlanStart), at least 4096: what sets up every slot or
+// array element stops there, so a start for few racers does not build 10240 of everything.
+inline uint32_t g_capacity = 4096;
+inline uint32_t Capacity() { return g_capacity; }
 
 // Guest address of scenario-relative player `index` (any index) of the scenario at `scenario`.
 uint32_t PlayerAddress(uint32_t racedata, uint32_t scenario, uint32_t index);

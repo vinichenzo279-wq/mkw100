@@ -16,6 +16,7 @@
 #include "local_vs.h"
 #include "guest_abi/player_slots.h"
 #include "runtime_config.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "runtime_log.h"
 
@@ -236,7 +237,7 @@ void OnInitRace(uint32_t racedata) {
     // at the team flag and refuses a pass between two racers of one team: between two racers 12+
     // the cloud never moved, and in a boot race (headless, netplay) nobody could pass it.
     if ((mode == kTeamsModeGp || mode == kTeamsModeVs) && (flags & kTeamsFlag) == 0) {
-        const uint32_t count = std::min<uint32_t>(Memory::Read8(racedata + kTeamsRaceCount), PlayerSlots::kMaxPlayers);
+        const uint32_t count = std::min<uint32_t>(WideBytes::Read(racedata + kTeamsRaceCount), PlayerSlots::kMaxPlayers);
         for (uint32_t i = 0; i < count; ++i) {
             Memory::Write32(racedata + MKW100_PlayerSlotOffset(i) + kTeamsRaceTeam, kTeamsNone);
         }
@@ -329,7 +330,7 @@ bool PrepareAwardStandings(uint32_t racedata) {
             if (TeamOf(i) != s.team || Memory::Read32(player(i) + kType) == kTypeNone) continue;
             if (local(i)) { pick = i; break; }
             if (pick == kNoTeam) { pick = i; continue; }
-            const uint32_t a = Memory::Read16(player(i) + 0xDA), b = Memory::Read16(player(pick) + 0xDA);
+            const uint32_t a = LocalVs::SeriesTotal(i, Memory::Read16(player(i) + 0xDA)), b = LocalVs::SeriesTotal(pick, Memory::Read16(player(pick) + 0xDA));
             if (a > b || (a == b && Memory::Read8(player(i) + 0xE2) < Memory::Read8(player(pick) + 0xE2))) pick = i;
         }
         racerOf.push_back(pick);
@@ -601,8 +602,17 @@ extern "C" void Teams_FibCollision_8057325c(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8057325C, Teams_FibCollision_8057325c, "Teams_FibCollision_8057325c");
 
+namespace StarTrace {  // star_trace.cpp (tests)
+void* PairBegin(uint32_t collision, uint32_t link);
+void PairEnd(void* pair);
+}
+bool FarPairs_Skip(uint32_t collision, uint32_t other);  // far_pairs.cpp (MKW100_TEST_FAR_PAIRS)
+
 extern "C" void Teams_KartCollision_8056f7f0(CpuContext* ctx) {
+    if (FarPairs_Skip(ctx->gpr[3], ctx->gpr[4])) return;
     TeamsHitScope scope;
+    void* const starTrace = StarTrace::PairBegin(ctx->gpr[3], ctx->gpr[4]);
     MKW_GUEST_NEXT(8056F7F0)(ctx);
+    if (starTrace) StarTrace::PairEnd(starTrace);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8056F7F0, Teams_KartCollision_8056f7f0, "Teams_KartCollision_8056f7f0");

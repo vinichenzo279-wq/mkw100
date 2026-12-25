@@ -62,3 +62,15 @@ bool Allowed();
 void SetAllowed(bool on);
 
 }  // namespace KartWorkers
+
+// kart_loops.cpp. Keeps what the game's collision code remembers between two calls and puts it back at the end of its life: for
+// questions the game does not ask, so that the karts after them find what they would have found. One at a time, on the game's thread,
+// outside the karts' loops.
+namespace KartScratch {
+struct Kept {
+    Kept();
+    ~Kept();
+    Kept(const Kept&) = delete;
+    Kept& operator=(const Kept&) = delete;
+};
+}

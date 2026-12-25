@@ -106,6 +106,12 @@ field and the item-box / water reflections.
 
 ### 3. Far CPU racers — `[video] far_cpu_distance`, **default 0 (off)**
 
+Since 23.12.2026 the setting is "CPU racer draw distance" on F10's Graphics page: 2,000 to 60,000 units
+(Ctrl+click types a number) or no limit, drawing only, and it applies at once, also during a race. The
+sound part below is only left for tests: `MKW100_TEST_FAR_CPU=<distance>`, with
+`MKW100_TEST_FAR_PARTS=sound` for that part alone. The setting does not change a race: 255 racers with
+items and a distance of 3,000 give the reference hashes.
+
 From the camera distance the game already computes per kart each frame (ClipInfoMgr, the kart's
 ClipInfo at `Kart::Player +0x6C`), races of more than 12 (far_cpu.cpp):
 
@@ -175,6 +181,44 @@ Generous default: more strong items in a normal race (more item objects, effects
 about -5% at 128 and -12% at 255. The `MKW100_TEST_ITEMS` exercise forces items in both builds, so it
 shows no difference.
 
+## Far-pair kart collision skip at 512 and 1024 (22 Dec, merged into `racers-1024`)
+
+Kart-on-kart collision (`Kart::Collision::CheckKartCollision` 0x8056F7F0) is skipped for a pair when
+both karts are farther than 3000 from every camera. On by default in races of more than 255, never
+online (each PC's camera differs, so lockstep peers would skip different pairs).
+`MKW100_TEST_FAR_PAIRS=0` turns it off; another value sets the distance and applies past 12.
+
+Since 23.12 (branch racers-10k) the search for the karts near a kart (`SearchUnit`, `entity_manager.cpp`) leaves these pairs out
+itself. Before, each pair was found, handed to the game's code and skipped there. That is nothing in normal driving (about
+107,000 pairs a frame at 10240 racers), but in the heap behind the finish line it was 14.7 million pairs, 98% of them far, and about 5
+of the 5.5 seconds of a frame.
+
+Measured headless with the profiler, 1200 frames, course 0x08, `MKW100_TEST_ROAD_GRID=1`, one run per
+cell. "Old grid" is before cba3472, "new grid" after it (0 start respawns at both counts). The 12-racer
+oracle hash is unchanged (`fa906b50b69477e8`).
+
+| Racers, grid | Kart-kart share, off → on | Sim Hz, off → on | Busy ms/frame, off → on |
+|---|---|---|---|
+| 512, old | 3.9% → 0.2% | 9.97 → 11.81 | |
+| 512, new | 4.7% → 0.1% | 12.05 → 11.62 | 71 → 70 |
+| 1024, old | 10.1% → 1.0% | 5.40 → 6.20 | |
+| 1024, new | 7.7% → 0.1% | 5.81 → 6.83 | 143 → 130 |
+
+(Busy: mean of the last four 240-frame windows. The old-grid runs shared the machine with 1-2 cores of
+other load, the new-grid runs with about 0.5.)
+
+- **1024: about 8-10% less game-thread time.** Kart-kart was 7.7% of it and busy time fell 9%.
+- **512: no speed gain shown.** Kart-kart is only 4-5% there and the run with the skip was slightly
+  slower. The +18% of the old-grid pair was noise.
+- Kart-kart takes about 3.3 ms a frame at 512 and 11 ms at 1024, against about 0.13 ms per racer for
+  everything else. Extrapolated (not measured): about 15% of the frame at 2048, 25% at 4096.
+- Those runs left out karts in memory past 0x94000000 (7 of 1024); fixed in the merge, so all 1024 and
+  2048 karts are looked at now. The merged build's checks are in racers-1024.md.
+- Late in the new-grid 1024 run 1007 of 1017 karts were past 20000 from the camera, so this is close to
+  the best case. With the camera inside the pack fewer pairs are skipped.
+- Kart::Manager::Update is still 40-48% of the samples, ApplyPhysics 22-28%; both are mostly per kart.
+- Not checked on screen.
+
 ## Retro Rewind: low-detail CPUs (22.12.2026)
 
 Reported: at 160 racers the "Low-detail CPU racers" setting did nothing in Retro Rewind. It was off
@@ -199,3 +243,84 @@ PC near idle:
 Setting 2 is for measuring only: the skinned CPUs then load the stock archives, so no CPU shows its
 skin. As in the base game, a race with low-detail CPUs differs from one without (their drivers are
 not animated); with 0, 100 racers give the result from before the change (`7eb53738510f0032`).
+
+## HUD order and far karts at 1024 and 2048 (23.12.2026)
+
+Branch `perf-1k-pairs` (f6eeb3f, on `racers-1024` 882a42f). Headless, course 0x08,
+`MKW100_TEST_ROAD_GRID=1`, no items. Two identical runs differ by up to about 4%.
+
+### Not drawing far karts: the one large gain
+
+The game draws a kart up to 100,000 units away (`ClipInfo` +0x8 holds the square). It skips what is
+outside the view, but a player starts at the back, so nearly the whole field is ahead and in view, most
+of it a few pixels tall. `MKW100_TEST_FAR_CPU=<distance>` with `MKW100_TEST_FAR_PARTS=draw`, 1024 racers,
+60 seconds of racing (3600 frames) with adaptive 30 fps rendering on as in real play
+(`MKW100_TEST_ADAPTIVE=1`), one run each:
+
+| Not drawn past | Busy ms per rendered frame | First 32 s / next 24 s | Peak vertex / index / storage buffers, MiB |
+|---|---|---|---|
+| no limit | 196.8 | 192.7 / 202.1 | 20.6 / 12.5 / 32.0 |
+| 20,000 | 180.7 (-8%) | 172.5 (-11%) / 191.6 (-5%) | 16.8 / 10.2 / 26.3 |
+| 12,000 | 175.3 (-11%) | 169.8 (-12%) / 182.7 (-10%) | 9.9 / 6.1 / 15.5 |
+| 8,000 | 177.1 (-10%) | 172.8 (-10%) / 182.8 (-10%) | 6.2 / 3.8 / 9.6 |
+
+(Means of the 240-frame windows after the one with the loading in it: all seven, the first four, the
+last three.) 8,000 and 12,000 are the same
+within noise. All four runs have the same trajectory at every checkpoint.
+
+With every frame drawn (the first 20 seconds only) the same setting looks better than real play: at
+1024 116.9 to 98.7 ms and 7.9 to 9.9 Hz at 8,000; at 2048, with the sound part on, 224.2 to 184.3 ms,
+4.2 to 5.4 Hz, and vertex / index / storage peaks from 42.2 / 25.5 / 66.1 to 5.6 / 3.4 / 8.5 MiB (the
+index buffer was 80% full without a limit). Adaptive rendering was not measured at 2048.
+
+In a profile the difference is the drawing itself (materials, display lists, matrices) and 6.6 ms less
+waiting for the GX worker. Still off by default.
+
+#### How it looks (23.12.2026)
+
+The same race at the same frames, in a window, adaptive 30 fps on. A test race starts racer 0 in last
+place, where the CPU driver jams in Luigi Circuit's last bend and never has the pack in view. So
+`MKW100_TEST_START_PLACE=<place>` (start_grid.cpp) swaps the last racer's grid slot with that place.
+
+| Seen from | 20,000 | 12,000 |
+|---|---|---|
+| last place | same picture as without a limit (1 s and 5 s) | the far end of the field is missing at the start |
+| 600th, in the last bend | the leaders are missing from about 3 s on, hard to see | the front of the pack is missing on the straight for the first 5 s |
+| 330th, start of the straight | not run | nothing missing, and next to no gain (5.2-5.8 against 5.1-5.6 FPS) |
+
+FPS counter from 600th place in the first 5 s: 4.2-4.9 without a limit, 4.6-4.9 at 20,000, 4.7-5.3 at
+12,000. The user found 12,000 "quite noticeable" and saw the cut-off at 20,000 too, looking back from a
+ramp. Decision (23.12.2026): a setting with a distance of the player's choice, off by default, because
+seeing every kart is the point of these races and 8% does not make them playable. To be looked at again
+if other gains get them close.
+
+### Sound
+
+- Muting all but the 12 nearest CPUs (`MKW100_TEST_FAR_PARTS=sound`) gains nothing at 1024: 7.97 against
+  7.92 Hz. `Audio::KartActor::Update` is 2.9 ms of a 135 ms frame there. (At 255 it gave 10%, see above.)
+- All sound is 11 ms (8%): 5.3 ms the sound thread, 4.9 ms the race's sound logic. That is the most that
+  removing sound altogether could give.
+- The sound part read the racer id as a byte, so past 255 racers it muted the wrong karts; fixed in f6eeb3f.
+
+### HUD draw order (`child_draw_order.cpp`)
+
+`ControlGroup::Draw` (0x805C2948) selection-sorts its children by z on every draw, and the minimap has a
+head per racer. The wrapper leaves the same order in O(n log n): 2.4 to 0.3 ms at 1024. The whole frame
+shows nothing at 1024; at 2048 it is 224.2 ms against 230.4 and 239.6 ms with the game's sort (-3% and
+-6%, close to the difference between two identical runs). It grows with the square of the racer count,
+so it matters more above that. `MKW100_TEST_OLD_LOOPS=1` keeps the game's sort,
+`MKW100_TEST_VERIFY_LOOPS=1` compares every order with a plain selection sort: 0 wrong at 255 and 1024.
+
+12 racers give `fa906b50b69477e8` and 255 with items `99dbedf912f09a68`, as before. Trajectories after 1200
+frames, old and new sort alike: 1024 `ffc87fdc42febb7f`, 2048 `7f9163db466d26ee`. Adaptive runs have
+their own at 1024 (`bcf9af4acc856121`), with and without the draw limit. Probably the far-pair skip, whose
+camera distances then change only on rendered frames; not checked.
+
+### Tried and dropped
+
+| Idea | At 1024 | Why it is not in |
+|---|---|---|
+| `gx_async_copy_tex` | 113.3 ms against 113.1 and 114.6 | no gain; still off by default |
+| Unit bounds copied next to the search points (`entity_manager.cpp`) | 1.8 to 1.7 ms | the search visits as many points as before |
+| Flat table for the far-pair lookup | 1.5 to 1.0 ms | half a millisecond, and it grows slowly with the racer count |
+| Prefetching the model list before `ScnMgr::UpdateScnRoot` walks it | 6.3 to 6.1 ms | the three walks seem to wait on the L3 cache and address lookups, not on memory |

@@ -60,6 +60,7 @@
 #include "abi_bridge.h"
 #include "audio_backend.h"
 #include "boot_race.h"
+#include "local_vs.h"
 #include "hle/netplay.h"
 #include "runtime_exit.h"
 #include "guest_abi/access_trace.h"
@@ -82,6 +83,7 @@
 #include "recomp_mod_loader.h"
 #include <aurora/aurora.h>
 #include <aurora/gfx.h>
+#include "aurora_extras.h"
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/vi.h>
 
@@ -1058,6 +1060,10 @@ LONG CALLBACK SehLogger(EXCEPTION_POINTERS* info) {
         (info->ExceptionRecord->ExceptionCode & 0x20000000u) != 0) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
+    // Codes without the error bit are no crashes: Windows' own code raises plain error numbers and handles them itself (0x6BF, "the
+    // remote procedure call failed", as a recorded race closed: a fatal error window after the video was complete, 23.12.2026).
+    // What nobody handles still reaches UnhandledSehFilter.
+    if ((info->ExceptionRecord->ExceptionCode & 0x80000000u) == 0) return EXCEPTION_CONTINUE_SEARCH;
     if (g_suppressSehReporting && g_sehJumpTarget) {
         g_sehLastExceptionCode = info->ExceptionRecord->ExceptionCode;
         g_sehLastExceptionAddress = reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress);
@@ -1396,7 +1402,7 @@ int RuntimeMain(int argc, char** argv) {
             if (std::string_view(argv[i]) != "--headless" && !BootRace::ParseArgument(argv[i]) &&
                 !Netplay::ParseArgument(argv[i])) {
                 throw std::invalid_argument(std::string("Unknown command-line option '") + argv[i] +
-                                            "'; the game runtime only accepts --race[=<course id>], --race-cpu, --race-auto, --race-teams, --race-players=N, --lockstep, --heap-check, --netplay-* and --headless, use Config.toml through the installed host.");
+                                            "'. If the start window or a launcher started the game, the game is older than its files: run Install-MKW100.cmd again to rebuild it. Options of the game: --race[=<course id>], --race-cpu, --race-auto, --race-teams, --race-players=N, --lockstep, --heap-check, --netplay-* and --headless, use Config.toml through the installed host.");
             }
         }
         Netplay::Validate(argc, argv);
@@ -1416,6 +1422,8 @@ int RuntimeMain(int argc, char** argv) {
         if (!g_headless && RuntimeConfigFile::DiscordPresenceEnabled()) {
             DiscordPresence::Initialize(RuntimeConfigFile::DiscordClientId(), "Mario Kart Wii");
         }
+        // mkw100: past 4096 racers the race scene needs the second extra RAM (guest_abi/memory.h).
+        if (LocalVs::PlanStart(BootRace::Players()) > 4096) Memory::UseExtraRam2();
         SystemBridge::Initialize();
         TranslatedFunctionRegistry::Finalize();
 
@@ -1514,6 +1522,11 @@ int RuntimeMain(int argc, char** argv) {
         // aurora_initialize does.
         Wiimote::ConfigureSdlHints(RuntimeConfigFile::WiiRemotesEnabled());
 
+        // mkw100: how large they are depends on the number of racers; made once, here.
+        const LocalVs::FrameBuffers frameBuffers = LocalVs::StartFrameBuffers();
+        aurora_set_frame_buffers(frameBuffers.vertex, frameBuffers.uniform, frameBuffers.index, frameBuffers.storage,
+                                 frameBuffers.staging);
+
         const AuroraInfo auroraInfo = aurora_initialize(0, nullptr, &auroraConfig);
         if (auroraInfo.initializationStatus != AURORA_INITIALIZATION_SUCCESS) {
             throw std::runtime_error(auroraInfo.initializationError != nullptr
@@ -1586,6 +1599,7 @@ int RuntimeMain(int argc, char** argv) {
         // Shutdown fiber system
         Fiber::GuestFiberManager::Shutdown();
         WindowPlacementPersistence::Flush(true);
+        RaceRecorder::Finish();
         Wiimote::Shutdown();
         SteamInputLayout::Release();
         GxWorker::Stop();
@@ -1636,6 +1650,7 @@ int main(int argc, char** argv) {
 extern "C" bool g_dynamicAspectRatioEnabled = false;
 
 void RuntimeFlushAndExit(int code) {
+    RaceRecorder::Finish();
     AccessTrace::Dump();
     std::fflush(stdout);
     std::fflush(stderr);

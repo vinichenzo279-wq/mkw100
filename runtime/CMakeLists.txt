@@ -228,6 +228,10 @@ set_source_files_properties(${MKW_PPC_SEMANTIC_RUNTIME_SOURCES} PROPERTIES
 set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/src/hle/netplay.cpp" PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION ON
     SKIP_PRECOMPILE_HEADERS ON)
+# race_video_file.cpp includes initguid.h, which must come before any windows.h.
+set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/src/race_video_file.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION ON
+    SKIP_PRECOMPILE_HEADERS ON)
 # An id of the source this build was made from (Build-MKW100.ps1; empty for a changed checkout): netplay
 # matches games built on different PCs by it.
 set(MKW100_SOURCE_ID "" CACHE STRING "id of an unchanged MKW100 checkout's source, for netplay")

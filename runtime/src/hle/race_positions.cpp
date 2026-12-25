@@ -9,11 +9,17 @@
 // Up to 12 racers the game's function runs unchanged. Above, this reimplements it with the same
 // keys and the same double arithmetic step by step (constants read from the game's data):
 //   finished (Raceinfo player +0x38 bit 1): key = i * k1 + (k2 - time_ms), the finish time clamped
-//       to 99:59.999 as the game does;
+//       to 99:59.999 as the game does. k1 is 0.01 ms, so i * k1 only decides equal times up to 100
+//       racers; at 2048 it reached 20 ms and put racers ahead of faster ones (22.12.2026), so past
+//       255 racers it is scaled to stay below 1 ms (up to 255 it is the game's, at most 2.5 ms);
 //   racing: key = the float at GM player +0xC (race progress).
+// Out of a knockout (knockout.cpp, with any number of racers): below everybody still in.
 
 #include "abi_bridge.h"
+#include "guest_abi/player_slots.h"
+#include "guest_abi/wide_bytes.h"
 #include "guest_function_imports.h"
+#include "hle/knockout.h"
 #include "memory.h"
 
 #include <array>
@@ -31,7 +37,7 @@ constexpr uint32_t kPositionsRacedataGlobal = 0x809BD728;  // RaceConfig::spInst
 constexpr uint32_t kPositionsRaceinfoGlobal = 0x809BD730;
 constexpr uint32_t kRacePlayerCount = 0x24;       // u8, race scenario settings
 constexpr uint32_t kPositionsStackSlots = 12;          // the stack arrays' size
-constexpr uint32_t kPositionsMaxRacers = 255;  // PlayerSlots::kMaxPlayers
+constexpr uint32_t kPositionsMaxRacers = PlayerSlots::kMaxPlayers;
 // The function's double constants (lfd 0x160/0x168/0x170 off 0x80890000).
 constexpr uint32_t kTieBreak = 0x80890160;   // k1
 constexpr uint32_t kTimeBase = 0x80890168;   // k2
@@ -47,8 +53,9 @@ double FromUnsigned(uint32_t value, double bias) {
 } // namespace
 
 extern "C" void GMData_HandlePositionTracking_805336d8(CpuContext* ctx) {
-    const uint32_t count = Memory::Read8(Memory::Read32(kPositionsRacedataGlobal) + kRacePlayerCount);
-    if (count <= kPositionsStackSlots) {
+    // Racer counts, ranks and ids past 255 (guest_abi/wide_bytes.h): WideBytes, else the plain byte.
+    const uint32_t count = WideBytes::Read(Memory::Read32(kPositionsRacedataGlobal) + kRacePlayerCount);
+    if (count <= kPositionsStackSlots && !Knockout::Any()) {
         MKW_GUEST_NEXT(805336D8)(ctx);
         return;
     }
@@ -57,17 +64,17 @@ extern "C" void GMData_HandlePositionTracking_805336d8(CpuContext* ctx) {
     }
     const uint32_t self = ctx->gpr[3];
     const uint32_t raceinfoPlayers = Memory::Read32(Memory::Read32(kPositionsRaceinfoGlobal) + 0xC);
-    const double k1 = ReadDouble(kTieBreak);
+    const double k1 = ReadDouble(kTieBreak) * (count > 255 ? 99.0 / count : 1.0);
     const double k2 = ReadDouble(kTimeBase);
     const double bias = ReadDouble(kIntBias);
 
     std::array<double, kPositionsMaxRacers> keys{};
-    std::array<uint8_t, kPositionsMaxRacers> racers{};
+    std::array<uint16_t, kPositionsMaxRacers> racers{};
     std::array<bool, kPositionsMaxRacers> placed{};
     for (uint32_t i = 0; i < count; ++i) {
         const uint32_t player = Memory::Read32(raceinfoPlayers + i * 4);
         const uint32_t gm = Memory::Read32(Memory::Read32(Memory::Read32(self + 4) + 0xC) + i * 4);
-        const int32_t slot = int32_t(Memory::Read8(gm + 0x20)) - 1;  // u8 rank, 0 = none (128 racers: rank 128 is past int8)
+        const int32_t slot = int32_t(WideBytes::Read(gm + 0x20)) - 1;  // u8 rank, 0 = none (128 racers: rank 128 is past int8)
         if (slot < 0 || static_cast<uint32_t>(slot) >= count || placed[slot]) {
             // The first racers' ranks, for the log (a newcomer's grid: play-test 18.12.2026).
             std::string ranks;
@@ -81,27 +88,29 @@ extern "C" void GMData_HandlePositionTracking_805336d8(CpuContext* ctx) {
             throw std::runtime_error(message);
         }
         placed[slot] = true;
-        if (Memory::Read32(player + 0x38) & 2) {
+        if (Knockout::Out(i)) {
+            keys[slot] = Knockout::PlaceKey(i);
+        } else if (Memory::Read32(player + 0x38) & 2) {
             const uint32_t timer = Memory::Read32(player + 0x40);
             const uint32_t minutes = Memory::Read16(timer + 4);
             const bool over = minutes > 99;
             const uint32_t m = over ? 99 : minutes & 0xFF;
             const uint32_t s = over ? 59 : Memory::Read8(timer + 6);
             const uint32_t ms = over ? 999 : Memory::Read16(timer + 8);
-            const double tie = k1 * FromUnsigned(i & 0xFF, bias);
+            const double tie = k1 * FromUnsigned(i, bias);  // the game's u8 index; past 255 the whole one
             const double time = FromUnsigned((s + m * 60) * 1000 + ms, bias);
             const double remaining = k2 - time;
             keys[slot] = tie + remaining;
         } else {
             keys[slot] = static_cast<double>(std::bit_cast<float>(Memory::Read32(gm + 0xC)));
         }
-        racers[slot] = static_cast<uint8_t>(i);
+        racers[slot] = static_cast<uint16_t>(i);
     }
 
     // Insertion sort, higher keys first; equal keys keep their order (the game's `fcmpo; blt`).
     for (uint32_t k = 1; k < count; ++k) {
         const double key = keys[k];
-        const uint8_t racer = racers[k];
+        const uint16_t racer = racers[k];
         uint32_t j = k;
         while (j > 0 && keys[j - 1] < key) {
             keys[j] = keys[j - 1];
@@ -114,10 +123,10 @@ extern "C" void GMData_HandlePositionTracking_805336d8(CpuContext* ctx) {
 
     const uint32_t gmData = Memory::Read32(self + 4);
     for (uint32_t rank = 0; rank < count; ++rank) {
-        const uint8_t racer = racers[rank];
+        const uint16_t racer = racers[rank];
         const uint32_t gm = Memory::Read32(Memory::Read32(gmData + 0xC) + racer * 4u);
-        Memory::Write8(gm + 0x20, static_cast<uint8_t>(rank + 1));
-        Memory::Write8(Memory::Read32(gmData + 0x18) + rank, racer);
+        WideBytes::Write(gm + 0x20, rank + 1);
+        WideBytes::Write(Memory::Read32(gmData + 0x18) + rank, racer);
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805336D8, GMData_HandlePositionTracking_805336d8, "GMData_HandlePositionTracking_805336d8");

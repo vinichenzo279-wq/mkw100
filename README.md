@@ -10,10 +10,12 @@ A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races:
 - **Grand Prix**: past 12 racers through the award ceremony, with points scaled to the field and a GP rank.
 - **Split screen**: 2 to 4 local players, with CPUs filling the rest of the field (5 to 8 with the [8 Player Splitscreen](#8-player-splitscreen) build).
 - **Laps**: 1 to 99 laps per race (F10 → Local VS → Laps). The lap counter shows up to 9.
+- **Place change sound**: it plays all the time in a big race. F10 → Local VS → **Play a sound when your place changes** turns it off.
 - **200cc** in place of Mirror (the class button reads 200cc), with Pulsar's brake drifting, fast falling and cannon cap. A 200cc Grand Prix has Very Hard CPUs.
 - **Harder CPUs**: the CPU row on the rules page offers Hard, Very Hard and Impossible. F10 → Local VS has a CPU difficulty slider and the speed boost of Very Hard and Impossible (+40 and +80 by default).
 - Position icons 13th to 255th, a speedometer in the race HUD (Pulsar's, as Retro Rewind shows it), instant item boxes, scoring and item-distribution options for big fields, all characters/vehicles/cups unlocked, and optional 30 FPS rendering.
 - **Several CPU cores** (F10 → Local VS, on by default): offline races of more than 12 racers update their karts on up to six cores, for a higher frame rate in big races (on an 8-core laptop 17% with 100 racers, 31% with 255; nothing up to 24). The race should come out the same. Not online, in team races, battles or split screen, or in the mods.
+- **Race recording** (off by default): F10 → Graphics → **Record races as video** saves every race as an MP4 file in `UserData/Recordings`. The video is smooth and at normal speed even when the race runs slower than that on your PC. See `docs/mkw100/race-recording.md`.
 - **Low-detail CPU racers** (F10 → Graphics, on by default): in races of more than 12 racers, CPUs use the game's split-screen models, for a higher frame rate. Never online.
 - **Debug item cycler**: a port of _Ro's code. In a race, hold Y and press D-pad left/right to pick an item. It is off by default.
 - **F10** opens the settings overlay. The Local VS tab holds the options above. They are saved to `UserData/Config.toml` in the play folder.

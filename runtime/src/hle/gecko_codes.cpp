@@ -11,6 +11,7 @@
 #include "hle/gecko_codes.h"
 
 #include "abi_bridge.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "recomp_mod_loader.h"
 #include "runtime_log.h"
@@ -99,7 +100,7 @@ void Write(uint32_t address, uint32_t size, uint32_t value) {
 // More racers than the game was made for: MKW100 then keeps larger tables elsewhere.
 bool BigGrid() {
     const uint32_t karts = Memory::Read32(0x809C18F8);  // Kart::Manager*, u8 player count at +0x24
-    return IsMemory(karts, 0x28) && Memory::Read8(karts + 0x24) > 12;
+    return IsMemory(karts, 0x28) && WideBytes::Read(karts + 0x24) > 12;
 }
 
 uint32_t Register(uint32_t n) { return kRegisters + 4 * (n & 15); }

@@ -4,6 +4,7 @@
 
 #include "netplay_panel.h"
 
+#include "course_names.h"
 #include "hle/netplay.h"
 #include "hle/netplay_relay.h"
 #include "local_vs.h"
@@ -41,21 +42,6 @@ constexpr std::array<const char*, 36> kVehicles{{
     "Bit Bike", "Sugarscoot", "Wario Bike", "Quacker", "Zip Zip", "Shooting Star",
     "Magikruiser", "Sneakster", "Spear", "Jet Bubble", "Dolphin Dasher", "Phantom",
 }};
-struct Course {
-    uint32_t id;
-    const char* name;
-};
-// In cup order, as the game lists them.
-constexpr std::array<Course, 32> kCourses{{
-    {0x08, "Luigi Circuit"}, {0x01, "Moo Moo Meadows"}, {0x02, "Mushroom Gorge"}, {0x04, "Toad's Factory"},
-    {0x00, "Mario Circuit"}, {0x05, "Coconut Mall"}, {0x06, "DK Summit"}, {0x07, "Wario's Gold Mine"},
-    {0x09, "Daisy Circuit"}, {0x0F, "Koopa Cape"}, {0x0B, "Maple Treeway"}, {0x03, "Grumble Volcano"},
-    {0x0E, "Dry Dry Ruins"}, {0x0A, "Moonview Highway"}, {0x0C, "Bowser's Castle"}, {0x0D, "Rainbow Road"},
-    {0x10, "GCN Peach Beach"}, {0x14, "DS Yoshi Falls"}, {0x19, "SNES Ghost Valley 2"}, {0x1A, "N64 Mario Raceway"},
-    {0x1B, "N64 Sherbet Land"}, {0x1F, "GBA Shy Guy Beach"}, {0x17, "DS Delfino Square"}, {0x12, "GCN Waluigi Stadium"},
-    {0x15, "DS Desert Hills"}, {0x1E, "GBA Bowser Castle 3"}, {0x1D, "N64 DK's Jungle Parkway"}, {0x11, "GCN Mario Circuit"},
-    {0x18, "SNES Mario Circuit 3"}, {0x16, "DS Peach Gardens"}, {0x13, "GCN DK Mountain"}, {0x1C, "N64 Bowser's Castle"},
-}};
 constexpr int kRandomCourse = -1;
 
 bool g_open = false;
@@ -68,7 +54,7 @@ int g_port = Netplay::kPanelDefaultPort;
 bool g_thisPcOnly = false;
 bool g_hostWatching = true;  // newcomers watch a race in progress (NetplayRelay::SetWatching)
 std::array<char, 96> g_join{};
-int g_courseIndex = 0;   // into kCourses, or kRandomCourse
+int g_courseIndex = 0;   // into kCourseNames, or kRandomCourse
 int g_racers = 12;
 int g_delay = 4;
 int g_slowPercent = 0;   // the host's slow-player drop (NetplayRelay::SetSlowKick): 0 is off
@@ -91,11 +77,11 @@ void LoadChoices() {
     std::snprintf(g_join.data(), g_join.size(), "%s", config.netplayJoin.value_or("").c_str());
     if (config.netplayCourse) {
         g_courseIndex = kRandomCourse;
-        for (size_t i = 0; i < kCourses.size(); ++i) {
-            if (kCourses[i].id == *config.netplayCourse) g_courseIndex = int(i);
+        for (size_t i = 0; i < kCourseNames.size(); ++i) {
+            if (kCourseNames[i].id == *config.netplayCourse) g_courseIndex = int(i);
         }
     }
-    if (config.netplayRacers) g_racers = int(std::clamp<uint32_t>(*config.netplayRacers, 1, uint32_t(LocalVs::MaxRacers())));
+    if (config.netplayRacers) g_racers = int(std::clamp<uint32_t>(*config.netplayRacers, 1, uint32_t(LocalVs::MaxOnlineRacers())));
     if (config.netplayDelay) g_delay = int(std::clamp<uint32_t>(*config.netplayDelay, 1, 10));
     if (config.netplaySlowPercent) g_slowPercent = int(std::min<uint32_t>(*config.netplaySlowPercent, 90));
     if (config.netplaySlowSeconds) g_slowSeconds = int(std::clamp<uint32_t>(*config.netplaySlowSeconds, 10, 120));
@@ -238,18 +224,18 @@ void DrawRoom(const Netplay::PanelState& state) {
     ImGui::Separator();
     if (state.hosting && state.welcomed) {
         ImGui::TextUnformatted("The race");
-        const char* courseLabel = g_courseIndex == kRandomCourse ? "Random" : kCourses[size_t(g_courseIndex)].name;
+        const char* courseLabel = g_courseIndex == kRandomCourse ? "Random" : kCourseNames[size_t(g_courseIndex)].name;
         ImGui::SetNextItemWidth(260);
         if (ImGui::BeginCombo("Course", courseLabel)) {
             if (ImGui::Selectable("Random", g_courseIndex == kRandomCourse)) g_courseIndex = kRandomCourse;
-            for (int i = 0; i < int(kCourses.size()); ++i) {
+            for (int i = 0; i < int(kCourseNames.size()); ++i) {
                 if (i % 4 == 0) ImGui::Separator();
-                if (ImGui::Selectable(kCourses[size_t(i)].name, i == g_courseIndex)) g_courseIndex = i;
+                if (ImGui::Selectable(kCourseNames[size_t(i)].name, i == g_courseIndex)) g_courseIndex = i;
             }
             ImGui::EndCombo();
         }
         const int humans = std::max(1, int(state.members.size()));
-        const int most = LocalVs::MaxRacers();
+        const int most = LocalVs::MaxOnlineRacers();
         g_racers = std::clamp(g_racers, humans, most);
         ImGui::SetNextItemWidth(260);
         ImGui::SliderInt("Racers (players and CPUs)", &g_racers, humans, most, "%d", ImGuiSliderFlags_AlwaysClamp);
@@ -260,8 +246,8 @@ void DrawRoom(const Netplay::PanelState& state) {
         for (const Netplay::PanelMember& member : state.members) everyone = everyone && (member.tool || member.inRoom);
         ImGui::BeginDisabled(!state.roomOpen || state.starting);
         if (ImGui::Button(state.starting ? "Starting ..." : "Start the race", ImVec2(200, 0))) {
-            const uint32_t course = g_courseIndex == kRandomCourse ? kCourses[g_random() % kCourses.size()].id
-                                                                    : kCourses[size_t(g_courseIndex)].id;
+            const uint32_t course = g_courseIndex == kRandomCourse ? kCourseNames[g_random() % kCourseNames.size()].id
+                                                                    : kCourseNames[size_t(g_courseIndex)].id;
             RuntimeConfigFile::WriteSetting("netplay", "course", std::to_string(g_courseIndex == kRandomCourse ? 0xFF : course));
             RuntimeConfigFile::WriteSetting("netplay", "racers", std::to_string(g_racers));
             RuntimeConfigFile::WriteSetting("netplay", "delay", std::to_string(g_delay));

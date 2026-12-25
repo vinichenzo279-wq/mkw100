@@ -1,13 +1,20 @@
 #include "boot_race.h"
+#include "hle/base_skins.h"
+#include "hle/chaos.h"
+#include "hle/race_studio.h"
+#include "hle/rivals.h"
+#include "hle/tv_camera.h"
 #include "hle/netplay.h"
 
 #include "abi_bridge.h"
 #include "guest_abi/access_trace.h"
 #include "guest_abi/player_slots.h"
 #include "guest_abi/guest_region.h"
+#include "guest_abi/wide_bytes.h"
 #include "guest_function_imports.h"
 #include "local_vs.h"
 #include "memory.h"
+#include "race_recorder.h"
 #include "runtime_log.h"
 #include <dolphin/pad.h> // R25_GAMEPAD_AUTOBIND
 
@@ -134,6 +141,8 @@ constexpr uint32_t kBlockPlaza = 0x21;
 constexpr uint32_t kLastArena = 0x29;
 constexpr uint32_t kGameModeBattle = 3;
 bool g_autoDriven = false;
+bool g_studio = false;      // --race-studio
+uint32_t g_startPlace = 0;  // --race-start
 // --race-locals=N: players 1..N are local (split screen), the rest CPUs. The game's own sections go to 4
 // players (P1VS + 0..3); MKWii 8P Splitscreen races 5-8 locals in the 4-player section on 6 or 8 screens.
 uint32_t g_locals = 1;
@@ -219,6 +228,8 @@ void SetUpMenuScenario(uint32_t course) {
         if (varied.empty()) varied.assign(kDiverseCharacters.begin(), kDiverseCharacters.end());
     }
     uint32_t cpu = 0;  // the varied roster's CPUs so far
+    std::vector<Rivals::Pick> rivals;  // --race-rivals
+    if (!Netplay::Active() && g_players > g_locals) rivals = Rivals::DealForStartedRace(g_players - g_locals);
     for (uint32_t i = 0; i < std::max(g_players, kPlayerCount); ++i) {
         const uint32_t player = PlayerSlots::PlayerAddress(racedata, scenario, i);
         Racer racer = g_diverseRoster ? SelectDiverseRacer(i) : kRacers[i % kRacers.size()];
@@ -228,6 +239,7 @@ void SetUpMenuScenario(uint32_t course) {
             racer = Racer{pick.character, kDiverseVehicles[pick.weight][(cpu * 5u + cpu / varied.size()) % 12u]};
             ++cpu;
         }
+        if (i >= g_locals && i - g_locals < rivals.size()) racer = Racer{rivals[i - g_locals].character, rivals[i - g_locals].vehicle};
         if (i < g_racerOverrides.size() && g_racerOverrides[i]) racer = *g_racerOverrides[i];
         Memory::Write32(player + kPlayerKartOffset, racer.kart);
         Memory::Write32(player + kPlayerCharacterOffset, racer.character);
@@ -272,6 +284,7 @@ bool ParseArgument(std::string_view arg) {
     }
     if (arg.starts_with(kPlayersOption)) {
         g_players = ParsePlayers(arg.substr(kPlayersOption.size()));
+        if (g_players > 0xFF) WideBytes::Enable(true);  // guest_abi/wide_bytes.h
         return true;
     }
     if (arg.starts_with("--race-laps=")) {
@@ -282,6 +295,27 @@ bool ParseArgument(std::string_view arg) {
             throw std::invalid_argument("--race-laps expects 1 to 99");
         }
         LocalVs::SetBootLaps(laps);
+        return true;
+    }
+    if (arg == "--race-studio") {
+        g_studio = true;
+        return true;
+    }
+    if (arg.starts_with("--race-start=")) {
+        const std::string_view text = arg.substr(sizeof("--race-start=") - 1);
+        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), g_startPlace);
+        if (text.empty() || ec != std::errc{} || end != text.data() + text.size() || g_startPlace < 1 || g_startPlace > PlayerSlots::kMaxPlayers) {
+            throw std::invalid_argument("--race-start expects a place from 1 to " + std::to_string(PlayerSlots::kMaxPlayers));
+        }
+        return true;
+    }
+    if (Chaos::ParseArgument(arg) || RaceStudio::ParseArgument(arg) || TvCamera::ParseArgument(arg) || BaseSkins::ParseArgument(arg) || Rivals::ParseArgument(arg)) return true;
+    if (arg == "--race-results=scroll") {
+        LocalVs::ScrollResultsThisRun();
+        return true;
+    }
+    if (arg == "--race-record") {
+        RaceRecorder::RecordThisRun();
         return true;
     }
     if (arg == "--lockstep") {
@@ -359,7 +393,7 @@ bool ParseArgument(std::string_view arg) {
             rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
         }
         if (values[0] >= PlayerSlots::kMaxPlayers || values[1] > 0x2F || values[2] > 0x23) {
-            throw std::invalid_argument("--race-player: racer 0-254, character 0-0x2F, vehicle 0-0x23");
+            throw std::invalid_argument("--race-player: racer 0-" + std::to_string(PlayerSlots::kMaxPlayers - 1) + ", character 0-0x2F, vehicle 0-0x23");
         }
         g_racerOverrides[values[0]] = Racer{values[1], values[2]};
         return true;
@@ -395,6 +429,8 @@ bool ParseArgument(std::string_view arg) {
 bool Requested() {
     return g_course.has_value();
 }
+
+uint32_t Players() { return Requested() ? g_players : 0; }
 
 bool BootMenu() {
     return g_bootMenuLicense.has_value();
@@ -457,8 +493,12 @@ bool AutoDriven() {
 bool Scripted() {
     // Netplay clients run the same instrumented paths (race oracle, test options) whether a human
     // or the scripted driver plays, so every client takes the same branches.
-    return g_cpuDriven || g_autoDriven || Netplay::Active();
+    return ((g_cpuDriven || g_autoDriven) && !g_studio) || Netplay::Active();
 }
+
+bool Studio() { return g_studio; }
+
+uint32_t StartPlace() { return g_startPlace; }
 
 bool Lockstep() {
     return g_lockstep;
@@ -921,6 +961,11 @@ REGISTER_NATIVE_WRAPPER_AS(0x807BD5BC, DriverMgr_IsHuman_807bd5bc, "DriverMgr_Is
 extern "C" void RacedataScenario_InitRng_8052f924(CpuContext* ctx) {
     const uint32_t scenario = ctx->gpr[3];
     MKW_GUEST_FUNC(8052F924)(ctx);
+    // A Grand Prix takes its course from the cup and the race number (0x8052F1E0, earlier in the scenario's Init), so
+    // --race-gp ran on Luigi Circuit whatever --race said. A boot race's first race keeps --race's.
+    if (g_gp && g_course && !Netplay::Active() && Memory::Read8(scenario + 0xB6C) == 0) {
+        Memory::Write32(scenario + kSettingsOffset, *g_course);
+    }
     // Netplay clients must agree on every random draw, so they use the same fixed seeds.
     if (g_cpuDriven || g_autoDriven || Netplay::Active()) {
         Memory::Write32(scenario + kSettingsOffset + 0x2C, 0x74A1B095u);

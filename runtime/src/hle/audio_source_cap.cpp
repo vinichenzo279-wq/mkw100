@@ -12,7 +12,9 @@
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "memory.h"
+#include "runtime_log.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -76,3 +78,21 @@ extern "C" void AudioSourceSort_80712b58(CpuContext* ctx) {
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80712B58, AudioSourceSort_80712b58, "AudioSourceSort_80712b58");
+
+// __AXDepopFadeMain(int32 left over, uint32* start, uint16* delta), once per 3 ms and output: a sound that is cut off leaves its last
+// level behind (__AXDepopVoice adds it up), which fades by at most 20 a sample so that nothing clicks. With thousands of karts the
+// leftovers can come faster than that, and the output then sticks to its end: Baby Park with 10,240 racers was silent for 2 seconds
+// (25.12.2026). Past what a few sounds leave, it fades by an eighth each time instead, and never starts above the loudest level.
+extern "C" void AudioDepopFade_80126e3c(CpuContext* ctx) {
+    constexpr int32_t kUsual = 0x4000, kLoudest = 0x7FFF, kPiled = 200000;
+    const int32_t left = int32_t(Memory::Read32(ctx->gpr[3]));
+    const int32_t size = left < 0 ? (left == INT32_MIN ? INT32_MAX : -left) : left;
+    static uint32_t piled = 0;
+    if (size >= kPiled && (piled++ & (piled - 1)) == 0) RT_LOGF("ax", "cut-off sounds left %d behind (%u times so far)\n", left, piled);
+    if (size <= kUsual) { MKW_GUEST_NEXT(80126E3C)(ctx); return; }
+    const int32_t start = std::clamp(left, -kLoudest, kLoudest), step = start / (96 * 8);
+    Memory::Write32(ctx->gpr[4], uint32_t(start));
+    Memory::Write16(ctx->gpr[5], uint16_t(int16_t(-step)));
+    Memory::Write32(ctx->gpr[3], uint32_t(start - step * 96));
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80126E3C, AudioDepopFade_80126e3c, "AudioDepopFade_80126e3c");

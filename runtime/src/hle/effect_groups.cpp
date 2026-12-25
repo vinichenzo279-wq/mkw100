@@ -23,6 +23,7 @@
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 
 #include <cstdint>
@@ -52,7 +53,7 @@ constexpr uint32_t kActivityListOffset = 0x14;          // both lists link throu
 
 // Fixed tables in the native span.
 constexpr uint32_t kSlotTable = ArrayOverflow::kNativeTables;
-constexpr uint32_t kActivityTable = kSlotTable + 0x800;  // room for 512 group slots
+constexpr uint32_t kActivityTable = kSlotTable + 0x10000;  // room for 16384 group slots
 static_assert(kMaxGroups * 4 <= kActivityTable - kSlotTable);
 static_assert(kActivityTable + kMaxGroups * kNw4rPerGroup * kActivitySize <= ArrayOverflow::kMenuText);
 
@@ -98,7 +99,7 @@ void GrowActivityLists(uint32_t count) {
 extern "C" void EffectManager_Init_8067b580(CpuContext* ctx) {
     const uint32_t racedata = Memory::Read32(kEffectRacedataGlobal);
     const uint32_t manager = Memory::Read32(kEggEffectManager);
-    const uint32_t groups = racedata == 0 ? 0 : Memory::Read8(racedata + kEffectRaceCount) + kKartGroupBase;
+    const uint32_t groups = racedata == 0 ? 0 : WideBytes::Read(racedata + kEffectRaceCount) + kKartGroupBase;
     if (manager == 0 || groups <= kGameGroups) {
         MKW_GUEST_NEXT(8067B580)(ctx);
         return;
@@ -124,3 +125,20 @@ extern "C" void EffectManager_Init_8067b580(CpuContext* ctx) {
     *ctx = saved;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8067B580, EffectManager_Init_8067b580, "EffectManager_Init_8067b580");
+
+// Past 4096 racers: only the first 4096 have the splash models. On courses with water, lava or quicksand each racer gets two
+// models of its own for them (5.6 KB and their block headers), which at 10240 racers did not fit into the memory
+// any more: half of the courses did not load. The game keeps a flag for each of the three kinds (+0x14C, +0x14D, +0x151 of the racer's effects, from the
+// course's effect file) and asks it before it touches a model, as on courses without them.
+// Kart::Link::GetExhaustParticleSet2(this), called by Effects::Player's constructor between the flags and the models
+extern "C" void EffectPlayer_FewerSplashes_8059092c(CpuContext* ctx) {
+    constexpr uint32_t kSplashRacers = 4096;
+    if (ctx->lr == 0x8068E40C && WideBytes::Read(Memory::Read32(kEffectRacedataGlobal) + kEffectRaceCount) > kSplashRacers) {
+        const uint32_t link = ctx->gpr[3], effects = ctx->gpr[28];
+        if (WideBytes::Read(Memory::Read32(Memory::Read32(link)) + 0x10) >= kSplashRacers) {
+            for (const uint32_t flag : {0x14Cu, 0x14Du, 0x151u}) Memory::Write8(effects + flag, 0);
+        }
+    }
+    MKW_GUEST_NEXT(8059092C)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8059092C, EffectPlayer_FewerSplashes_8059092c, "EffectPlayer_FewerSplashes_8059092c");

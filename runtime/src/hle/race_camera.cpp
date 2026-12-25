@@ -31,7 +31,7 @@ namespace {
 constexpr uint32_t kCameraKartEntries = 12;  // the arrays at +0x1B8 (s16) and +0x1D0 (f32)
 
 bool GuestRam(uint32_t address) {
-    return (address >= 0x80000000u && address < 0x81800000u) || (address >= 0x90000000u && address < 0x98000000u);
+    return Memory::IsObjectRam(address);
 }
 
 // The kart's player index, as 0x80590A5C reads it (kart -> pointers -> settings, u8 at +0x10).

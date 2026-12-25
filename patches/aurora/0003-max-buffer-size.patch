@@ -1,0 +1,13 @@
+diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
+index 6f4caab..ecf4476 100644
+--- a/lib/webgpu/gpu.cpp
++++ b/lib/webgpu/gpu.cpp
+@@ -960,6 +960,8 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+             supportedLimits.minUniformBufferOffsetAlignment < 64 ? 64 : supportedLimits.minUniformBufferOffsetAlignment,
+         .minStorageBufferOffsetAlignment =
+             supportedLimits.minStorageBufferOffsetAlignment < 16 ? 16 : supportedLimits.minStorageBufferOffsetAlignment,
++        // mkw100: the staging buffers hold every per-frame buffer (312 MiB), past WebGPU's 256 MiB default.
++        .maxBufferSize = supportedLimits.maxBufferSize,
+         .maxImmediateSize = sizeof(gx::DrawImmediateData),
+     };
+     Log.info(

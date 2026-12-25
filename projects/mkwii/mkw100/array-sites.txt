@@ -102,6 +102,16 @@
 0x8053C440  11  scale  24  0x0  # balloon_manager 0x3C4 (added by hand: product reused for later reads of the same array, balloon_battle.cpp)
 0x807AC2C4  11  scale  24  0x0  # balloon_manager 0x3C4 (added by hand: product reused for later reads of the same array, balloon_battle.cpp)
 0x80870194  11  scale  24  0x0  # balloon_manager 0x3C4 (added by hand: product reused for later reads of the same array, balloon_battle.cpp)
+# character_actors (class 12): the race audio manager at 0x809C4740 (array-classes.tsv). Racers
+# 12+ of table[racer][3] (0x3F58) and actors[racer] (0x3FEC) use the class windows; the manager's
+# init and resets set them up (array_overflow.cpp). 0x80869054 and 0x8086906C are inlined into
+# Audio::CharacterActor::Link and 0x80864CEC, 0x80869098 into Link; 0x808690A8 and 0x808690B8
+# have no static callers.
+0x80869054  12  scale  12  0x0  # character_actors 0x3F58 (table getter)
+0x8086906C  12  scale  12  0x0  # character_actors 0x3F58 (table setter)
+0x80869098  12  scale  4  0x0  # character_actors 0x3FEC (actors[racer] = actor)
+0x808690A8  12  scale  4  0x0  # character_actors 0x3FEC (getter)
+0x808690C8  12  scale  4  0x0  # character_actors 0x3FEC (actors[0x3F54], the playing sound's racer)
 # Item Fever (profile item-fever): u8 flags[12] at 0x818A2D34, one per racer (Kart::Link::GetPlayerIdx).
 # Unchecked index: racers 12+ wrote over the next tables and, from racer 76, a race-load hook node
 # (0x818A2D80; the menu race jumped to 0). Racers 12..127 use a shadow at 0x82D00000.
@@ -123,10 +133,21 @@
 # RaceBalloons (name tags, one object per race HUD screen): Vec3 positions[12] at +0x20, element i at
 # object + i*12 + 0x20, and the class's own fields right after it. Players 12+ use a per-object shadow
 # (0x82D10000, 0x1000 each) so RaceBalloons::Update can walk every racer (race_balloons.cpp).
-0x807F1128  0  objadd  12  0x20  0x82D10000  # add r6, r4, r0: positions[r27] (+0x17C object)
-0x807F1758  0  objadd  12  0x20  0x82D10000  # add r16, r30, r0: Update stores positions[i]
-0x807F1AD8  0  objadd  12  0x20  0x82D10000  # add r4, r30, r0: positions[shown]
-0x807F1DA8  0  objadd  12  0x20  0x82D10000  # add r3, r3, r0: &positions[i]
+0x807F1128  0  objadd  12  0x20  0x81A00000  # add r6, r4, r0: positions[r27] (+0x17C object)
+0x807F1758  0  objadd  12  0x20  0x81A00000  # add r16, r30, r0: Update stores positions[i]
+0x807F1AD8  0  objadd  12  0x20  0x81A00000  # add r4, r30, r0: positions[shown]
+0x807F1DA8  0  objadd  12  0x20  0x81A00000  # add r3, r3, r0: &positions[i]
+# Objects::HighwayCar (Moonview Highway): u8 touched[12] at +0x1B1, set by whoever touches the car (OnCollision), right before the
+# car's own values. Unchecked: racer 12 marked it as hit (+0x1BD), 89 wrote into its flight time (+0x208), 111 marked it as landed
+# (+0x220), which together made the angle endless (a 10,240-racer race stopped for good); later racers wrote over the next
+# objects. Racers 12+ write to one table for all cars (kFlagSink). The one reader (0x806D50F0) only restarts a timer per racer
+# with it (HighwayManager +0x120, sized by the racer count) and is left as it is: past 12 it reads what lies there.
+0x806D74B0  0  wtrunc  0  0x0  # touched[id] in Objects::HighwayCar::OnCollision
+0x806D7598  0  wtrunc  0  0x0  # touched[id]
+0x806D766C  0  wtrunc  0  0x0  # touched[id]
+0x806D74B8  0  objadd  1  0x1B1  0x81F00000  # add r4, r26, r0
+0x806D759C  0  objadd  1  0x1B1  0x81F00000  # add r3, r26, r0
+0x806D7670  0  objadd  1  0x1B1  0x81F00000  # add r3, r26, r0
 
 # Item Fever, all racers (profile item-fever): the struct at 0x818A2D30 also holds float[12] at
 # +0x10 and u8[12] at +0x40, read and written in 0x81817094 behind `racer < 12` guards. Racers
@@ -1753,6 +1774,1669 @@
 0x8183FE68  0  index  1  0x818A62FC  0x82D81000  profile=retro-rewind build=bc19e619  # lbzx fallback item flag (sUsedFallbackItem) (6.14.0 0x8183FB00)
 0x8183FE98  0  index  1  0x818A62FC  0x82D81000  profile=retro-rewind build=bc19e619  # stbx fallback item flag (sUsedFallbackItem) (6.14.0 0x8183FB30)
 0x81840700  0  index  1  0x818A62FC  0x82D81000  profile=retro-rewind build=bc19e619  # lbzx fallback item flag (sUsedFallbackItem) (6.14.0 0x81840398)
+
+# mkw100 past 255 racers (docs/mkw100/past-255.md, guest_abi/wide_bytes.h): byte loads and stores
+# of racer counts, ids and places, from the !trace-ubyte research build (128/254/255 racers,
+# docs/mkw100/past-255-byte-sites.tsv). Inactive up to 255 racers.
+0x80528814  0  wbyte  0  0x0  # count lbz 0x24 MiiManager::CreateMii(CreationParams)
+0x8052FCA8  0  wbyte  0  0x0  # count lbz 0xa RacedataScenario::Init
+0x8052FD2C  0  wbyte  0  0x0  # count stb 0xe9 RacedataScenario::Init
+0x8052FD3C  0  wbyte  0  0x0  # count stb 0xe8 RacedataScenario::Init
+0x8052FD5C  0  wbyte  0  0x0  # id stb 0x1d9 RacedataScenario::Init
+0x8052FD6C  0  wbyte  0  0x0  # id stb 0x1d8 RacedataScenario::Init
+0x8052FD80  0  wbyte  0  0x0  # partial stb 0x2c9 RacedataScenario::Init
+0x8052FD84  0  wbyte  0  0x0  # partial stb 0x2c8 RacedataScenario::Init
+0x8052FD8C  0  wbyte  0  0x0  # partial stb 0x3b9 RacedataScenario::Init
+0x8052FD90  0  wbyte  0  0x0  # partial stb 0x3b8 RacedataScenario::Init
+0x8052FD98  0  wbyte  0  0x0  # partial stb 0x4a9 RacedataScenario::Init
+0x8052FD9C  0  wbyte  0  0x0  # partial stb 0x4a8 RacedataScenario::Init
+0x8052FDA4  0  wbyte  0  0x0  # partial stb 0x599 RacedataScenario::Init
+0x8052FDA8  0  wbyte  0  0x0  # partial stb 0x598 RacedataScenario::Init
+0x8052FDB0  0  wbyte  0  0x0  # partial stb 0x689 RacedataScenario::Init
+0x8052FDB4  0  wbyte  0  0x0  # partial stb 0x688 RacedataScenario::Init
+0x8052FDBC  0  wbyte  0  0x0  # partial stb 0x779 RacedataScenario::Init
+0x8052FDC0  0  wbyte  0  0x0  # partial stb 0x778 RacedataScenario::Init
+0x8052FE1C  0  wbyte  0  0x0  # count lbz 0xa RacedataScenario::Init
+0x8052FE20  0  wbyte  0  0x0  # count stb 0x4 RacedataScenario::Init
+0x805302E4  0  wbyte  0  0x0  # count lbz 0xc14 Racedata::InitRace
+0x80530304  0  wbyte  0  0x0  # count stb 0x24 Racedata::InitRace
+0x805304AC  0  wbyte  0  0x0  # count lbz 0xe0 Racedata::InitRace
+0x805304B0  0  wbyte  0  0x0  # count stb 0xe0 Racedata::InitRace
+0x805304B4  0  wbyte  0  0x0  # count lbz 0xe1 Racedata::InitRace
+0x805304B8  0  wbyte  0  0x0  # count stb 0xe1 Racedata::InitRace
+0x80532828  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::__ct
+0x8053283C  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::__ct
+0x8053292C  0  wbyte  0  0x0  # count lbz 0x109 Raceinfo::__ct
+0x80532938  0  wbyte  0  0x0  # count stb 0x20 Raceinfo::__ct
+0x80532944  0  wbyte  0  0x0  # id stb -0x1 Raceinfo::__ct
+0x80532954  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::__ct
+0x80533050  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::Init
+0x8053321C  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::Update
+0x80533CD4  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::EndPlayerRace
+0x80533F2C  0  wbyte  0  0x0  # id stb 0x8 RaceinfoPlayer::__ct
+0x80533F44  0  wbyte  0  0x0  # count stb 0x20 RaceinfoPlayer::__ct
+0x80534108  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::__ct
+0x80534234  0  wbyte  0  0x0  # id lbz 0x8 0x80534194
+0x80534254  0  wbyte  0  0x0  # id lbz 0x8 0x80534194
+0x80534868  0  wbyte  0  0x0  # count lbz 0x24 RaceinfoPlayer::EndRace
+0x805348CC  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::EndRace
+0x80534908  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::EndRace
+0x80534914  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::EndRace
+0x80534A28  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::EndLap
+0x80534A40  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::EndLap
+0x80534BE8  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::EndLap
+0x80535324  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::Update
+0x80535350  0  wbyte  0  0x0  # count lbz 0x20 RaceinfoPlayer::Update
+0x805353E0  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::Update
+0x80535450  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::Update
+0x80535470  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::Update
+0x805355C4  0  wbyte  0  0x0  # id lbz 0x8 RaceinfoPlayer::Update
+0x80536110  0  wbyte  0  0x0  # count lbz 0x24 GMDataVS::CanRaceEnd
+0x80536174  0  wbyte  0  0x0  # partial lbz -0x1 GMDataVS::CanRaceEnd
+0x80536548  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::GetInitialPhysicsValues::case_0
+0x80536554  0  wbyte  0  0x0  # count lbz 0x20 Raceinfo::GetInitialPhysicsValues::case_0
+0x80553CA8  0  wbyte  0  0x0  # count lbz 0x24 RaceScene::OnEnter
+0x80553F2C  0  wbyte  0  0x0  # count lbz 0x24 RaceScene::OnEnter
+0x80553F74  0  wbyte  0  0x0  # count lbz 0x24 RaceScene::OnEnter
+0x805725F8  0  wbyte  0  0x0  # id lbz 0x6c Kart::Collision::CheckItemCollision
+0x80573280  0  wbyte  0  0x0  # partial lbz 0x6c Kart::Collision::HandleFibCollision
+0x80576B90  0  wbyte  0  0x0  # id stb 0x13 Kart::BRRESHandle::__ct
+0x80587218  0  wbyte  0  0x0  # count lbz 0x24 Kart::Movement::UpdateSlipStream
+0x8058E250  0  wbyte  0  0x0  # id lbz 0x10 Kart::Player::Init
+0x8058E2B4  0  wbyte  0  0x0  # id lbz 0x10 Kart::Player::Init
+0x8058E2C4  0  wbyte  0  0x0  # id lbz 0x10 Kart::Player::Init
+0x8058FB84  0  wbyte  0  0x0  # count lbz 0x24 Kart::Manager::__ct
+0x8058FB88  0  wbyte  0  0x0  # count stb 0x24 Kart::Manager::__ct
+0x8058FD18  0  wbyte  0  0x0  # count lbz 0x24 Kart::Manager::__ct
+0x8058FDAC  0  wbyte  0  0x0  # count lbz 0x24 Kart::Manager::__ct
+0x8058FF60  0  wbyte  0  0x0  # count lbz 0x24 Kart::Manager::Init
+0x80590060  0  wbyte  0  0x0  # count lbz 0x24 Kart::Manager::Update
+0x8059008C  0  wbyte  0  0x0  # count lbz 0x24 Kart::Manager::Update
+0x805900B8  0  wbyte  0  0x0  # count lbz 0x24 Kart::Manager::Update
+0x80590408  0  wbyte  0  0x0  # id lbz 0x10 Kart::Link::GetControllerHolder
+0x8059045C  0  wbyte  0  0x0  # id lbz 0x10 Kart::Link::ActivateRumble(3
+0x805905C0  0  wbyte  0  0x0  # partial lbz 0x10 Kart::Link::ActivateRumble(no
+0x80590628  0  wbyte  0  0x0  # partial lbz 0x10 Kart::Link::ActivateRumble(no
+0x80590A64  0  wbyte  0  0x0  # id lbz 0x10 Kart::Link::GetPlayerIdx
+0x80593008  0  wbyte  0  0x0  # id stb 0x10 Kart::Values::__ct
+0x80594434  0  wbyte  0  0x0  # id lbz 0x10 Kart::Status::__ct
+0x805944D0  0  wbyte  0  0x0  # id lbz 0x10 Kart::Status::__ct
+0x805967C8  0  wbyte  0  0x0  # count lbz 0x20 Kart::Sub::Update
+0x805967CC  0  wbyte  0  0x0  # count stb 0x3c Kart::Sub::Update
+0x80596880  0  wbyte  0  0x0  # partial lbz 0x20 Kart::Sub::Update
+0x8059B628  0  wbyte  0  0x0  # partial lbz 0x14 Kart::Killer::ModelCalc::ExecWorldCBImpl
+0x8059B744  0  wbyte  0  0x0  # id lbz 0x13 Kart::Killer::__ct
+0x8059B76C  0  wbyte  0  0x0  # id stb 0x14 Kart::Killer::__ct
+0x8059B954  0  wbyte  0  0x0  # count lbz 0x24 Kart::Killer::Activate
+0x8059B9AC  0  wbyte  0  0x0  # count lbz 0x20 Kart::Killer::Activate
+0x8059CCC4  0  wbyte  0  0x0  # count lbz 0x20 Kart::Killer::UpdateDuration
+0x8059CCF4  0  wbyte  0  0x0  # count lbz 0x20 Kart::Killer::UpdateDuration
+0x8067B600  0  wbyte  0  0x0  # count lbz 0x24 Effects::Mgr::Init
+0x8067B710  0  wbyte  0  0x0  # count lbz 0x24 Effects::Mgr::Init
+0x8067B760  0  wbyte  0  0x0  # id stbx  Effects::Mgr::Init
+0x8067B768  0  wbyte  0  0x0  # id stbx  Effects::Mgr::Init
+0x8067C560  0  wbyte  0  0x0  # count lbz 0x24 Effects::Mgr::CreatePlayerEffects
+0x8067CF10  0  wbyte  0  0x0  # id lbzx  Effects::Mgr::UpdatePlayersVisibility
+0x8067D644  0  wbyte  0  0x0  # id lbzx  Effects::Mgr::Draw
+0x8067DF94  0  wbyte  0  0x0  # id lbzx  Effects::Sub9d8::Update
+0x8067DFE8  0  wbyte  0  0x0  # id lbzx  Effects::Sub9d8::Update
+0x8067E048  0  wbyte  0  0x0  # id lbzx  Effects::Sub9d8::Update
+0x8067E050  0  wbyte  0  0x0  # partial stbx  Effects::Sub9d8::Update
+0x8067E058  0  wbyte  0  0x0  # partial lbzx  Effects::Sub9d8::Update
+0x8067E060  0  wbyte  0  0x0  # id stbx  Effects::Sub9d8::Update
+0x8067E068  0  wbyte  0  0x0  # id stbx  Effects::Sub9d8::Update
+0x8067E074  0  wbyte  0  0x0  # id stb 0x1 Effects::Sub9d8::Update
+0x8067E0E0  0  wbyte  0  0x0  # id lbzx  0x8067e0bc
+0x8068E040  0  wbyte  0  0x0  # id stb 0x12e Effects::Player::__ct
+0x8068ECC0  0  wbyte  0  0x0  # count lbz 0x24 Effects::Player::Reset
+0x8068ED28  0  wbyte  0  0x0  # partial stb 0x115 Effects::Player::Reset
+0x8068ED2C  0  wbyte  0  0x0  # count stb 0x116 Effects::Player::Reset
+0x8068F060  0  wbyte  0  0x0  # id lbz 0x12e Effects::Player::LoadEffects
+0x8069DC0C  0  wbyte  0  0x0  # id lbz 0x12e Effects::Player::UpdateThunderEffects
+0x8069DD38  0  wbyte  0  0x0  # id lbz 0x12e Effects::Player::UpdateThunderEffects
+0x8069DF08  0  wbyte  0  0x0  # id lbz 0x12e Effects::Player::UpdateThunderEffects
+0x8069DFAC  0  wbyte  0  0x0  # id lbz 0x12e Effects::Player::UpdateThunderEffects
+0x8069FD84  0  wbyte  0  0x0  # partial lbz 0x115 Effects::Player::UpdateInkEffect
+0x806A65D0  0  wbyte  0  0x0  # partial stb 0xb8 0x806a6428
+0x806AA56C  0  wbyte  0  0x0  # id lbz 0x12e Effects::Player::UpdatePowEffect
+0x806AA7A0  0  wbyte  0  0x0  # id lbz 0x12e Effects::Player::UpdatePow1Effect
+0x80710AD8  0  wbyte  0  0x0  # count lbz 0x24 Audio::RaceMgr::Init
+0x80710ADC  0  wbyte  0  0x0  # count stb 0x4d Audio::RaceMgr::Init
+0x80710B14  0  wbyte  0  0x0  # count lbz 0x4d Audio::RaceMgr::Init
+0x807115D0  0  wbyte  0  0x0  # partial lbz 0x20 Audio::RaceMgr::UpdateLocalPlayerParams
+0x807115D4  0  wbyte  0  0x0  # partial stbx  Audio::RaceMgr::UpdateLocalPlayerParams
+0x80711604  0  wbyte  0  0x0  # partial lbzx  Audio::RaceMgr::UpdateLocalPlayerParams
+0x8071164C  0  wbyte  0  0x0  # partial stb 0x3e Audio::RaceMgr::UpdateLocalPlayerParams
+0x807161E8  0  wbyte  0  0x0  # count lbz 0x24 Audio::RaceRSARPlayer::LoadCharacterGroups
+0x80716748  0  wbyte  0  0x0  # partial lbz 0x20 Audio::RaceRSARPlayer::PlaySound
+0x80719118  0  wbyte  0  0x0  # count lbz 0x20 Audio::SoundTriggerMgr::ApplyTrigger
+0x8071911C  0  wbyte  0  0x0  # count stbx  Audio::SoundTriggerMgr::ApplyTrigger
+0x80719124  0  wbyte  0  0x0  # count lbzx  Audio::SoundTriggerMgr::ApplyTrigger
+0x8071914C  0  wbyte  0  0x0  # count lbzx  Audio::SoundTriggerMgr::ApplyTrigger
+0x807305C4  0  wbyte  0  0x0  # count lbz 0x20 AI::CPUDrivingRace::InitEnemyRoute
+0x80734858  0  wbyte  0  0x0  # partial lbz 0x20 0x807347b8
+0x8073490C  0  wbyte  0  0x0  # count lbz 0x20 0x807348c0
+0x80736CDC  0  wbyte  0  0x0  # count lbz 0x20 AI::Character::vf_0x94
+0x80736CF4  0  wbyte  0  0x0  # count lbz 0x20 AI::Character::vf_0x94
+0x80738F40  0  wbyte  0  0x0  # count lbz 0x24 AI::Manager::__ct
+0x8073EEFC  0  wbyte  0  0x0  # count lbz 0x20 AI::ParamActionCalculator::CalcStartBoost
+0x8073F030  0  wbyte  0  0x0  # count lbz 0x20 AI::ParamActionCalculator::CalcGotDrift
+0x8073F0BC  0  wbyte  0  0x0  # count lbz 0x20 AI::ParamActionCalculator::CalcGotMT
+0x8073F15C  0  wbyte  0  0x0  # count lbz 0x20 AI::ParamActionCalculator::CalcGotTrick
+0x8073F2F4  0  wbyte  0  0x0  # count lbz 0x20 AI::ParamActionCalculator::CalcGotParamAction7
+0x8073F478  0  wbyte  0  0x0  # count lbz 0x20 0x8073f43c
+0x8074228C  0  wbyte  0  0x0  # count lbz 0x20 0x807421fc
+0x807739E0  0  wbyte  0  0x0  # count lbz 0x24 Objects::MiiKanban::LoadModels
+0x8078CBD8  0  wbyte  0  0x0  # count lbz 0x24 DriverMgr::__ct
+0x8078CC28  0  wbyte  0  0x0  # count lbz 0x20 DriverMgr::__ct
+0x8078CC2C  0  wbyte  0  0x0  # count stb 0x161 DriverMgr::__ct
+0x8078CC40  0  wbyte  0  0x0  # id lbz 0x20 DriverMgr::__ct
+0x8078CC44  0  wbyte  0  0x0  # id stb 0x162 DriverMgr::__ct
+0x8078CC58  0  wbyte  0  0x0  # partial lbz 0x20 DriverMgr::__ct
+0x8078CC5C  0  wbyte  0  0x0  # partial stb 0x163 DriverMgr::__ct
+0x8078CC70  0  wbyte  0  0x0  # partial lbz 0x20 DriverMgr::__ct
+0x8078CC74  0  wbyte  0  0x0  # partial stb 0x164 DriverMgr::__ct
+0x8078CC88  0  wbyte  0  0x0  # partial lbz 0x20 DriverMgr::__ct
+0x8078CC8C  0  wbyte  0  0x0  # partial stb 0x165 DriverMgr::__ct
+0x8078CCA0  0  wbyte  0  0x0  # partial lbz 0x20 DriverMgr::__ct
+0x8078CCA4  0  wbyte  0  0x0  # partial stb 0x166 DriverMgr::__ct
+0x8078CCB8  0  wbyte  0  0x0  # partial lbz 0x20 DriverMgr::__ct
+0x8078CCBC  0  wbyte  0  0x0  # partial stb 0x167 DriverMgr::__ct
+0x8078CCD0  0  wbyte  0  0x0  # partial lbz 0x20 DriverMgr::__ct
+0x8078CCD4  0  wbyte  0  0x0  # partial stb 0x168 DriverMgr::__ct
+0x8078D928  0  wbyte  0  0x0  # count lbz 0x24 DriverMgr::Update
+0x8078D950  0  wbyte  0  0x0  # count lbz 0x20 DriverMgr::Update
+0x8078D958  0  wbyte  0  0x0  # count stb 0x161 DriverMgr::Update
+0x80791860  0  wbyte  0  0x0  # id lbz 0x18 Item::PlayerObj::Init
+0x80791864  0  wbyte  0  0x0  # id stb 0x10 Item::PlayerObj::Init
+0x80791A28  0  wbyte  0  0x0  # id lbz 0x10 Item::PlayerObj::UseItem
+0x80797714  0  wbyte  0  0x0  # id stb 0x18 Item::Player::Init
+0x807977AC  0  wbyte  0  0x0  # id lbz 0x18 Item::Player::Init
+0x80797F14  0  wbyte  0  0x0  # id lbz 0x18 Item::Player::Update
+0x8079800C  0  wbyte  0  0x0  # partial lbz 0x18 Item::Player::Update
+0x80798044  0  wbyte  0  0x0  # id lbz 0x18 Item::Player::Update
+0x80798C74  0  wbyte  0  0x0  # id lbz 0x18 Item::Player::DecideItem
+0x80799330  0  wbyte  0  0x0  # count lbz 0x0 Item::Manager::__ct
+0x80799334  0  wbyte  0  0x0  # count stb 0x10 Item::Manager::__ct
+0x80799394  0  wbyte  0  0x0  # count lbz 0x10 Item::Manager::__ct
+0x807993E4  0  wbyte  0  0x0  # count lbz 0x10 Item::Manager::__ct
+0x80799410  0  wbyte  0  0x0  # count lbz 0x10 Item::Manager::__ct
+0x80799954  0  wbyte  0  0x0  # count lbz 0x10 Item::Manager::Update
+0x80799DE8  0  wbyte  0  0x0  # partial lbz 0x6c Item::Manager::CheckKartCollision
+0x8079A680  0  wbyte  0  0x0  # count lbz 0x0 Item::Manager::GetHeldCount
+0x8079ACD4  0  wbyte  0  0x0  # id lbz 0x6c 0x8079acc0
+0x8079DBFC  0  wbyte  0  0x0  # id lbz 0x6c Item::Obj::PrepareLight
+0x8079E588  0  wbyte  0  0x0  # id stb 0x6c Item::Obj::Spawn
+0x807A0AE8  0  wbyte  0  0x0  # id lbz 0x6c Item::Obj::UpdateShadow
+0x807A1540  0  wbyte  0  0x0  # id lbz 0x6c Item::Obj::CheckKartCollision
+0x807A1CE0  0  wbyte  0  0x0  # partial lbz 0x6c Item::Obj::CheckOtherObjsCollision
+0x807A1CE4  0  wbyte  0  0x0  # partial lbz 0x6c Item::Obj::CheckOtherObjsCollision
+0x807A25E4  0  wbyte  0  0x0  # id lbz 0x6c Item::Obj::UpdateWithClipping
+0x807A2704  0  wbyte  0  0x0  # partial lbz 0x6c Item::Obj::UpdateWithClipping
+0x807A4E34  0  wbyte  0  0x0  # count lbz 0x0 Item::ObjBomb::Update
+0x807A5C04  0  wbyte  0  0x0  # partial lbz 0x6c Item::ObjBomb::SpawnModel
+0x807A5DB0  0  wbyte  0  0x0  # count lbz 0x0 0x807a5d88
+0x807A5DC8  0  wbyte  0  0x0  # partial lbz 0x6c 0x807a5d88
+0x807A5E30  0  wbyte  0  0x0  # partial lbz 0x1e4 0x807a5d88
+0x807A5E7C  0  wbyte  0  0x0  # partial stb 0x1e4 0x807a5d88
+0x807A667C  0  wbyte  0  0x0  # id stb 0x6d Item::Obj::KillFromPlayerCollision
+0x807A7F3C  0  wbyte  0  0x0  # partial lbz 0x6c Item::ObjFIB::SpawnModel
+0x807A81CC  0  wbyte  0  0x0  # partial lbz 0x18 Item::Player::UseBlooper
+0x807A9844  0  wbyte  0  0x0  # partial lbz 0x20 Item::GessoMgr::ApplyBlooper
+0x807A9860  0  wbyte  0  0x0  # id lbz -0x1 Item::GessoMgr::ApplyBlooper
+0x807A9960  0  wbyte  0  0x0  # count lbz 0x0 Item::GessoMgr::ApplyBlooper
+0x807AA73C  0  wbyte  0  0x0  # id lbz 0x6c Item::ObjKouraRed::SetInitialPosition
+0x807AA78C  0  wbyte  0  0x0  # count lbz 0x0 Item::ObjKouraRed::SetInitialPosition
+0x807AA7A0  0  wbyte  0  0x0  # partial lbz -0x1 Item::ObjKouraRed::SetInitialPosition
+0x807AAE98  0  wbyte  0  0x0  # id lbz 0x6c 0x807aae78
+0x807AAEE8  0  wbyte  0  0x0  # count lbz 0x0 0x807aae78
+0x807AAEFC  0  wbyte  0  0x0  # partial lbz -0x1 0x807aae78
+0x807AB8A0  0  wbyte  0  0x0  # partial lbz 0x18 Item::ObjKouraRed::GetTargetedPlayerId
+0x807AC1CC  0  wbyte  0  0x0  # partial lbz 0x6c Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC3FC  0  wbyte  0  0x0  # count lbz 0x0 Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC44C  0  wbyte  0  0x0  # partial lbz 0x6c Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AD660  0  wbyte  0  0x0  # partial lbz 0x6c Item::ObjKouraTogezo::UpdateRouteFlying
+0x807AE1EC  0  wbyte  0  0x0  # partial lbz 0x6c Item::ObjKouraTogezo::807ae180_
+0x807AF25C  0  wbyte  0  0x0  # partial lbz 0x6c 0x807af234
+0x807AF7BC  0  wbyte  0  0x0  # partial lbz 0x18 Item::ObjKumo::Update
+0x807AFA34  0  wbyte  0  0x0  # partial lbz 0x6c Item::ObjKumo::Update
+0x807AFDE0  0  wbyte  0  0x0  # partial lbz 0x1a4 Item::ObjKumo::Update
+0x807AFDE8  0  wbyte  0  0x0  # partial lbz 0x18 Item::ObjKumo::Update
+0x807B0960  0  wbyte  0  0x0  # partial lbz 0x6c Item::ObjKumo::OnFinishKill
+0x807B0B80  0  wbyte  0  0x0  # partial lbz 0x18 0x807b0b4c
+0x807B0DFC  0  wbyte  0  0x0  # partial lbz 0x18 0x807b0b4c
+0x807B0EC8  0  wbyte  0  0x0  # partial lbz 0x18 0x807b0b4c
+0x807B115C  0  wbyte  0  0x0  # partial lbz 0x18 0x807b1108
+0x807B1160  0  wbyte  0  0x0  # partial stb 0x1a4 0x807b1108
+0x807B1210  0  wbyte  0  0x0  # partial lbz 0x18 0x807b120c
+0x807B1278  0  wbyte  0  0x0  # partial lbz 0x18 Item::ObjKumo::OnKill
+0x807B1B48  0  wbyte  0  0x0  # partial lbz 0x18 Item::Player::UsePow
+0x807B1DE0  0  wbyte  0  0x0  # partial stb 0x8 Item::PowMgr::DeployPow
+0x807B1E14  0  wbyte  0  0x0  # partial lbz 0x20 Item::PowMgr::DeployPow
+0x807B1E2C  0  wbyte  0  0x0  # partial lbz 0x8 Item::PowMgr::DeployPow
+0x807B1E58  0  wbyte  0  0x0  # count lbz 0x20 Item::PowMgr::DeployPow
+0x807B1F08  0  wbyte  0  0x0  # partial lbz 0x8 Item::PowMgr::AnimateModel
+0x807B20F0  0  wbyte  0  0x0  # partial lbz 0x8 Item::PowMgr::CreateShockwave
+0x807B2110  0  wbyte  0  0x0  # count lbz 0x0 Item::PowMgr::CreateShockwave
+0x807B23F4  0  wbyte  0  0x0  # count lbz 0x0 Item::PowMgr::Update
+0x807B243C  0  wbyte  0  0x0  # partial lbz 0x8 Item::PowMgr::Update
+0x807B2EC8  0  wbyte  0  0x0  # partial lbz 0x8 Item::PowMgr::GetPowUserPlayerId
+0x807B3508  0  wbyte  0  0x0  # id lbz 0x6c 0x807b2f54
+0x807B3860  0  wbyte  0  0x0  # id lbz 0x6c 0x807b381c
+0x807B3884  0  wbyte  0  0x0  # count lbz 0x20 0x807b381c
+0x807B3BE0  0  wbyte  0  0x0  # count lbz 0x0 0x807b3bac
+0x807B4B34  0  wbyte  0  0x0  # partial lbz 0x6c 0x807b4ae4
+0x807B71DC  0  wbyte  0  0x0  # partial lbz 0x6c Item::ObjThrowable::SetInitialPositionImpl
+0x807B7C50  0  wbyte  0  0x0  # count lbz 0x0 Item::ObjThunder::ApplyToPlayers
+0x807BA1D4  0  wbyte  0  0x0  # count stb 0x2a Item::PlayerRoulette::DecideItem
+0x807BA418  0  wbyte  0  0x0  # count lbz 0x2a Item::PlayerRoulette::Update
+0x807BAA50  0  wbyte  0  0x0  # count lbz 0x0 Item::SlotData::ProcessTable
+0x807BAFAC  0  wbyte  0  0x0  # count lbz 0x0 Item::SlotData::Init
+0x807BB7F4  0  wbyte  0  0x0  # count lbz 0x24 Item::SlotData::DecideItem
+0x807BC474  0  wbyte  0  0x0  # partial lbz 0x18 Item::PlayerInventory::EjectItems
+0x807BD1E4  0  wbyte  0  0x0  # count lbz 0x24 DriverMgr::SetParams
+0x807BD1EC  0  wbyte  0  0x0  # count stb 0x0 DriverMgr::SetParams
+0x807BD398  0  wbyte  0  0x0  # count lbz 0x20 0x807bd374
+0x807EA2EC  0  wbyte  0  0x0  # count lbz 0x24 CtrlRace2DMap::Load
+0x807EAE18  0  wbyte  0  0x0  # id stb 0x1b4 CtrlRace2DMapCharacer::Load
+0x807EAF6C  0  wbyte  0  0x0  # id lbz 0x1b4 CtrlRace2DMapCharacter::InitSelf
+0x807EB14C  0  wbyte  0  0x0  # id lbz 0x1b4 CtrlRace2DMapCharacter::InitSelf
+0x807EB27C  0  wbyte  0  0x0  # id lbz 0x1b4 CtrlRace2DMapCharacer::OnUpdate
+0x807EB2D8  0  wbyte  0  0x0  # id lbz 0x1b4 CtrlRace2DMapCharacer::OnUpdate
+0x807EB40C  0  wbyte  0  0x0  # id lbz 0x1b4 CtrlRace2DMapCharacter::CalculatePosition
+0x807EB47C  0  wbyte  0  0x0  # id lbz 0x1b4 CtrlRace2DMapCharacter::CalculatePosition
+0x807EB48C  0  wbyte  0  0x0  # count lbz 0x24 CtrlRace2DMapCharacter::CalculatePosition
+0x807EB498  0  wbyte  0  0x0  # count lbz 0x20 CtrlRace2DMapCharacter::CalculatePosition
+0x807EB53C  0  wbyte  0  0x0  # id lbz 0x1b4 CtrlRace2DMapCharacter::CalculatePosition
+0x807EB754  0  wbyte  0  0x0  # id lbz 0x1b4 CtrlRace2DMapCharacter::CalculatePosition
+0x807EB954  0  wbyte  0  0x0  # id lbz 0x1b4 CtrlRace2DMapCharacter::CalculatePosition
+0x807F14CC  0  wbyte  0  0x0  # count lbz 0x24 RaceBalloons::Update
+0x807F493C  0  wbyte  0  0x0  # count lbz 0x198 CtrlRaceRankNum::Init
+0x807F4A44  0  wbyte  0  0x0  # count lbz 0x198 CtrlRaceRankNum::OnUpdate
+0x807F4A50  0  wbyte  0  0x0  # partial lbz 0x20 CtrlRaceRankNum::OnUpdate
+0x807F4AD0  0  wbyte  0  0x0  # count lbz 0x198 CtrlRaceRankNum::OnUpdate
+0x807F4B1C  0  wbyte  0  0x0  # partial stb 0x198 CtrlRaceRankNum::OnUpdate
+0x807F4B2C  0  wbyte  0  0x0  # partial lbz 0x198 CtrlRaceRankNum::OnUpdate
+0x807F4BF0  0  wbyte  0  0x0  # count lbz 0x20 CtrlRaceRankNum::Load
+0x807F4BF4  0  wbyte  0  0x0  # count stb 0x198 CtrlRaceRankNum::Load
+0x8085C4FC  0  wbyte  0  0x0  # count lbz 0x24 Pages::GPVSLeaderboardUpdate::GetRowCount
+0x80863B50  0  wbyte  0  0x0  # id stb 0x6ec Audio::CharacterActor::Link
+0x80863BF0  0  wbyte  0  0x0  # id lbz 0x6ec Audio::CharacterActor::Link
+0x80863C00  0  wbyte  0  0x0  # id lbz 0x6ec Audio::CharacterActor::Link
+0x80863DF0  0  wbyte  0  0x0  # id lbz 0x6ec Audio::CharacterActor::Link (character_actors table getter)
+0x80863F8C  0  wbyte  0  0x0  # id lbz 0x6ec 0x80863eb8
+0x8086427C  0  wbyte  0  0x0  # id lbz 0x6ec Audio::CharacterActor::Update
+0x80864428  0  wbyte  0  0x0  # id lbz 0x6ec Audio::CharacterActor::Update
+0x80864F90  0  wbyte  0  0x0  # id lbz 0x6ec 0x80864cec (character_actors table setter)
+0x80865C10  0  wbyte  0  0x0  # id lbz 0x6ec 0x80865bd4
+0x80866654  0  wbyte  0  0x0  # partial lbz 0x6ec 0x80866628
+# RacedataScenario::operator= (0x805305AC): the player count and each inline player's places, copied
+# byte by byte (the headless traces never copied racer values here).
+0x805305AC  0  wbyte  0  0x0  # count lbz 0x4 RacedataScenario::operator=
+0x805305B4  0  wbyte  0  0x0  # count stb 0x4 RacedataScenario::operator=
+0x80530774  0  wbyte  0  0x0  # place lbz 0xe0 RacedataScenario::operator=
+0x80530778  0  wbyte  0  0x0  # place stb 0xe0 RacedataScenario::operator=
+0x8053077C  0  wbyte  0  0x0  # place lbz 0xe1 RacedataScenario::operator=
+0x80530780  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::operator=
+0x80530784  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::operator=
+0x80530788  0  wbyte  0  0x0  # place stb 0xe2 RacedataScenario::operator=
+# u8 loop counters (u8loops.py, racers-1024): `for (u8 i = 0; i < n; i++)` cuts i to a byte before the
+# compare, so with n past 255 the loop never ends (RacedataScenario::Init hung at 300 racers). Every
+# byte cut of the index (or index + k) in an ordered (<, <=, >, >=) StaticR loop keeps 0x100..0x7FF.
+# A loop that ends in the game never takes its index past 255, so up to 255 racers nothing changes
+# (and wtrunc only acts with WideBytes on). extsb counters, == / != loops and loops whose
+# bound passes 255 by itself (u16 cut, lhz, li > 255: they may wrap on purpose) are left out.
+# RacedataScenario::Init, last loop: each player's start places (count - i), stored byte by byte.
+0x8052FDE8  0  wbyte  0  0x0  # place stb 0xe9 RacedataScenario::Init
+0x8052FDEC  0  wbyte  0  0x0  # place stb 0xe8 RacedataScenario::Init
+0x80517A28  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPH>::ToggleENPHLink
+0x80517A3C  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPH>::ToggleENPHLink
+0x80517AD0  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPH>::ToggleENPHLink
+0x80517AE4  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPH>::ToggleENPHLink
+0x80517C14  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPH>::ToggleENPHLink
+0x80517C28  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPH>::ToggleENPHLink
+0x80517CF4  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddPrevLink
+0x80517D08  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddPrevLink
+0x80517D48  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddNextLink
+0x80517D5C  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddNextLink
+0x80517DB8  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddLink
+0x80517DD0  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddLink
+0x80517D9C  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddLink
+0x80517DFC  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddLink
+0x80517E34  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddLink
+0x80517E4C  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddLink
+0x80517E18  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddLink
+0x80517E78  0  wtrunc  0  0x0  # u8 loop rlwinm KMP::Holder<ENPT>::AddLink
+0x8051C6A4  0  wtrunc  0  0x0  # u8 loop rlwinm GhostData::ReadRKG
+0x8051C6A8  0  wtrunc  0  0x0  # u8 loop scale2 GhostData::ReadRKG
+0x8051C6E4  0  wtrunc  0  0x0  # u8 loop rlwinm GhostData::ReadRKG
+0x8051C884  0  wtrunc  0  0x0  # u8 loop rlwinm GhostData::FillHeader
+0x8051C8E4  0  wtrunc  0  0x0  # u8 loop rlwinm GhostData::FillHeader
+0x8051C8E8  0  wtrunc  0  0x0  # u8 loop scale2 GhostData::FillHeader
+0x8051C91C  0  wtrunc  0  0x0  # u8 loop rlwinm GhostData::FillHeader
+0x8051CB8C  0  wtrunc  0  0x0  # u8 loop rlwinm GhostData::Fill
+0x8051CBA0  0  wtrunc  0  0x0  # u8 loop rlwinm GhostData::Fill
+0x8051CBD4  0  wtrunc  0  0x0  # u8 loop rlwinm GhostData::Fill
+0x8052558C  0  wtrunc  0  0x0  # u8 loop rlwinm Input::RumbleController::Init
+0x8052845C  0  wtrunc  0  0x0  # u8 loop rlwinm MiiManager::CreateMiddleDBMii
+0x80528474  0  wtrunc  0  0x0  # u8 loop rlwinm MiiManager::CreateMiddleDBMii
+0x80528820  0  wtrunc  0  0x0  # u8 loop rlwinm MiiManager::CreateMii(CreationParams)
+0x80528870  0  wtrunc  0  0x0  # u8 loop rlwinm MiiManager::CreateMii(CreationParams)
+0x805289B0  0  wtrunc  0  0x0  # u8 loop rlwinm MiiManager::CreateMii(CreationParams)
+0x80528A64  0  wtrunc  0  0x0  # u8 loop rlwinm MiiManager::CreateMii(CreationParams)
+0x8052DCC8  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::BlueTeamHasMorePoints
+0x8052DCF4  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::BlueTeamHasMorePoints
+0x8052E8C4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8052e870
+0x8052E910  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8052e870
+0x8052EA60  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052EAA8  0  wtrunc  0  0x0  # u8 loop scale2 RacedataScenario::UpdatePoints
+0x8052EAD8  0  wtrunc  0  0x0  # u8 loop scale2 RacedataScenario::UpdatePoints
+0x8052EB08  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052EB48  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052EB80  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052E9D0  0  wtrunc  0  0x0  # u8 loop scale2 RacedataScenario::UpdatePoints
+0x8052EA20  0  wtrunc  0  0x0  # u8 loop scale1 RacedataScenario::UpdatePoints
+0x8052EA48  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052EBF4  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052EC4C  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052EC64  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052EC68  0  wtrunc  0  0x0  # u8 loop scale1 RacedataScenario::UpdatePoints
+0x8052EC84  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052ECB0  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052ECCC  0  wtrunc  0  0x0  # u8 loop scale2 RacedataScenario::UpdatePoints
+0x8052ECE0  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::UpdatePoints
+0x8052FDD0  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::Init
+0x8052FDF0  0  wtrunc  0  0x0  # u8 loop rlwinm RacedataScenario::Init
+0x80530A54  0  wtrunc  0  0x0  # u8 loop rlwinm Racedata::InitAwards
+0x80530A6C  0  wtrunc  0  0x0  # u8 loop rlwinm Racedata::InitAwards
+0x80530A94  0  wtrunc  0  0x0  # u8 loop rlwinm Racedata::InitAwards
+0x805328CC  0  wtrunc  0  0x0  # u8 loop rlwinm Raceinfo::__ct
+0x805328DC  0  wtrunc  0  0x0  # u8 loop scale2 Raceinfo::__ct
+0x80532918  0  wtrunc  0  0x0  # u8 loop rlwinm Raceinfo::__ct
+0x80532920  0  wtrunc  0  0x0  # u8 loop rlwinm Raceinfo::__ct
+0x80532950  0  wtrunc  0  0x0  # u8 loop rlwinm Raceinfo::__ct
+0x80532EC8  0  wtrunc  0  0x0  # u8 loop scale2 Raceinfo::__dt
+0x80532EF4  0  wtrunc  0  0x0  # u8 loop rlwinm Raceinfo::__dt
+0x80533038  0  wtrunc  0  0x0  # u8 loop scale2 Raceinfo::Init
+0x8053304C  0  wtrunc  0  0x0  # u8 loop rlwinm Raceinfo::Init
+0x80533204  0  wtrunc  0  0x0  # u8 loop scale2 Raceinfo::Update
+0x80533218  0  wtrunc  0  0x0  # u8 loop rlwinm Raceinfo::Update
+0x805333C4  0  wtrunc  0  0x0  # u8 loop scale2 Raceinfo::Update
+0x805333FC  0  wtrunc  0  0x0  # u8 loop rlwinm Raceinfo::Update
+0x80533730  0  wtrunc  0  0x0  # u8 loop scale2 GMData::HandlePositionTracking
+0x80533790  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x80533808  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x805338C8  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x805338F0  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x805338F4  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x8053390C  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x80533934  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x80533944  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x80533A1C  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x80533A2C  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x80533A8C  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x80533AA0  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x80533AD8  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::HandlePositionTracking
+0x80533CE0  0  wtrunc  0  0x0  # u8 loop scale2 Raceinfo::EndPlayerRace
+0x80533D04  0  wtrunc  0  0x0  # u8 loop rlwinm Raceinfo::EndPlayerRace
+0x80533E34  0  wtrunc  0  0x0  # u8 loop scale2 0x80533dd4
+0x80533E58  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80533dd4
+0x80534828  0  wtrunc  0  0x0  # u8 loop scale2 RaceinfoPlayer::EndRace
+0x80534848  0  wtrunc  0  0x0  # u8 loop rlwinm RaceinfoPlayer::EndRace
+0x80534864  0  wtrunc  0  0x0  # u8 loop rlwinm RaceinfoPlayer::EndRace
+0x80535D98  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataTT::CanRaceEnd
+0x80535DB4  0  wtrunc  0  0x0  # u8 loop scale2 GMDataTT::CanRaceEnd
+0x80535DD4  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataTT::CanRaceEnd
+0x80535E1C  0  wtrunc  0  0x0  # u8 loop scale2 GMData::UpdateLocalPlayer
+0x80535E54  0  wtrunc  0  0x0  # u8 loop rlwinm GMData::UpdateLocalPlayer
+0x80538474  0  wtrunc  0  0x0  # u8 loop scale2 GMDataBattle::HandlePositionTracking
+0x80538600  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataBattle::HandlePositionTracking
+0x80538624  0  wtrunc  0  0x0  # u8 loop scale2 GMDataBattle::HandlePositionTracking
+0x8053865C  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataBattle::HandlePositionTracking
+0x8053870C  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataBattle::HandlePositionTracking
+0x8053874C  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataBattle::HandlePositionTracking
+0x80538F80  0  wtrunc  0  0x0  # u8 loop scale2 0x80538f60
+0x80538FA0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80538f60
+0x80538FB4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80538f60
+0x80538FD8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80538f60
+0x805394C8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80539404
+0x80539510  0  wtrunc  0  0x0  # u8 loop scale2 0x80539404
+0x80539540  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80539404
+0x805397E4  0  wtrunc  0  0x0  # u8 loop scale2 GMDataBalloonBattle::CanRaceEnd
+0x80539804  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataBalloonBattle::CanRaceEnd
+0x80539858  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataCoinBattle::Update
+0x80539860  0  wtrunc  0  0x0  # u8 loop scale2 GMDataCoinBattle::Update
+0x80539880  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataCoinBattle::Update
+0x805398CC  0  wtrunc  0  0x0  # u8 loop scale2 GMDataCoinBattle::Update
+0x80539904  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataCoinBattle::Update
+0x8053BB08  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053baa0
+0x8053BB8C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053baa0
+0x8053BC48  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::Update
+0x8053BC60  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update
+0x8053BC7C  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update
+0x8053C0FC  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C124  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C134  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C16C  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::Update_case_8
+0x8053C1A4  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C1CC  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C288  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C2AC  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C2E0  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C368  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C37C  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::Update_case_8
+0x8053C3A0  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::Update_case_8
+0x8053C3CC  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C6AC  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::Update_case_8
+0x8053C6CC  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C6E0  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C704  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C7C8  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::Update_case_8
+0x8053C7EC  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C830  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::Update_case_8
+0x8053C854  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C864  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C8A0  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::Update_case_8
+0x8053C8C4  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C8D8  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C90C  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053C928  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::Update_case_8
+0x8053C960  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::Update_case_8
+0x8053D3C8  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::vf_0x28
+0x8053D3F0  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineBalloonBattle::vf_0x28
+0x8053D404  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineBalloonBattle::vf_0x28
+0x8053D4CC  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineCoinBattle::Update
+0x8053D4D4  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineCoinBattle::Update
+0x8053D4F4  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineCoinBattle::Update
+0x8053D528  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineCoinBattle::Update
+0x8053D548  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineCoinBattle::Update
+0x8053D558  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineCoinBattle::Update
+0x8053D58C  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineCoinBattle::Update
+0x8053D5A8  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineCoinBattle::Update
+0x8053D5E0  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineCoinBattle::Update
+0x8053DBEC  0  wtrunc  0  0x0  # u8 loop scale2 0x8053db34
+0x8053DC20  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053db34
+0x8053DC9C  0  wtrunc  0  0x0  # u8 loop scale2 0x8053db34
+0x8053DCD0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053db34
+0x8053DD50  0  wtrunc  0  0x0  # u8 loop scale2 0x8053db34
+0x8053DD84  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053db34
+0x8053DE04  0  wtrunc  0  0x0  # u8 loop scale2 0x8053db34
+0x8053DE38  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053db34
+0x8053DEB8  0  wtrunc  0  0x0  # u8 loop scale2 0x8053db34
+0x8053DEEC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053db34
+0x8053DF6C  0  wtrunc  0  0x0  # u8 loop scale2 0x8053db34
+0x8053DFA0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053db34
+0x8053E130  0  wtrunc  0  0x0  # u8 loop scale2 0x8053e018
+0x8053E164  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e018
+0x8053E218  0  wtrunc  0  0x0  # u8 loop scale2 0x8053e194
+0x8053E24C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e194
+0x8053E3C0  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::Init
+0x8053E3F4  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::Init
+0x8053E424  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::Init
+0x8053E660  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e47c
+0x8053E6B0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e680
+0x8053E6E8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e680
+0x8053E708  0  wtrunc  0  0x0  # u8 loop scale2 0x8053e680
+0x8053E720  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e680
+0x8053E788  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e680
+0x8053E824  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e7ac
+0x8053E840  0  wtrunc  0  0x0  # u8 loop scale2 0x8053e7ac
+0x8053E87C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e7ac
+0x8053E7F8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e7ac
+0x8053E8BC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e7ac
+0x8053E8DC  0  wtrunc  0  0x0  # u8 loop scale2 0x8053e7ac
+0x8053E8FC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e7ac
+0x8053E9C8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e7ac
+0x8053EB90  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8053e7ac
+0x8053F2D0  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::Update
+0x8053F2E0  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::Update
+0x8053F358  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineVS::Update
+0x8053F378  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::Update
+0x8053F388  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::Update
+0x8053F58C  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F598  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineVS::HandlePositionTracking
+0x8053F5E0  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F61C  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineVS::HandlePositionTracking
+0x8053F648  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F6C4  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F704  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F7C4  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F7EC  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F7F0  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F808  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F830  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F840  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F918  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F928  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F988  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F99C  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053F9D4  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::HandlePositionTracking
+0x8053FAE0  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineVS::CanRaceEnd
+0x8053FB14  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::CanRaceEnd
+0x8053FBCC  0  wtrunc  0  0x0  # u8 loop scale2 GMDataOnlineVS::UpdateLocalPlayers
+0x8053FBE4  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::UpdateLocalPlayers
+0x8053FC1C  0  wtrunc  0  0x0  # u8 loop rlwinm GMDataOnlineVS::UpdateLocalPlayers
+0x80553F70  0  wtrunc  0  0x0  # u8 loop rlwinm RaceScene::OnEnter
+0x8055402C  0  wtrunc  0  0x0  # u8 loop rlwinm RaceScene::OnEnter
+0x805540F0  0  wtrunc  0  0x0  # u8 loop rlwinm RaceScene::OnEnter
+0x80554190  0  wtrunc  0  0x0  # u8 loop rlwinm RaceScene::OnEnter
+0x805541D4  0  wtrunc  0  0x0  # u8 loop rlwinm RaceScene::OnEnter
+0x80557D58  0  wtrunc  0  0x0  # u8 loop scale2 0x80557cf8
+0x80557D68  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80557cf8
+0x80557F5C  0  wtrunc  0  0x0  # u8 loop scale2 0x80557ef4
+0x80557F84  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80557ef4
+0x8055D2CC  0  wtrunc  0  0x0  # u8 loop rlwinm ModelDirector::Update
+0x80562930  0  wtrunc  0  0x0  # u8 loop rlwinm ScnMgr::UpdateScnRoot
+0x80562958  0  wtrunc  0  0x0  # u8 loop rlwinm ScnMgr::UpdateScnRoot
+0x80587068  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Movement::UpdateSlipStream
+0x80587214  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Movement::UpdateSlipStream
+0x8058D5A0  0  wtrunc  0  0x0  # u8 loop scale1 0x8058d570
+0x8058D5E8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8058d570
+0x8058D620  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8058d570
+0x8058D804  0  wtrunc  0  0x0  # u8 loop scale1 0x8058d7d8
+0x8058D84C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8058d7d8
+0x8058D884  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8058d7d8
+0x8058FBD0  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::__ct
+0x8058FC0C  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::__ct
+0x8058FC24  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::__ct
+0x8058FD54  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::__ct
+0x8058FD88  0  wtrunc  0  0x0  # u8 loop scale2 Kart::Manager::__ct
+0x8058FDB0  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::__ct
+0x8058FE14  0  wtrunc  0  0x0  # u8 loop scale2 Kart::Manager::__dt
+0x8058FE40  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::__dt
+0x8058FF0C  0  wtrunc  0  0x0  # u8 loop scale2 Kart::Manager::Init
+0x8058FF64  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::Init
+0x80590064  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::Update
+0x80590090  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::Update
+0x805900BC  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Manager::Update
+0x805929D0  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Part::CreateModelDirectors
+0x805929E0  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Part::CreateModelDirectors
+0x80592B1C  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Part::Create2ndModelDirector
+0x80592B2C  0  wtrunc  0  0x0  # u8 loop rlwinm Kart::Part::Create2ndModelDirector
+0x80593D2C  0  wtrunc  0  0x0  # u8 loop scale2 0x80593d1c
+0x80593D44  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80593d1c
+0x80593D78  0  wtrunc  0  0x0  # u8 loop scale2 0x80593d54
+0x80593D98  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80593d54
+0x80594178  0  wtrunc  0  0x0  # u8 loop scale2 0x80594134
+0x80594198  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80594134
+0x8059429C  0  wtrunc  0  0x0  # u8 loop scale2 0x805941bc
+0x805942B4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805941bc
+0x80598558  0  wtrunc  0  0x0  # u8 loop scale3 0x8059840c
+0x805985B4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8059840c
+0x8059E478  0  wtrunc  0  0x0  # u8 loop scale2 MenuModelMgr::Init
+0x8059E488  0  wtrunc  0  0x0  # u8 loop rlwinm MenuModelMgr::Init
+0x8059F08C  0  wtrunc  0  0x0  # u8 loop rlwinm RendererMenu::DrawModels
+0x8059EF20  0  wtrunc  0  0x0  # u8 loop rlwinm RendererMenu::DrawModels
+0x8059F0D4  0  wtrunc  0  0x0  # u8 loop rlwinm RendererMenu::DrawModels
+0x805A0770  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a06e0
+0x805A0788  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a06e0
+0x805A07F4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a06e0
+0x805A080C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a06e0
+0x805A13E4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a13c0
+0x805A13FC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a13c0
+0x805A51E4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a4e34
+0x805A5268  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a4e34
+0x805A5300  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a4e34
+0x805A5380  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805a4e34
+0x805A86B4  0  wtrunc  0  0x0  # u8 loop rlwinm RaceCameraMgr::__ct
+0x805A8728  0  wtrunc  0  0x0  # u8 loop rlwinm RaceCameraMgr::__ct
+0x805A877C  0  wtrunc  0  0x0  # u8 loop rlwinm RaceCameraMgr::__ct
+0x805A8790  0  wtrunc  0  0x0  # u8 loop rlwinm RaceCameraMgr::__ct
+0x805A87A0  0  wtrunc  0  0x0  # u8 loop scale2 RaceCameraMgr::__ct
+0x805A87B8  0  wtrunc  0  0x0  # u8 loop rlwinm RaceCameraMgr::__ct
+0x805A8AF8  0  wtrunc  0  0x0  # u8 loop rlwinm RaceCameraMgr::__ct
+0x805A8B48  0  wtrunc  0  0x0  # u8 loop rlwinm RaceCameraMgr::__ct
+0x805A8B88  0  wtrunc  0  0x0  # u8 loop scale2 RaceCameraMgr::__ct
+0x805A8BC8  0  wtrunc  0  0x0  # u8 loop rlwinm RaceCameraMgr::__ct
+0x805A8C08  0  wtrunc  0  0x0  # u8 loop scale2 RaceCameraMgr::__ct
+0x805A8C2C  0  wtrunc  0  0x0  # u8 loop scale2 RaceCameraMgr::__ct
+0x805A8C50  0  wtrunc  0  0x0  # u8 loop rlwinm RaceCameraMgr::__ct
+0x805AC60C  0  wtrunc  0  0x0  # u8 loop scale1 AutoCameraMoverRace::OnAction4Update
+0x805AC624  0  wtrunc  0  0x0  # u8 loop rlwinm AutoCameraMoverRace::OnAction4Update
+0x805AC640  0  wtrunc  0  0x0  # u8 loop rlwinm AutoCameraMoverRace::OnAction4Update
+0x805ACEFC  0  wtrunc  0  0x0  # u8 loop scale1 0x805ace8c
+0x805ACF14  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805ace8c
+0x805ACF30  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805ace8c
+0x805BCE44  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::AwardResults::PrepareResultItems
+0x805BCE7C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::AwardResults::PrepareResultItems
+0x805BCE94  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::AwardResults::PrepareResultItems
+0x805BCEAC  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::AwardResults::PrepareResultItems
+0x805BCEE0  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::AwardResults::PrepareResultItems
+0x805F5588  0  wtrunc  0  0x0  # u8 loop scale2 Pages::ModelRenderer::OnActivate
+0x805F55C0  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::ModelRenderer::OnActivate
+0x805F55CC  0  wtrunc  0  0x0  # u8 loop scale4 Pages::ModelRenderer::OnActivate
+0x805F55E0  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::ModelRenderer::OnActivate
+0x805F5624  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::ModelRenderer::OnActivate
+0x805F5654  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::ModelRenderer::OnActivate
+0x805F5674  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::ModelRenderer::OnActivate
+0x805F5688  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::ModelRenderer::OnActivate
+0x805F5800  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805f57b8
+0x805F58AC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805f57b8
+0x805F58CC  0  wtrunc  0  0x0  # u8 loop scale4 0x805f57b8
+0x805F58E8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805f57b8
+0x805F5928  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805f57b8
+0x805F5938  0  wtrunc  0  0x0  # u8 loop rlwinm 0x805f57b8
+0x80609E1C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80609cf8
+0x80609E58  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80609cf8
+0x8063E218  0  wtrunc  0  0x0  # u8 loop rlwinm LayoutUIControl::SetPicturePane
+0x8063E240  0  wtrunc  0  0x0  # u8 loop rlwinm LayoutUIControl::SetPicturePane
+0x8063E26C  0  wtrunc  0  0x0  # u8 loop rlwinm LayoutUIControl::SetPicturePane
+0x8063E300  0  wtrunc  0  0x0  # u8 loop rlwinm LayoutUIControl::SetPicturePane
+0x80646414  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806463a0
+0x80646448  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806463a0
+0x80646528  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806463a0
+0x8064655C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806463a0
+0x80646658  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806465e0
+0x80646694  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806465e0
+0x806466AC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806465e0
+0x806466C8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806465e0
+0x80646700  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806465e0
+0x80699D00  0  wtrunc  0  0x0  # u8 loop rlwinm Effects::Player::UpdateJumpSmokeEffects
+0x80699D10  0  wtrunc  0  0x0  # u8 loop rlwinm Effects::Player::UpdateJumpSmokeEffects
+0x80699D4C  0  wtrunc  0  0x0  # u8 loop rlwinm Effects::Player::UpdateJumpSmokeEffects
+0x8069A698  0  wtrunc  0  0x0  # u8 loop rlwinm Effects::Player::UpdateJumpSmokeEffects
+0x8069A6C4  0  wtrunc  0  0x0  # u8 loop rlwinm Effects::Player::UpdateJumpSmokeEffects
+0x806BED3C  0  wtrunc  0  0x0  # u8 loop rlwinm Objects::CowGroup::__ct
+0x806BEF50  0  wtrunc  0  0x0  # u8 loop scale2 Objects::CowGroup::__ct
+0x806BEF78  0  wtrunc  0  0x0  # u8 loop rlwinm Objects::CowGroup::__ct
+0x806BF038  0  wtrunc  0  0x0  # u8 loop scale2 Objects::CowGroup::OnStart
+0x806BF054  0  wtrunc  0  0x0  # u8 loop rlwinm Objects::CowGroup::OnStart
+0x806BF094  0  wtrunc  0  0x0  # u8 loop scale2 Objects::CowGroup::Update
+0x806BF0F4  0  wtrunc  0  0x0  # u8 loop rlwinm Objects::CowGroup::Update
+0x806C59C4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806c571c
+0x806C59F4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806c571c
+0x806C5A08  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806c571c
+0x806C6408  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806c63b0
+0x806C641C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806c63b0
+0x806C646C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806c63b0
+0x806C647C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806c63b0
+0x806C64A4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806c63b0
+0x806C64CC  0  wtrunc  0  0x0  # u8 loop scale2 0x806c63b0
+0x806C669C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806c63b0
+0x806CA3F4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806ca2f0
+0x806CA400  0  wtrunc  0  0x0  # u8 loop scale2 0x806ca2f0
+0x806CA45C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806ca2f0
+0x806CA4C8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806ca2f0
+0x806CA530  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806ca2f0
+0x806CA7A0  0  wtrunc  0  0x0  # u8 loop scale2 0x806ca72c
+0x806CA820  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806ca72c
+0x806CA840  0  wtrunc  0  0x0  # u8 loop scale2 0x806ca72c
+0x806CA880  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806ca72c
+0x806CA90C  0  wtrunc  0  0x0  # u8 loop scale2 0x806ca8e0
+0x806CA94C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806ca8e0
+0x806D5CD4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806d5c74
+0x806D5D08  0  wtrunc  0  0x0  # u8 loop scale2 0x806d5c74
+0x806D5D18  0  wtrunc  0  0x0  # u8 loop scale2 0x806d5c74
+0x806D5D28  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806d5c74
+0x806D5D7C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806d5d4c
+0x806D5D94  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806d5d4c
+0x806D5DF4  0  wtrunc  0  0x0  # u8 loop scale2 0x806d5d4c
+0x806D5E40  0  wtrunc  0  0x0  # u8 loop scale2 0x806d5d4c
+0x806D5E78  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806d5d4c
+0x806E4D24  0  wtrunc  0  0x0  # u8 loop scale2 Objects::Wanwan::OnStart
+0x806E4D2C  0  wtrunc  0  0x0  # u8 loop rlwinm Objects::Wanwan::OnStart
+0x806E4D44  0  wtrunc  0  0x0  # u8 loop rlwinm Objects::Wanwan::OnStart
+0x806E8074  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806e8014
+0x806E8080  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806e8014
+0x806E8148  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806e8014
+0x806E8158  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806e8014
+0x806E8180  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806e8014
+0x806E81A8  0  wtrunc  0  0x0  # u8 loop scale2 0x806e8014
+0x806E8304  0  wtrunc  0  0x0  # u8 loop rlwinm 0x806e8014
+0x806FA32C  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::PrepareStreams
+0x806FA330  0  wtrunc  0  0x0  # u8 loop scale2 Audio::StreamsMgr::PrepareStreams
+0x806FA360  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::PrepareStreams
+0x806FA390  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::PrepareStreams
+0x806FA394  0  wtrunc  0  0x0  # u8 loop scale2 Audio::StreamsMgr::PrepareStreams
+0x806FA3C8  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::PrepareStreams
+0x806FA454  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::Calc
+0x806FA490  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::Calc
+0x806FA4F4  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::Calc
+0x806FA520  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::Calc
+0x806FA550  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::Calc
+0x806FA580  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::StreamsMgr::Calc
+0x806FCD00  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceAmbienceMgr::PlayGlobalSound
+0x806FCD18  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceAmbienceMgr::PlayGlobalSound
+0x80710AF8  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceMgr::Init
+0x80710B18  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceMgr::Init
+0x80710E3C  0  wtrunc  0  0x0  # u8 loop scale2 Audio::RaceMgr::Calc
+0x80710E54  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceMgr::Calc
+0x807113E8  0  wtrunc  0  0x0  # u8 loop scale2 0x80711390
+0x80711400  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80711390
+0x80711598  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceMgr::UpdateLocalPlayerParams
+0x807115A8  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceMgr::UpdateLocalPlayerParams
+0x807115BC  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceMgr::UpdateLocalPlayerParams
+0x807115E0  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceMgr::UpdateLocalPlayerParams
+0x807115FC  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceMgr::UpdateLocalPlayerParams
+0x8071161C  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::RaceMgr::UpdateLocalPlayerParams
+0x8071182C  0  wtrunc  0  0x0  # u8 loop scale2 0x80711814
+0x80711844  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80711814
+0x80718FB4  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::IsPlayerAheadOfOtherLocal
+0x80718FC4  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::IsPlayerAheadOfOtherLocal
+0x80718FEC  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::IsPlayerAheadOfOtherLocal
+0x80719004  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::IsPlayerAheadOfOtherLocal
+0x80719020  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::IsPlayerAheadOfOtherLocal
+0x807190F8  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::ApplyTrigger
+0x80719108  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::ApplyTrigger
+0x80719130  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::ApplyTrigger
+0x80719148  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::ApplyTrigger
+0x80719164  0  wtrunc  0  0x0  # u8 loop rlwinm Audio::SoundTriggerMgr::ApplyTrigger
+0x8071E508  0  wtrunc  0  0x0  # u8 loop rlwinm Lakitu::Manager::CreatePlayers
+0x8071E55C  0  wtrunc  0  0x0  # u8 loop rlwinm Lakitu::Manager::CreatePlayers
+0x8071E618  0  wtrunc  0  0x0  # u8 loop rlwinm Lakitu::Manager::CreatePlayers
+0x80739C00  0  wtrunc  0  0x0  # u8 loop rlwinm AiHolder_getBestPreviousScore
+0x80739C4C  0  wtrunc  0  0x0  # u8 loop rlwinm AiHolder_getBestPreviousScore
+0x8073D474  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8073d3b4
+0x8073D4BC  0  wtrunc  0  0x0  # u8 loop scale2 0x8073d3b4
+0x8073D4D4  0  wtrunc  0  0x0  # u8 loop scale2 0x8073d3b4
+0x8073D4F0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8073d3b4
+0x8073E254  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8073e1cc
+0x8073E270  0  wtrunc  0  0x0  # u8 loop scale2 0x8073e1cc
+0x8073E284  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8073e1cc
+0x8078CCE8  0  wtrunc  0  0x0  # u8 loop scale2 DriverMgr::__ct
+0x8078CCEC  0  wtrunc  0  0x0  # u8 loop rlwinm DriverMgr::__ct
+0x8078CD08  0  wtrunc  0  0x0  # u8 loop rlwinm DriverMgr::__ct
+0x8078D934  0  wtrunc  0  0x0  # u8 loop scale2 DriverMgr::Update
+0x8078D94C  0  wtrunc  0  0x0  # u8 loop rlwinm DriverMgr::Update
+0x8078D960  0  wtrunc  0  0x0  # u8 loop rlwinm DriverMgr::Update
+0x807993CC  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Manager::__ct
+0x807993E8  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Manager::__ct
+0x8079993C  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Manager::Update
+0x80799958  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Manager::Update
+0x80799AEC  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Manager::UpdatePlayers
+0x80799B08  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Manager::UpdatePlayers
+0x8079A688  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Manager::GetHeldCount
+0x8079A6AC  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Manager::GetHeldCount
+0x8079A728  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8079a6d0
+0x8079A74C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8079a6d0
+0x807A4E74  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjBomb::Update
+0x807A4E80  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjBomb::Update
+0x807AC250  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC26C  0  wtrunc  0  0x0  # u8 loop scale2 Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC2C0  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC308  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC37C  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC3C8  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC3E4  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC410  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC460  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807AC478  0  wtrunc  0  0x0  # u8 loop rlwinm Item::ObjKouraTogezo::CalcTargetedPlayerId
+0x807B3C40  0  wtrunc  0  0x0  # u8 loop rlwinm 0x807b3bac
+0x807B3C5C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x807b3bac
+0x807B8B88  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8BFC  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8C28  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8CA8  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8AF4  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8CB8  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8D7C  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8DF0  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8E1C  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8E9C  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8CE8  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8EAC  0  wtrunc  0  0x0  # u8 loop rlwinm Player_UpdateItemPoint
+0x807B8FC0  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Point_update2
+0x807B9034  0  wtrunc  0  0x0  # u8 loop rlwinm Item::Point_update2
+0x807B95C0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x807b91e4
+0x807B95D8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x807b91e4
+0x807B96E0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x807b91e4
+0x807B97B4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x807b91e4
+0x807B97CC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x807b91e4
+0x807B9910  0  wtrunc  0  0x0  # u8 loop rlwinm 0x807b91e4
+0x807E30F8  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuCharacterSelect::OnUpdate
+0x807E3124  0  wtrunc  0  0x0  # u8 loop scale2 CtrlMenuCharacterSelect::OnUpdate
+0x807E31A0  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuCharacterSelect::OnUpdate
+0x807E31D0  0  wtrunc  0  0x0  # u8 loop scale2 CtrlMenuCharacterSelect::OnUpdate
+0x807E32B8  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuCharacterSelect::OnUpdate
+0x807E32EC  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuCharacterSelect::OnUpdate
+0x807EA02C  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuTeamConfirmTeam::InitSelf
+0x807EA06C  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuTeamConfirmTeam::InitSelf
+0x807EA08C  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuTeamConfirmTeam::InitSelf
+0x807EA0AC  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuTeamConfirmTeam::InitSelf
+0x807EA138  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuTeamConfirmTeam::InitSelf
+0x807EA14C  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuTeamConfirmTeam::InitSelf
+0x807EA198  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuTeamConfirmTeam::InitSelf
+0x807EA1D0  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuTeamConfirmTeam::InitSelf
+0x807EA21C  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlMenuTeamConfirmTeam::InitSelf
+0x807F15B0  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F15C4  0  wtrunc  0  0x0  # u8 loop scale2 RaceBalloons::Update
+0x807F1618  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F1650  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F1744  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F188C  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F18E0  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F1948  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F1978  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F19CC  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F1A34  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F1A74  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F1B44  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F1B50  0  wtrunc  0  0x0  # u8 loop rlwinm RaceBalloons::Update
+0x807F6A64  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlRaceResultTeam::InitSelf
+0x807F6B38  0  wtrunc  0  0x0  # u8 loop scale2 CtrlRaceResultTeam::InitSelf
+0x807F6BD0  0  wtrunc  0  0x0  # u8 loop rlwinm CtrlRaceResultTeam::InitSelf
+0x808305A0  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModelMgr::__ct
+0x80830698  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModelMgr::__ct
+0x808306B8  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModelMgr::__ct
+0x808306E4  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModelMgr::__ct
+0x80830768  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80830748
+0x8083078C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80830748
+0x808307E0  0  wtrunc  0  0x0  # u8 loop scale2 MenuDriverModel::Update
+0x8083080C  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModel::Update
+0x80830860  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModel::Update
+0x808308B0  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModel::Update
+0x808308C4  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModel::Update
+0x808308F4  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModel::Update
+0x80830914  0  wtrunc  0  0x0  # u8 loop scale2 MenuDriverModel::Update
+0x80830A2C  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModel::Update
+0x80830AAC  0  wtrunc  0  0x0  # u8 loop scale2 MenuDriverModel::Draw
+0x80830ACC  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModel::Draw
+0x80830B08  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModel::Draw
+0x80830B40  0  wtrunc  0  0x0  # u8 loop rlwinm MenuDriverModel::Draw
+0x808327A0  0  wtrunc  0  0x0  # u8 loop scale4 MenuKartModel::Update
+0x808327E4  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModel::Update
+0x80832E40  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832E58  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832E8C  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832EB0  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832ED4  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832F18  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832F4C  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832D6C  0  wtrunc  0  0x0  # u8 loop scale4 MenuKartModelMgr::Load
+0x80832D8C  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832DD4  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832DEC  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832E28  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832E7C  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832E9C  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832EE4  0  wtrunc  0  0x0  # u8 loop scale4 MenuKartModelMgr::Load
+0x80832F64  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832F78  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Load
+0x80832FCC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80832f98
+0x80832FE8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80832f98
+0x80832FB0  0  wtrunc  0  0x0  # u8 loop scale4 0x80832f98
+0x80832FFC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80832f98
+0x80833048  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Update
+0x808330D4  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Update
+0x8083302C  0  wtrunc  0  0x0  # u8 loop scale4 MenuKartModelMgr::Update
+0x808330E8  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Update
+0x80833100  0  wtrunc  0  0x0  # u8 loop scale4 MenuKartModelMgr::Update
+0x8083313C  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Update
+0x80833174  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Update
+0x808331EC  0  wtrunc  0  0x0  # u8 loop scale4 MenuKartModelMgr::Draw
+0x8083320C  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Draw
+0x80833268  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Draw
+0x808332B0  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::SetKartModel
+0x808332D8  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::SetKartModel
+0x80833334  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Reset
+0x80833380  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::Reset
+0x808333E4  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::ToggleVisible
+0x80833418  0  wtrunc  0  0x0  # u8 loop rlwinm MenuKartModelMgr::ToggleVisible
+0x80836668  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::GetPosition
+0x808366B4  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::GetPosition
+0x80836734  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::SetPositionAndScale
+0x8083675C  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::SetPositionAndScale
+0x80836774  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::SetPositionAndScale
+0x8083679C  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::SetPositionAndScale
+0x80836840  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::SetPositionAndScale(translation)
+0x80836868  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::SetPositionAndScale(translation)
+0x80836880  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::SetPositionAndScale(translation)
+0x808368A8  0  wtrunc  0  0x0  # u8 loop rlwinm ObjectCollisionPolyhedra::SetPositionAndScale(translation)
+0x8083ADC0  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::BattleKartSelect::Func_8083ad54
+0x8083AF10  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::BattleKartSelect::Func_8083ad54
+0x8083ED78  0  wtrunc  0  0x0  # u8 loop scale2 Pages::CharacterSelect::8083ec28
+0x8083ED9C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::CharacterSelect::8083ec28
+0x808474D4  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::KartSelect::8084745c
+0x80847564  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::KartSelect::8084745c
+0x8084B94C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::MultiDriftSelect::OnResume
+0x8084B95C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::MultiDriftSelect::OnResume
+0x8084CD74  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::MultiTeamSelect::OnResume
+0x8084CD80  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::MultiTeamSelect::OnResume
+0x8084CDCC  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::MultiTeamSelect::OnResume
+0x8084F524  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::SinglePlayer::OnButtonClick
+0x8084F548  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::SinglePlayer::OnButtonClick
+0x80850080  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::VSTeamsView::AssignTeams
+0x808500B4  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::VSTeamsView::AssignTeams
+0x80855990  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TTSplits::OnInit
+0x808559AC  0  wtrunc  0  0x0  # u8 loop scale2 Pages::TTSplits::OnInit
+0x808559B4  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TTSplits::OnInit
+0x808559CC  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TTSplits::OnInit
+0x80855A1C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TTSplits::OnInit
+0x80855B80  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TTSplits::BeforeEntranceAnimations
+0x80855BE4  0  wtrunc  0  0x0  # u8 loop scale2 Pages::TTSplits::BeforeEntranceAnimations
+0x80855C18  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TTSplits::BeforeEntranceAnimations
+0x80856E0C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::BeforeControlUpdate
+0x80856ED8  0  wtrunc  0  0x0  # u8 loop scale1 Pages::RaceHUD::BeforeControlUpdate
+0x80856F24  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::BeforeControlUpdate
+0x80856F70  0  wtrunc  0  0x0  # u8 loop scale2 Pages::RaceHUD::BeforeControlUpdate
+0x80857004  0  wtrunc  0  0x0  # u8 loop scale2 Pages::RaceHUD::BeforeControlUpdate
+0x808570B0  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::BeforeControlUpdate
+0x808572B0  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::BeforeControlUpdate
+0x8085750C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::AfterControlUpdate
+0x80857524  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::AfterControlUpdate
+0x808576A4  0  wtrunc  0  0x0  # u8 loop scale1 Pages::RaceHUD::AfterControlUpdate
+0x80857714  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::AfterControlUpdate
+0x80857948  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::AfterControlUpdate
+0x8085795C  0  wtrunc  0  0x0  # u8 loop scale1 Pages::RaceHUD::AfterControlUpdate
+0x80857988  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::AfterControlUpdate
+0x80857DD4  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857DE8  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857E48  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857E5C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857EBC  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857ED0  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857F30  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857F44  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857F9C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857FB0  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857FDC  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80857FE8  0  wtrunc  0  0x0  # u8 loop scale1 Pages::RaceHUD::InitCtrlRaceBase
+0x8085802C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80858080  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80858090  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x808580A4  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80858258  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80858270  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x808582C8  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x80858348  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::RaceHUD::InitCtrlRaceBase
+0x8085C48C  0  wtrunc  0  0x0  # u8 loop scale2 Pages::GPVSLeaderboardUpdate::OnInit
+0x8085C494  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::GPVSLeaderboardUpdate::OnInit
+0x8085C4C8  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::GPVSLeaderboardUpdate::OnInit
+0x8085CA80  0  wtrunc  0  0x0  # u8 loop scale2 Pages::GPVSLeaderboardTotal::OnInit
+0x8085CA88  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::GPVSLeaderboardTotal::OnInit
+0x8085CABC  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::GPVSLeaderboardTotal::OnInit
+0x8085CB1C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::GPVSLeaderboardTotal::FillRows
+0x8085CB70  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::GPVSLeaderboardTotal::FillRows
+0x8085CE24  0  wtrunc  0  0x0  # u8 loop scale2 Pages::WWLeaderboardUpdate::OnInit
+0x8085CE2C  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::WWLeaderboardUpdate::OnInit
+0x8085CE60  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::WWLeaderboardUpdate::OnInit
+0x8085D6A4  0  wtrunc  0  0x0  # u8 loop scale2 Pages::TTLeaderboard::OnInit
+0x8085D6AC  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TTLeaderboard::OnInit
+0x8085D6E0  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TTLeaderboard::OnInit
+0x8085E8BC  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TeamVSLeaderboardBase::CalcTeamScoreDiff
+0x8085E904  0  wtrunc  0  0x0  # u8 loop scale2 Pages::TeamVSLeaderboardBase::CalcTeamScoreDiff
+0x8085E974  0  wtrunc  0  0x0  # u8 loop scale2 Pages::TeamVSLeaderboardBase::CalcTeamScoreDiff
+0x8085E9AC  0  wtrunc  0  0x0  # u8 loop rlwinm Pages::TeamVSLeaderboardBase::CalcTeamScoreDiff
+0x808698D4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869884
+0x80869900  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869884
+0x80869918  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869884
+0x80869938  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869884
+0x80869940  0  wtrunc  0  0x0  # u8 loop scale3 0x80869884
+0x80869968  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869884
+0x80869A00  0  wtrunc  0  0x0  # u8 loop rlwinm 0x808699d8
+0x80869A2C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x808699d8
+0x80869A44  0  wtrunc  0  0x0  # u8 loop scale3 0x808699d8
+0x80869A74  0  wtrunc  0  0x0  # u8 loop rlwinm 0x808699d8
+0x80869B7C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869b2c
+0x80869BB4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869b2c
+0x80869BD0  0  wtrunc  0  0x0  # u8 loop scale2 0x80869b2c
+0x80869BE8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869b2c
+0x80869C20  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869b2c
+0x80869C68  0  wtrunc  0  0x0  # u8 loop scale3 0x80869c48
+0x80869C8C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869c48
+0x80869CA0  0  wtrunc  0  0x0  # u8 loop scale3 0x80869c48
+0x80869CC4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869c48
+0x80869CDC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869c48
+0x80869CF0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869c48
+0x80869EC0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869df4
+0x80869EDC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869df4
+0x80869F18  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869df4
+0x80869F34  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869df4
+0x80869F54  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869df4
+0x80869FB0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869df4
+0x8086A044  0  wtrunc  0  0x0  # u8 loop scale3 0x80869fd0
+0x8086A0AC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869fd0
+0x8086A064  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869fd0
+0x8086A0BC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80869fd0
+0x8086A16C  0  wtrunc  0  0x0  # u8 loop scale3 0x8086a0dc
+0x8086A224  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8086a0dc
+0x8086A198  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8086a0dc
+0x8086A1DC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8086a0dc
+0x8086A234  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8086a0dc
+0x8086CF78  0  wtrunc  0  0x0  # u8 loop scale2 0x8086cb9c
+0x8086CF9C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8086cb9c
+0x8086D608  0  wtrunc  0  0x0  # u8 loop scale2 0x8086cb9c
+0x8086D62C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8086cb9c
+0x80870178  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8086f8ec
+0x80870190  0  wtrunc  0  0x0  # u8 loop scale2 0x8086f8ec
+0x80870368  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8086f8ec
+0x808711F0  0  wtrunc  0  0x0  # u8 loop scale2 0x80871060
+0x80871214  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80871060
+0x80871EBC  0  wtrunc  0  0x0  # u8 loop scale2 0x80871bb0
+0x80871EE0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80871bb0
+0x8087250C  0  wtrunc  0  0x0  # u8 loop scale2 0x80872208
+0x80872530  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80872208
+0x80876250  0  wtrunc  0  0x0  # u8 loop scale2 0x80875d70
+0x80876274  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80875d70
+0x80876C50  0  wtrunc  0  0x0  # u8 loop scale2 0x80876964
+0x80876C74  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80876964
+0x80877DC8  0  wtrunc  0  0x0  # u8 loop scale2 0x80877be0
+0x80877DEC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80877be0
+0x80879230  0  wtrunc  0  0x0  # u8 loop scale2 0x8087889c
+0x80879254  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087889c
+0x8087998C  0  wtrunc  0  0x0  # u8 loop scale2 0x80879720
+0x808799B0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80879720
+0x8087AD4C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087a718
+0x8087AFC8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087a718
+0x8087B754  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087b4d0
+0x8087B7A0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087b4d0
+0x8087B7C4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087b4d0
+0x8087B7DC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087b4d0
+0x8087B7F0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087b4d0
+0x8087B80C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087b4d0
+0x8087B9AC  0  wtrunc  0  0x0  # u8 loop scale2 0x8087b4d0
+0x8087B9C0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087b4d0
+0x8087B9D8  0  wtrunc  0  0x0  # u8 loop scale2 0x8087b4d0
+0x8087B9EC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087b4d0
+0x8087BCD0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bacc
+0x8087BD30  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bacc
+0x8087BE60  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bacc
+0x8087BE68  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bacc
+0x8087BE90  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bacc
+0x8087BEEC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bacc
+0x8087BEF4  0  wtrunc  0  0x0  # u8 loop scale2 0x8087bacc
+0x8087BF18  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bacc
+0x8087BF8C  0  wtrunc  0  0x0  # u8 loop scale2 0x8087bacc
+0x8087BFB0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bacc
+0x8087C06C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C088  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C030  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C100  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C12C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C150  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C17C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C1A4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C200  0  wtrunc  0  0x0  # u8 loop scale2 0x8087bfe4
+0x8087C204  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C234  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C250  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C264  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C288  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C2AC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C364  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C3B8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C414  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C468  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C490  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C4A4  0  wtrunc  0  0x0  # u8 loop scale2 0x8087bfe4
+0x8087C4D0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C4E4  0  wtrunc  0  0x0  # u8 loop scale2 0x8087bfe4
+0x8087C510  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C52C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C540  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C558  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C56C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C5F0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C8DC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C908  0  wtrunc  0  0x0  # u8 loop scale2 0x8087bfe4
+0x8087C91C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C934  0  wtrunc  0  0x0  # u8 loop scale2 0x8087bfe4
+0x8087C948  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C964  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C9D4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087C9EC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087CA00  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087CA14  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087CA70  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087CA88  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087CA9C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087CAD0  0  wtrunc  0  0x0  # u8 loop scale2 0x8087bfe4
+0x8087CAE4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087bfe4
+0x8087CF54  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087CFA4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087CFCC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D054  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D144  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D0CC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D154  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D18C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D1D0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D224  0  wtrunc  0  0x0  # u8 loop scale2 0x8087ccf4
+0x8087D274  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D4C8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D51C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D730  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087D784  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087ccf4
+0x8087E4E0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E510  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E524  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E548  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E568  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E5CC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E5E0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E634  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E65C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E714  0  wtrunc  0  0x0  # u8 loop scale2 0x8087e468
+0x8087E738  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E878  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E98C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E9D4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EC44  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087E774  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EC5C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087ED4C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087ED60  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087ED78  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087ED8C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EDA0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EDB4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EDCC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EDF0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EC8C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EDC0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EE04  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EEA0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EEB8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EED0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EEFC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EE28  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EF10  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EF3C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EF54  0  wtrunc  0  0x0  # u8 loop scale2 0x8087e468
+0x8087EF78  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F074  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F0D0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F0E8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F174  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087EFA4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F188  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F19C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F248  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F270  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F714  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F760  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F7A0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F728  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F7B4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F99C  0  wtrunc  0  0x0  # u8 loop scale2 0x8087e468
+0x8087F9B4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F9F4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087FA08  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087F9CC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087FA1C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087FA78  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087FA8C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087FC64  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087FC7C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087FDFC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8087FE54  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x808800C4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x80880168  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x80880180  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x80880230  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x8088033C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x80880440  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x80880CE4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x80880D04  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x80881278  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x80881290  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8087e468
+0x80881A1C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80881C28  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80881C48  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80881C8C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80881CB4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80881CEC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80881E84  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80881F00  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x808820C8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x808820F8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x8088253C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882554  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x8088260C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882680  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x808826D8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x808827B0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x808827F0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882824  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882838  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882864  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x808828E8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882900  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882914  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882928  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882964  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882980  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x808829F0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882A08  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882A1C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882A30  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882AA8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882ABC  0  wtrunc  0  0x0  # u8 loop scale2 0x80881994
+0x80882AFC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882B14  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882B28  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80881994
+0x80882B7C  0  wtrunc  0  0x0  # u8 loop scale2 0x80882b58
+0x80882BBC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80882b58
+0x8088325C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883250
+0x80883294  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883250
+0x808832AC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883250
+0x80883314  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883250
+0x8088334C  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883328
+0x808833D0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883328
+0x808833E8  0  wtrunc  0  0x0  # u8 loop scale2 0x80883328
+0x80883408  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883328
+0x80883F50  0  wtrunc  0  0x0  # u8 loop scale2 0x80883b98
+0x80883F74  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883b98
+0x80884584  0  wtrunc  0  0x0  # u8 loop scale2 0x80883b98
+0x808845A8  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883b98
+0x8088555C  0  wtrunc  0  0x0  # u8 loop scale2 0x80883b98
+0x80885580  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883b98
+0x80885EA0  0  wtrunc  0  0x0  # u8 loop scale2 0x80883b98
+0x80885EC4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x80883b98
+0x8088774C  0  wtrunc  0  0x0  # u8 loop scale2 0x808873d0
+0x80887770  0  wtrunc  0  0x0  # u8 loop rlwinm 0x808873d0
+0x8088C814  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8088c5a0
+0x8088C9C0  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8088c5a0
+0x8088D2A4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8088d298
+0x8088D2BC  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8088d298
+0x8088D7E4  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8088d438
+0x8088D804  0  wtrunc  0  0x0  # u8 loop rlwinm 0x8088d438
+# Effects::Sub9d8 ctor (0x8067DD58, racers-1024): the race count and rank[i] = order[i] = i of the
+# kart order by distance (runtime/src/hle/effects_order.cpp runs Update past 255 racers).
+0x8067DD80  0  wbyte  0  0x0  # count lbz 0x24 Effects::Sub9d8 ctor
+0x8067DDD4  0  wbyte  0  0x0  # id stbx  Effects::Sub9d8 ctor (rank)
+0x8067DDDC  0  wbyte  0  0x0  # id stbx  Effects::Sub9d8 ctor (order)
+# Racer values past 255 at byte extracts that are no loop counters (r1k-300x trunc traces,
+# gen_trunc_sites.py, racers-1024): u8 racer ids and counts the game cuts when it passes them to a
+# function or uses them as an index (DriverController::Load files player 256 as player 0). The
+# baseline r1k-255t (255 racers) lists the cuts of values that are no racer values; they are left out.
+0x80536164  0  wtrunc  0  0x0  # racer rlwinm GMDataVS::CanRaceEnd
+0x80536544  0  wtrunc  0  0x0  # racer scale2 Raceinfo::GetInitialPhysicsValues::case_0 (players[racer]; 512 trace)
+0x8053657C  0  wtrunc  0  0x0  # racer rlwinm Raceinfo::GetInitialPhysicsValues::case_0
+0x805540B8  0  wtrunc  0  0x0  # racer rlwinm RaceScene::OnEnter
+0x80567EC4  0  wtrunc  0  0x0  # racer rlwinm Kart::Damage::ApplySpinDamage
+0x80567EF8  0  wtrunc  0  0x0  # racer scale2 Kart::Damage::ApplySpinDamage
+0x80568150  0  wtrunc  0  0x0  # racer rlwinm Kart::Damage::ApplyPOWDamage
+0x80568760  0  wtrunc  0  0x0  # racer rlwinm Kart::Damage::ApplyStarDamage
+0x80568A28  0  wtrunc  0  0x0  # racer scale2 Kart::Damage::ApplyKnockback
+0x80569870  0  wtrunc  0  0x0  # racer rlwinm Kart::Damage::ApplyMegaDamage
+0x8056FA2C  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x8056FA50  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x8056FA5C  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x8056FA74  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x8056FA98  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x8056FCE8  0  wtrunc  0  0x0  # racer scale2 Kart::Collision::CheckKartCollision
+0x8056FD0C  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x80570E2C  0  wtrunc  0  0x0  # racer rlwinm 0x80570da8
+0x80570E30  0  wtrunc  0  0x0  # racer rlwinm 0x80570da8
+0x805725A0  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckItemCollision
+0x80572D1C  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::UpdateCollisions
+0x80573B58  0  wtrunc  0  0x0  # racer scale2 Kart::Collision::ActivateOOB
+0x80573BAC  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::ActivateOOB
+0x80576B50  0  wtrunc  0  0x0  # racer rlwinm Kart::BRRESHandle::__ct
+0x80578928  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::Update
+0x80579C80  0  wtrunc  0  0x0  # racer scale2 0x80579a50
+0x80581178  0  wtrunc  0  0x0  # racer scale2 0x805810a8
+0x805811F8  0  wtrunc  0  0x0  # racer scale2 0x805810a8
+0x80581CD0  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::SomethingRespawnBoost
+0x80581EF0  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::SomethingRespawnBoost
+0x80582150  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::ApplyStartBoost
+0x805821EC  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::ApplyStartBoost
+0x80582230  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::ApplyStartBoost
+0x80584364  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::DoRespawn
+0x80584384  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::DoRespawn
+0x805843CC  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::DoRespawn
+0x80584428  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::DoRespawn
+0x80584510  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::DoRespawn
+0x8058454C  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::DoRespawn
+0x805845F0  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::DoRespawn
+0x80586FEC  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::UpdateSlipStream
+0x8058707C  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::UpdateSlipStream
+0x80587088  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::UpdateSlipStream
+0x8058E204  0  wtrunc  0  0x0  # racer rlwinm Kart::Player::InitSub
+0x8058EE74  0  wtrunc  0  0x0  # racer rlwinm Kart::Player::SetStartPosition
+0x80592FD0  0  wtrunc  0  0x0  # racer rlwinm Kart::Values::__ct
+0x805967B4  0  wtrunc  0  0x0  # racer scale2 Kart::Sub::Update
+0x80596874  0  wtrunc  0  0x0  # racer scale2 Kart::Sub::Update
+0x805968AC  0  wtrunc  0  0x0  # racer rlwinm Kart::Sub::Update
+0x805998A8  0  wtrunc  0  0x0  # racer rlwinm WheelPhysics::UpdateCollision
+0x8067CAB4  0  wtrunc  0  0x0  # racer rlwinm Effects::Mgr::InitRace
+0x8067CE9C  0  wtrunc  0  0x0  # racer rlwinm Effects::Mgr::UpdatePlayersVisibility
+0x80707598  0  wtrunc  0  0x0  # racer rlwinm Audio::KartActor::Link
+0x807075AC  0  wtrunc  0  0x0  # racer rlwinm Audio::KartActor::Link
+0x8070B278  0  wtrunc  0  0x0  # racer scale2 Audio::KartActor::UpdateLapSounds
+0x8070B298  0  wtrunc  0  0x0  # racer scale2 Audio::KartActor::UpdateLapSounds
+0x8072625C  0  wtrunc  0  0x0  # racer rlwinm KartAIController::IsCPU
+0x807262A0  0  wtrunc  0  0x0  # racer rlwinm KartAIController::IsRealLocal
+0x8072634C  0  wtrunc  0  0x0  # racer rlwinm KartAIController::IsGhost
+0x80726B08  0  wtrunc  0  0x0  # racer rlwinm 0x80726ad8
+0x8072A244  0  wtrunc  0  0x0  # racer rlwinm AI::CPUDriving::InitEnemyRoute
+0x8072A7D0  0  wtrunc  0  0x0  # racer rlwinm 0x8072a7a0
+0x807305B0  0  wtrunc  0  0x0  # racer scale2 AI::CPUDrivingRace::InitEnemyRoute
+0x80730924  0  wtrunc  0  0x0  # racer rlwinm 0x807308dc
+0x80732614  0  wtrunc  0  0x0  # racer scale2 AI::Player::Init
+0x80732A3C  0  wtrunc  0  0x0  # racer scale2 AI::Player::UpdatePreRace
+0x80732C38  0  wtrunc  0  0x0  # racer scale2 AI::Player::UpdateAI::CPUDriving
+0x80733E50  0  wtrunc  0  0x0  # racer rlwinm 0x80733e24
+0x80733EAC  0  wtrunc  0  0x0  # racer rlwinm 0x80733e24
+0x80734088  0  wtrunc  0  0x0  # racer rlwinm 0x80734064
+0x80734380  0  wtrunc  0  0x0  # racer rlwinm 0x807342f8
+0x80734488  0  wtrunc  0  0x0  # racer rlwinm 0x80734400
+0x807348F0  0  wtrunc  0  0x0  # racer scale2 0x807348c0
+0x80734980  0  wtrunc  0  0x0  # racer rlwinm 0x807348c0
+0x80734AA0  0  wtrunc  0  0x0  # racer rlwinm 0x80734a70
+0x80734B64  0  wtrunc  0  0x0  # racer rlwinm 0x80734b40
+0x80734C9C  0  wtrunc  0  0x0  # racer rlwinm 0x80734c74
+0x80734D60  0  wtrunc  0  0x0  # racer rlwinm 0x80734c74
+0x80734E50  0  wtrunc  0  0x0  # racer rlwinm 0x80734e0c
+0x80734F08  0  wtrunc  0  0x0  # racer rlwinm 0x80734ee4
+0x80735030  0  wtrunc  0  0x0  # racer rlwinm 0x80734ee4
+0x80736CC8  0  wtrunc  0  0x0  # racer scale2 AI::Character::vf_0x94
+0x80736CE8  0  wtrunc  0  0x0  # racer scale2 AI::Character::vf_0x94
+0x80739258  0  wtrunc  0  0x0  # racer rlwinm AI::Manager::AddKartAIController
+0x80739BF8  0  wtrunc  0  0x0  # racer rlwinm AiHolder_getBestPreviousScore
+0x8073EEE4  0  wtrunc  0  0x0  # racer scale2 AI::ParamActionCalculator::CalcStartBoost
+0x8073F0A4  0  wtrunc  0  0x0  # racer scale2 AI::ParamActionCalculator::CalcGotMT
+0x8073F144  0  wtrunc  0  0x0  # racer scale2 AI::ParamActionCalculator::CalcGotTrick
+0x8073F2DC  0  wtrunc  0  0x0  # racer scale2 AI::ParamActionCalculator::CalcGotParamAction7
+0x8073F464  0  wtrunc  0  0x0  # racer scale2 0x8073f43c
+0x80742280  0  wtrunc  0  0x0  # racer scale2 0x807421fc
+0x80744008  0  wtrunc  0  0x0  # racer scale2 0x80743fb8
+0x8078DD00  0  wtrunc  0  0x0  # racer rlwinm 0x8078dc6c
+0x80798CDC  0  wtrunc  0  0x0  # racer rlwinm Item::Player::DecideItem
+0x807B1DE4  0  wtrunc  0  0x0  # racer scale2 Item::PowMgr::DeployPow
+0x807B2130  0  wtrunc  0  0x0  # racer rlwinm Item::PowMgr::CreateShockwave
+0x807B21A4  0  wtrunc  0  0x0  # racer scale2 Item::PowMgr::CreateShockwave
+0x807B3870  0  wtrunc  0  0x0  # racer scale2 0x807b381c
+0x807B7CBC  0  wtrunc  0  0x0  # racer rlwinm Item::ObjThunder::ApplyToPlayers
+0x807C8794  0  wtrunc  0  0x0  # racer rlwinm DriverController::Load
+0x807C87B0  0  wtrunc  0  0x0  # racer rlwinm DriverController::Load
+0x807C887C  0  wtrunc  0  0x0  # racer rlwinm DriverController::Load
+0x807C93C0  0  wtrunc  0  0x0  # racer rlwinm DriverController::Load
+0x807C7938  0  wtrunc  0  0x0  # racer rlwinm DriverController::LoadModels (a Mii's head; by hand)
+0x807C794C  0  wtrunc  0  0x0  # racer rlwinm DriverController::LoadModels (a Mii's head; by hand)
+0x807DBE7C  0  wtrunc  0  0x0  # racer rlwinm MiiHeadsModel::__ct, its menu player slot (by hand)
+0x807DBF30  0  wtrunc  0  0x0  # racer rlwinm MiiHeadsModel::__ct, its menu player slot (by hand)
+0x807DBF90  0  wtrunc  0  0x0  # racer rlwinm MiiHeadsModel 0x807dbf7c, its menu player slot (by hand)
+0x807CC514  0  wtrunc  0  0x0  # racer scale2 0x807cc174
+0x807CC6E4  0  wtrunc  0  0x0  # racer scale2 0x807cc174
+0x807CC8CC  0  wtrunc  0  0x0  # racer scale2 0x807cc174
+0x807CC97C  0  wtrunc  0  0x0  # racer scale2 0x807cc174
+0x807EAE1C  0  wtrunc  0  0x0  # racer rlwinm CtrlRace2DMapCharacer::Load
+0x807F0C44  0  wtrunc  0  0x0  # racer rlwinm CtrlRaceNameBalloon::OnUpdate
+0x807F0D04  0  wtrunc  0  0x0  # racer rlwinm CtrlRaceNameBalloon::OnUpdate
+0x80863B60  0  wtrunc  0  0x0  # racer rlwinm Audio::CharacterActor::Link
+# 512-racer trace (r1k-512a, w7). Race end: Raceinfo::EndPlayerRace counts finished racers in a
+# u8 at Raceinfo +0x1C and hands GMData::vf_0x24 (0x80533C34) the finished count and the racer
+# count cut to bytes; vf_0x24 runs the step that times the racers still out (vf_0xC) only while
+# finished < count, so at 512 racers (count byte 0) the 335 racers still racing got no time.
+0x80533C8C  0  wbyte  0  0x0  # count lbz 0x1C Raceinfo::EndPlayerRace (finished racers)
+0x80533C94  0  wbyte  0  0x0  # count stb 0x1C Raceinfo::EndPlayerRace (finished racers)
+0x80533D44  0  wtrunc  0  0x0  # count rlwinm Raceinfo::EndPlayerRace (finished count to vf_0x24)
+0x80533D4C  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::EndPlayerRace (racer count to vf_0x24)
+# Items: the owner's place (RaceinfoPlayer +0x20), place - 1 and the racer count of the target
+# choice next to the wbyte loads the 300-racer trace found there.
+0x807AA76C  0  wbyte  0  0x0  # place lbz 0x20 Item::ObjKouraRed::SetInitialPosition
+0x807AA774  0  wtrunc  0  0x0  # place rlwinm Item::ObjKouraRed::SetInitialPosition (place - 1)
+0x807AA784  0  wbyte  0  0x0  # count lbz 0x0 Item::ObjKouraRed::SetInitialPosition
+0x807AAEC8  0  wbyte  0  0x0  # place lbz 0x20 0x807aae78
+0x807AAED0  0  wtrunc  0  0x0  # place rlwinm 0x807aae78 (place - 1)
+0x807AAEE0  0  wbyte  0  0x0  # count lbz 0x0 0x807aae78
+0x807AC41C  0  wbyte  0  0x0  # id lbz -0x1 Item::ObjKouraTogezo::CalcTargetedPlayerId (racer at a place)
+0x807B389C  0  wbyte  0  0x0  # place lbz 0x20 0x807b381c
+# Racer ids the 512-racer trace saw cut (gen_trunc_sites.py r1k-255t r1k-512a), less
+# nw4r::math::MTX34RotXYZFIdx 0x80085A0C (an angle index) and the battle-only 0x8073B83C and
+# 0x8073C610 (racers-1024.md, known limits).
+0x80535EF8  0  wtrunc  0  0x0  # racer scale2 GMData::GetJGPTHolder
+0x805361CC  0  wtrunc  0  0x0  # racer rlwinm GMDataVS::CanRaceEnd
+0x805686A4  0  wtrunc  0  0x0  # racer rlwinm Kart::Damage::ApplyShellFIBDamage
+0x805691D0  0  wtrunc  0  0x0  # racer rlwinm Kart::Damage::ApplyLaunchDamage
+0x805727D0  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckItemCollision
+0x80572A98  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckItemCollision
+0x80572ACC  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckItemCollision
+0x805731F8  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::HandleMushroomCollision
+0x80573324  0  wtrunc  0  0x0  # racer scale2 Kart::Collision::HandleFibCollision
+0x80578FE8  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::Update
+0x80579084  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::Update
+0x80580608  0  wtrunc  0  0x0  # racer scale2 0x805805ec
+0x805808D4  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::ApplyShockEffect
+0x8058135C  0  wtrunc  0  0x0  # racer scale2 0x805810a8
+0x805830B8  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::ReleaseMT
+0x80583158  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::ReleaseMT
+0x80732F50  0  wtrunc  0  0x0  # racer scale2 AI::Player::UpdatePostRaceDriving
+0x8073F018  0  wtrunc  0  0x0  # racer scale2 AI::ParamActionCalculator::CalcGotDrift
+0x8078DB9C  0  wtrunc  0  0x0  # racer rlwinm 0x8078db10
+0x8078DBB4  0  wtrunc  0  0x0  # racer rlwinm 0x8078db10
+0x807987A4  0  wtrunc  0  0x0  # racer scale2 0x80798728
+0x8079A5B8  0  wtrunc  0  0x0  # racer rlwinm 0x8079a578
+0x807A154C  0  wtrunc  0  0x0  # racer rlwinm Item::Obj::CheckKartCollision
+0x807A3830  0  wtrunc  0  0x0  # racer rlwinm Item::Obj::OnPlayerCollision
+0x807A984C  0  wtrunc  0  0x0  # racer rlwinm Item::GessoMgr::ApplyBlooper
+0x807AA7B4  0  wtrunc  0  0x0  # racer rlwinm Item::ObjKouraRed::SetInitialPosition
+0x807AA9AC  0  wtrunc  0  0x0  # racer rlwinm Item::ObjKouraRed::Update
+0x807AA9FC  0  wtrunc  0  0x0  # racer rlwinm Item::ObjKouraRed::Update
+0x807AAF1C  0  wtrunc  0  0x0  # racer rlwinm 0x807aae78
+0x807BB618  0  wtrunc  0  0x0  # racer rlwinm Item::SlotData::DecideItem
+0x807F096C  0  wtrunc  0  0x0  # racer scale2 CtrlRaceNameBalloon::OnUpdate
+0x807F0BCC  0  wtrunc  0  0x0  # racer rlwinm CtrlRaceNameBalloon::OnUpdate
+0x807F1EA8  0  wtrunc  0  0x0  # racer rlwinm RaceBalloons::OnItemObjTargeting
+0x807F265C  0  wtrunc  0  0x0  # racer rlwinm CtrlRaceItemBalloon::OnUpdate
+0x807F267C  0  wtrunc  0  0x0  # racer rlwinm CtrlRaceItemBalloon::OnUpdate
+0x807F2A04  0  wtrunc  0  0x0  # racer rlwinm CtrlRaceItemBalloon::OnUpdate
+0x807F2A24  0  wtrunc  0  0x0  # racer rlwinm CtrlRaceItemBalloon::OnUpdate
+0x8081F620  0  wtrunc  0  0x0  # racer scale2 ObjectCollidable::OnWallCollision
+0x80828D3C  0  wtrunc  0  0x0  # racer rlwinm Objects::Itembox::OnCollision
+0x80828DE0  0  wtrunc  0  0x0  # racer scale2 Objects::Itembox::OnCollision
+# 512-racer trace of w8 (r1k-512b). GMData::UpdateLocalPlayer (vtable +0xC, run at the end of a
+# race) ends the race of every racer still out, with an estimated time, in a loop up to the racer
+# count read as a byte: at 512 racers it ran 0 times and 382 racers kept no time.
+0x80535E58  0  wbyte  0  0x0  # count lbz 0x24 GMData::UpdateLocalPlayer (racers still out at the end)
+0x807B7B94  0  wbyte  0  0x0  # id lbz 0x18 Item::Player::UseThunder (the user, spared by its lightning)
+# Stores of 12 (no racer) over a field that may keep a racer past 255: a plain store keeps the
+# old value when its low byte is 12 (268, 524, 780).
+0x8079E58C  0  wbyte  0  0x0  # id stb 0x6d Item::Obj::Spawn (hit by: none)
+0x807A5C18  0  wbyte  0  0x0  # id stb 0x1e4 Item::ObjBomb::SpawnModel (none)
+0x807AF290  0  wbyte  0  0x0  # id stb 0x1a4 0x807af234 (none)
+# The blue shell's target racer, a u8 at ObjKouraTogezo +0x2EC (12: none), stored from
+# CalcTargetedPlayerId: every store and load of it.
+0x807ABFA8  0  wbyte  0  0x0  # id stb 0x2ec Item::ObjKouraTogezo::SpawnModel
+0x807AC564  0  wbyte  0  0x0  # id stb 0x2ec Item::ObjKouraTogezo::Reset
+0x807AC684  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::SetInitialPosition
+0x807AC760  0  wbyte  0  0x0  # id stb 0x2ec Item::ObjKouraTogezo::SetInitialPosition
+0x807AD408  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::Update
+0x807AD430  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::Update
+0x807AD4BC  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::Update
+0x807AD4EC  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::Update
+0x807AD618  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::UpdateRouteFlying
+0x807AD654  0  wbyte  0  0x0  # id stb 0x2ec Item::ObjKouraTogezo::UpdateRouteFlying
+0x807AD66C  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::UpdateRouteFlying
+0x807AD6BC  0  wbyte  0  0x0  # id stb 0x2ec Item::ObjKouraTogezo::UpdateRouteFlying
+0x807AD6C8  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::UpdateRouteFlying
+0x807AD744  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::UpdateRouteFlying
+0x807AD79C  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::UpdateRouteFlying
+0x807AE730  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::vf_0x30
+0x807AE82C  0  wtrunc  0  0x0  # racer rlwinm Item::ObjKouraTogezo::vf_0x30 (target)
+0x807AE830  0  wbyte  0  0x0  # id stb 0x2ec Item::ObjKouraTogezo::vf_0x30
+0x807AE90C  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::GetTargetedPlayerId
+0x807AE998  0  wbyte  0  0x0  # id lbz 0x2ec Item::ObjKouraTogezo::GetTargetedPlayerId
+# Racer ids the w8 512-racer trace saw cut (gen_trunc_sites.py r1k-255t r1k-512b), less the
+# battle-only 0x8073B83C and 0x8073C610.
+0x8056906C  0  wtrunc  0  0x0  # racer rlwinm Kart::Damage::ApplyBulletDamage
+# Team flag (race scenario flags & 2, set for these checks with team hits off, teams.cpp): racer id ->
+# player slot (+0xF4, its team). Past 255 the hit of a teammate was decided by racer id & 0xFF's team.
+0x8056FD7C  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision (team)
+0x8056FD9C  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision (team)
+0x80572640  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckItemCollision (team)
+0x805732B8  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::HandleFibCollision (team)
+0x8056FED0  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x8056FF5C  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x80570090  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x8057022C  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x80570428  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x805705B8  0  wtrunc  0  0x0  # racer rlwinm Kart::Collision::CheckKartCollision
+0x8057336C  0  wtrunc  0  0x0  # racer scale2 Kart::Collision::HandleFibCollision
+0x80579624  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::Update
+0x8057F474  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::ActivateMushroom
+0x8057F514  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::ActivateMushroom
+0x8057F864  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::EndTrick
+0x8057F904  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::EndTrick
+0x80580B58  0  wtrunc  0  0x0  # racer scale2 Kart::Movement::ActivateMega
+0x805839D0  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::vf_0x2c
+0x8059B824  0  wtrunc  0  0x0  # racer rlwinm Kart::Killer::Activate
+0x8059B994  0  wtrunc  0  0x0  # racer scale2 Kart::Killer::Activate
+0x8059BCF8  0  wtrunc  0  0x0  # racer rlwinm Kart::Killer::Update
+0x8059C148  0  wtrunc  0  0x0  # racer rlwinm cancelBullet
+0x8059C200  0  wtrunc  0  0x0  # racer rlwinm cancelBullet
+0x8059CCB4  0  wtrunc  0  0x0  # racer scale2 Kart::Killer::UpdateDuration
+0x8059CCE4  0  wtrunc  0  0x0  # racer scale2 Kart::Killer::UpdateDuration
+0x8059CD6C  0  wtrunc  0  0x0  # racer scale2 Kart::Killer::UpdateDuration
+0x80735108  0  wtrunc  0  0x0  # racer rlwinm 0x807350e4
+0x807A982C  0  wtrunc  0  0x0  # racer scale2 Item::GessoMgr::ApplyBlooper
+0x807BD388  0  wtrunc  0  0x0  # racer scale2 0x807bd374
+# 1024-racer trace of w9 (r1k-1024b). Left out: 0x8053435C and 0x80534BC8 (laps - 1 computed as laps
+# + 0xFF cut to a byte), 0x8068ECD4 (Effects::Player::Reset ink thresholds, cosmetic), 0x8073B83C and
+# 0x8073C610 (start point by racer, battle and mission only), 0x8053488C (finish order +0x52, read by
+# the time trial ranking graph only).
+0x80580820  0  wtrunc  0  0x0  # racer rlwinm Kart::Movement::ApplyShockEffect (Item::Player of the racer hit)
+0x807AD2E8  0  wtrunc  0  0x0  # racer rlwinm Item::ObjKouraTogezo::Update (HUD slot of the target)
+0x8081F594  0  wtrunc  0  0x0  # racer scale2 ObjectCollidable::OnNormalCollision (the racer's effects)
+# The blue shell's second target field, ObjKouraTogezo +0x2AA (12: none): every load and store.
+0x807B3F24  0  wbyte  0  0x0  # id stb 0x2aa Item::ObjKouraTogezoBase::SpawnModel (none)
+0x807B4620  0  wbyte  0  0x0  # id lbz 0x2aa Item::ObjKouraTogezo::AcquireTarget
+0x807B465C  0  wbyte  0  0x0  # id stb 0x2aa Item::ObjKouraTogezo::AcquireTarget
+0x807B4664  0  wbyte  0  0x0  # id lbz 0x2aa Item::ObjKouraTogezo::AcquireTarget
+0x807AC984  0  wbyte  0  0x0  # id lbz 0x18 Item::ObjKouraTogezo::UpdateModelPosition (Item::Player id)
+0x807ACAC8  0  wbyte  0  0x0  # id lbz 0x18 Item::ObjKouraTogezo::UpdateModelPositionNoClip (Item::Player id)
+0x807AE8D8  0  wbyte  0  0x0  # id lbz 0x18 Item::ObjKouraTogezo::GetTargetedPlayerId (Item::Player id)
+0x807A1B54  0  wbyte  0  0x0  # id lbz 0x6c Item::Obj::ProcessOtherCollision (owner)
+# Series test of w9 (r1k-300s: 300 racers, racer 0 human, two races). Between races the last
+# race's place (+0xE2 of a RacedataPlayer) becomes the next start rank (+0xE1), which Raceinfo's
+# ctor indexes its position table with; cut to a byte, place 256 started 0th and wrote the racer id
+# in front of the table (into a heap block header), and places 257 to 300 collided with 1 to 44.
+# Racers 0-11 go through the game's unrolled copies, the rest through player_slots.cpp / local_vs.cpp.
+0x805304BC  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::InitRace
+0x805304C0  0  wbyte  0  0x0  # place stb 0xe2 Racedata::InitRace
+0x8052E334  0  wbyte  0  0x0  # place lbz 0xe1 Racedata::Init
+0x8052E338  0  wbyte  0  0x0  # place stb 0xe1 Racedata::Init
+0x8052E33C  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::Init
+0x8052E340  0  wbyte  0  0x0  # place stb 0xe2 Racedata::Init
+0x8052E7A0  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7A8  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7B4  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7B8  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7C4  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7C8  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7D4  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7D8  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7E4  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7E8  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7F4  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E7F8  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E808  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E80C  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E818  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E81C  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E828  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E82C  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E838  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E83C  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E848  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E84C  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E858  0  wbyte  0  0x0  # place lbz 0xe2 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x8052E85C  0  wbyte  0  0x0  # place stb 0xe1 RacedataScenario::AdvanceRace (unrolled, racers 0-11)
+0x80531D14  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D1C  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D28  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D2C  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D38  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D3C  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D48  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D4C  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D58  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D5C  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D68  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D6C  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D7C  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D80  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D8C  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D90  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531D9C  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531DA0  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531DAC  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531DB0  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531DBC  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531DC0  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531DCC  0  wbyte  0  0x0  # place lbz 0xe2 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+0x80531DD0  0  wbyte  0  0x0  # place stb 0xe1 Racedata::UpdatePrevFromCur (unrolled, racers 0-11)
+# Destructors that count racers in a byte (their u8 loop cuts are listed above): 300 racers
+# destroyed 44 Kart::Players and RaceinfoPlayers, 512 and 1024 none.
+0x80532EF8  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::__dt
+0x8058FE3C  0  wbyte  0  0x0  # count lbz 0x24 Kart::Manager::__dt
+# Results pages after a race.
+0x8085C044  0  wbyte  0  0x0  # count lbz 0x24 Pages::Leaderboard::OnActivate
+0x8085C65C  0  wbyte  0  0x0  # place lbz 0x20 Pages::GPVSLeaderboardUpdate::Func_0x6c (1st: a win)
+0x8085C6C8  0  wbyte  0  0x0  # count lbz 0x24 Pages::GPVSLeaderboardUpdate::Func_0x6c
+0x8085C6D0  0  wbyte  0  0x0  # place lbz 0x20 Pages::GPVSLeaderboardUpdate::Func_0x6c
+# CPU racers next to a human racer (single-race tests have none).
+0x8073096C  0  wtrunc  0  0x0  # racer scale2 0x807308dc (the CPU's own place)
+0x8073097C  0  wbyte  0  0x0  # place lbz 0x20 0x807308dc
+0x80730980  0  wbyte  0  0x0  # place lbz 0x20 0x807308dc
+0x80742348  0  wtrunc  0  0x0  # racer rlwinm 0x807422cc
+# Series test of w10 (r1k-300t): the last two.
+0x805333B8  0  wbyte  0  0x0  # count lbz 0x24 Raceinfo::Update (any racer's input; its u8 loop cuts are listed)
+0x807F1E54  0  wtrunc  0  0x0  # racer rlwinm RaceBalloons::OnItemObjTargeting (blue shell target vs the local racer)
+# Menu GP of w15 (r1k-gp1024c): results rows past 255 showed the time of racer & 0xFF.
+0x807F5994  0  wtrunc  0  0x0  # racer rlwinm (scale2) CtrlRaceResult::FillFinishTime: Raceinfo players[racer]
+# Menu GP of w30 (r1k-gp1024z): course objects sized their per-racer arrays with the racer count
+# read as a byte (new[](count), new[](count * 4)): 1024 & 0xFF = 0, so the arrays were empty and every
+# kart that touched the object wrote a flag (array[racer] = 1) or a word into the heap behind them, onto
+# the kart shadow models (race 2 crashed in ScnGroup::G3dProc through a broken vtable). Found with the
+# page traps of MKW100_HEAP_GUARD / MKW100_HEAP_TRAP (race_heap.cpp).
+0x806B904C  0  wbyte  0  0x0  # count lbz 0x24 0x806b8f94 (new[](count) at +0xB4, set by 0x806b9164 per racer)
+0x806B9404  0  wbyte  0  0x0  # count lbz 0x24 0x806b93cc (new[](count))
+0x806B995C  0  wbyte  0  0x0  # count lbz 0x24 0x806b96a0 (new[](count))
+0x806B9A08  0  wbyte  0  0x0  # count lbz 0x24 0x806b96a0 (new[](count))
+0x806C0538  0  wbyte  0  0x0  # count lbz 0x24 Objects::EffectSpawner::__ct (new[](count * 4))
+0x806C08E0  0  wbyte  0  0x0  # count lbz 0x24 Objects::LeafEffect::__ct (new[](count * 4))
+0x806D2D20  0  wbyte  0  0x0  # count lbz 0x24 Objects::HighwayManager::__ct (new[](count * 4))
+0x806D5CA8  0  wbyte  0  0x0  # count lbz 0x24 0x806d5c74 (new[](count * 4); its u8 loops are listed above)
+0x806DEC64  0  wbyte  0  0x0  # count lbz 0x24 Objects::TruckChimSmk::__ct (new[](count * 4))
+# Start grid check of all 32 courses (g00-x24b, 24.12.2026): the Chain Chomp of Mario Circuit looks at one racer a frame,
+# (i + 1) % count, with the count read as a byte: 0 at 512, 1024 and 10240 racers, so i ran past the last kart. Cataquacks hold
+# the same. The other loops below went over count & 0xFF racers: objects that look for the nearest kart, touch flags that were
+# never cleared, cannons, the thunder cloud's next holder. Found with a scan for loads of Racedata / Kart::Manager +0x24 that
+# were not listed. Left out on purpose: the battle and online modes.
+0x80747968  0  wbyte  0  0x0  # count lbz 0x24 UnkCollidableSub::__ct (Chain Chomp)
+0x80747C84  0  wbyte  0  0x0  # count lbz 0x24 Objects::PoihanaBase::SubChild::__ct (Cataquack)
+0x806D2970  0  wbyte  0  0x0  # count lbz 0x24 Objects::HighwayManager::__ct (+0x100: racers the cars wait for)
+0x806E8940  0  wbyte  0  0x0  # count lbz 0x24 0x806e87c8 (Chain Chomp: a kart near its post)
+0x806B90D4  0  wbyte  0  0x0  # count lbz 0x24 0x806b90b4 (touch flags, clear)
+0x806B9144  0  wbyte  0  0x0  # count lbz 0x24 0x806b90e4 (touch flags, each frame)
+0x806B94F4  0  wbyte  0  0x0  # count lbz 0x24 0x806b94a0 (touch flags, clear)
+0x806B9574  0  wbyte  0  0x0  # count lbz 0x24 0x806b9514 (touch flags, each frame)
+0x806C001C  0  wbyte  0  0x0  # count lbz 0x24 Objects::Cannon::Update
+0x806C4CF8  0  wbyte  0  0x0  # count lbz 0x24 0x806c4c38
+0x80753E0C  0  wbyte  0  0x0  # count lbz 0x24 0x80753b34 (local racers)
+0x8075A530  0  wbyte  0  0x0  # count lbz 0x24 0x8075a4b8 (nearest kart)
+0x8075C4CC  0  wbyte  0  0x0  # count lbz 0x24 0x8075c454 (nearest kart)
+0x80768BEC  0  wbyte  0  0x0  # count lbz 0x24 Objects::Hanabi::Update
+0x80768CDC  0  wbyte  0  0x0  # count lbz 0x24 0x80768c18
+0x807727D8  0  wbyte  0  0x0  # count lbz 0x24 0x8077275c (local racers)
+0x80772D78  0  wbyte  0  0x0  # count lbz 0x24 0x80772cfc (local racers)
+0x80782AD4  0  wbyte  0  0x0  # count lbz 0x24 0x80782a2c (a kart within reach)
+0x80782BDC  0  wbyte  0  0x0  # count lbz 0x24 0x80782b08 (nearest kart)
+0x80782CA4  0  wbyte  0  0x0  # count lbz 0x24 0x80782c14 (a kart within reach)
+0x807AF638  0  wbyte  0  0x0  # count lbz 0x24 0x807af5a0 (thunder cloud holder)
+0x807AFC88  0  wbyte  0  0x0  # count lbz 0x24 Item::ObjKumo::Update
+0x807AFE2C  0  wbyte  0  0x0  # count lbz 0x24 Item::ObjKumo::Update
+0x806B9120  0  wtrunc  0  0x0  # racer scale2 0x806b90e4 (Effects::Mgr players[racer])
+0x806B9550  0  wtrunc  0  0x0  # racer scale2 0x806b9514 (Effects::Mgr players[racer])
+# Maple Treeway (g0b-x24b) crashed in the leaves: these make one or two effects for every racer, and with a count of 0 the local
+# racer's was missing. 10240 for each of its 67 leaf objects would take about 170 MB, and only racers with a screen use theirs
+# (the chimney smoke goes by the id's low byte), so they read at most 256 (loadhook 2, cc200.cpp). The two cuts took racer 256
+# for racer 0.
+0x806C07B4  0  loadhook  2  0x0  # count lbz 0x24 Objects::EffectSpawner::Update
+0x806C0978  0  loadhook  2  0x0  # count lbz 0x24 Objects::LeafEffect::__ct
+0x806C0CA8  0  loadhook  2  0x0  # count lbz 0x24 Objects::LeafEffect::Update
+0x806DED10  0  loadhook  2  0x0  # count lbz 0x24 Objects::TruckChimSmk::__ct
+0x806DF3C0  0  loadhook  2  0x0  # count lbz 0x24 Objects::TruckChimSmk::Update
+0x806DF89C  0  loadhook  2  0x0  # count lbz 0x24 Objects::TruckChimSmkW::__ct
+0x806DF928  0  loadhook  2  0x0  # count lbz 0x24 Objects::TruckChimSmkW::__ct
+0x806C063C  0  wtrunc  0  0x0  # racer rlwinm Objects::EffectSpawner::OnCollision (Racedata::GetHudSlotId)
+0x806C0A6C  0  wtrunc  0  0x0  # racer rlwinm Objects::LeafEffect::OnCollision (Racedata::GetHudSlotId)
+# A knockout (runtime/src/hle/knockout.cpp) lets karts vanish as the game does with a racer who left an online race, which then
+# empties the item slot of that racer: racer 256's cut to a byte is yours.
+0x805814C0  0  wtrunc  0  0x0  # racer scale2 0x805813e8 (Item::Manager players[racer])
 # scratch: what the karts' update code keeps at a fixed address between two calls (runtime/src/hle/kart_loops.cpp).
 0x80537D88  0  scratch  0  0x0  # 809C2F44 80537CD4 0x80537cd4
 0x80537E04  0  scratch  0  0x0  # 809C2F44 80537CD4 0x80537cd4

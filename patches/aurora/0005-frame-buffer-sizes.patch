@@ -1,0 +1,133 @@
+diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
+index 6345e54..a052da6 100644
+--- a/include/aurora/aurora.h
++++ b/include/aurora/aurora.h
+@@ -181,8 +181,11 @@ void aurora_set_present_schedule(uint64_t baseNanos, uint64_t intervalNanos);
+ // slot group from this, backing off after misses. Only paced presents may report.
+ void aurora_report_producer_paced(bool paced);
+ 
+-// mkw100: multiplies the per-frame geometry buffers. Once, before aurora_initialize.
+-void aurora_set_frame_buffer_scale(uint32_t scale);
++// mkw100: the per-frame geometry buffers' sizes in bytes (0 keeps one), and how many staging buffers
++// hold all of them together (2 to 5, 5 unless set): fewer take less memory, and the producer waits for
++// the GPU sooner. Once, before aurora_initialize.
++void aurora_set_frame_buffers(uint64_t vertex, uint64_t uniform, uint64_t index, uint64_t storage,
++                              uint32_t stagingBuffers);
+ void aurora_set_log_level(AuroraLogLevel level);
+ void aurora_set_pause_on_focus_lost(bool value);
+ void aurora_set_background_input(bool value);
+diff --git a/lib/aurora.cpp b/lib/aurora.cpp
+index 4a2ace4..7801e67 100644
+--- a/lib/aurora.cpp
++++ b/lib/aurora.cpp
+@@ -843,7 +843,10 @@ const AuroraBackend* aurora_get_available_backends(size_t* count) {
+   return aurora::PreferredBackendOrder.data();
+ }
+ 
+-void aurora_set_frame_buffer_scale(uint32_t scale) { aurora::gfx::scale_frame_buffers(scale); }
++void aurora_set_frame_buffers(uint64_t vertex, uint64_t uniform, uint64_t index, uint64_t storage,
++                              uint32_t stagingBuffers) {
++  aurora::gfx::set_frame_buffers(vertex, uniform, index, storage, stagingBuffers);
++}
+ void aurora_set_log_level(AuroraLogLevel level) { aurora::g_config.logLevel = level; }
+ 
+ void aurora_set_pause_on_focus_lost(bool value) { aurora::g_config.pauseOnFocusLost = value; }
+diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
+index c937b42..a51199d 100644
+--- a/lib/gfx/frame.cpp
++++ b/lib/gfx/frame.cpp
+@@ -497,7 +497,9 @@ void initialize() {
+   createBuffer(g_resources.storageBuffer, wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, StorageBufferSize,
+                "Shared Storage Buffer");
+ 
+-  for (size_t i = 0; i < g_stagingBuffers.size(); ++i) {
++  const size_t stagingCount = std::min<size_t>(StagingBuffersUsed, StagingBufferCount);
++  g_stagingSlots.resize(stagingCount);
++  for (size_t i = 0; i < stagingCount; ++i) {
+     const auto label = fmt::format("Staging Buffer {}", i);
+     createBuffer(g_stagingBuffers[i], wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc, staging_buffer_size(),
+                  label.c_str());
+@@ -507,7 +509,7 @@ void initialize() {
+     state.store(BufferMapState::Unmapped, std::memory_order_release);
+   }
+ 
+-  for (size_t slot = 0; slot < g_stagingBuffers.size(); ++slot) {
++  for (size_t slot = 0; slot < stagingCount; ++slot) {
+     map_staging_buffer(slot);
+   }
+ 
+diff --git a/lib/gfx/frame.hpp b/lib/gfx/frame.hpp
+index b247b5a..6e6262b 100644
+--- a/lib/gfx/frame.hpp
++++ b/lib/gfx/frame.hpp
+@@ -8,7 +8,8 @@
+ namespace aurora::gfx::detail {
+ 
+ inline constexpr size_t FrameSlotCount = 2;
+-inline constexpr size_t StagingBufferCount = FrameSlotCount + 3;
++inline constexpr size_t StagingBufferCount = FrameSlotCount + 3;  // mkw100: at most; resources.hpp's StagingBuffersUsed are made
++static_assert(StagingBufferCount == 5);
+ inline uint64_t staging_buffer_size() noexcept {
+   return UniformBufferSize + VertexBufferSize + IndexBufferSize + StorageBufferSize +
+          (UseTextureBuffer ? TextureUploadSize : 0);
+diff --git a/lib/gfx/render_worker.cpp b/lib/gfx/render_worker.cpp
+index 0cdb411..fa9a741 100644
+--- a/lib/gfx/render_worker.cpp
++++ b/lib/gfx/render_worker.cpp
+@@ -186,6 +186,14 @@ void FrameSlotPool::reset() {
+   m_cv.notify_all();
+ }
+ 
++void FrameSlotPool::resize(size_t slotCount) {
++  {
++    std::lock_guard lock{m_mutex};
++    m_freeSlots.assign(slotCount, true);
++  }
++  m_cv.notify_all();
++}
++
+ size_t FrameSlotPool::free_count() const {
+   std::lock_guard lock{m_mutex};
+   return static_cast<size_t>(std::ranges::count(m_freeSlots, true));
+diff --git a/lib/gfx/render_worker.hpp b/lib/gfx/render_worker.hpp
+index 0181344..097b00e 100644
+--- a/lib/gfx/render_worker.hpp
++++ b/lib/gfx/render_worker.hpp
+@@ -67,6 +67,7 @@ public:
+   std::optional<size_t> try_acquire();
+   void release(size_t slot);
+   void reset();
++  void resize(size_t slotCount);  // mkw100: all free
+   [[nodiscard]] size_t free_count() const;
+ 
+ private:
+diff --git a/lib/gfx/resources.hpp b/lib/gfx/resources.hpp
+index 21fd335..064bc22 100644
+--- a/lib/gfx/resources.hpp
++++ b/lib/gfx/resources.hpp
+@@ -4,16 +4,19 @@
+ 
+ namespace aurora::gfx {
+ inline constexpr bool UseTextureBuffer = true;
+-// mkw100: enough for 2048 racers. scale_frame_buffers (aurora_set_frame_buffer_scale) makes them larger, before initialize().
++// mkw100: enough for 2048 racers. set_frame_buffers (aurora_set_frame_buffers) sets them, before initialize().
+ inline uint64_t UniformBufferSize = 100663296; // 96 MiB (mkw100: 24 overflowed at 128 racers)
+ inline uint64_t VertexBufferSize = 67108864;   // 64 MiB (mkw100: was 5; 16 overflowed in 4P; 2048 racers used 44)
+ inline uint64_t IndexBufferSize = 33554432;    // 32 MiB (mkw100: was 2, overflowed at 128 racers; 2048 used 27)
+ inline uint64_t StorageBufferSize = 100663296; // 96 MiB (mkw100: was 8; 16 overflowed in 4P; 48 overflowed at 2048 racers)
+-inline void scale_frame_buffers(uint32_t scale) noexcept {
+-  UniformBufferSize *= scale;
+-  VertexBufferSize *= scale;
+-  IndexBufferSize *= scale;
+-  StorageBufferSize *= scale;
++inline uint32_t StagingBuffersUsed = 5;        // of frame.hpp's StagingBufferCount
++inline void set_frame_buffers(uint64_t vertex, uint64_t uniform, uint64_t index, uint64_t storage,
++                              uint32_t stagingBuffers) noexcept {
++  if (vertex != 0) VertexBufferSize = vertex;
++  if (uniform != 0) UniformBufferSize = uniform;
++  if (index != 0) IndexBufferSize = index;
++  if (storage != 0) StorageBufferSize = storage;
++  if (stagingBuffers >= 2 && stagingBuffers <= 5) StagingBuffersUsed = stagingBuffers;
+ }
+ inline constexpr uint64_t TextureUploadSize = 25165824; // 24 MiB
+ 

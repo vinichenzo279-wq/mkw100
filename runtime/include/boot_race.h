@@ -16,6 +16,8 @@ namespace BootRace {
 // False when `arg` is not a boot-race option; throws on a malformed one.
 bool ParseArgument(std::string_view arg);
 bool Requested();
+// The racers a requested boot race asks for (--race-players, 12 by default), 0 without one.
+uint32_t Players();
 // `--boot-menu[=LICENSE]`: the game starts in the main menu with that save license (default 0) and a
 // GameCube pad on port 1, as after the title screen, through the game's own developer boot arguments
 // (-s -l -p). No boot race; for the in-game room's tests (--netplay-auto-*).
@@ -36,6 +38,11 @@ bool CpuDriven();
 bool AutoDriven();
 // `--race-cpu` or `--race-auto`: a repeatable test race (fixed seeds, race oracle, lockstep allowed).
 bool Scripted();
+// `--race-studio`: a race to play or to watch, not a test, whoever drives (hle/race_studio.h, scripts/mkw100/start-race.ps1):
+// the grid along the road, the player's own frame rate settings, and the game goes on after the race.
+bool Studio();
+// `--race-start=<place>`: the place the player's racer starts in, 0 for the usual one (last).
+uint32_t StartPlace();
 // `--lockstep` (with --race-cpu or --race-auto): from the first race frame on, VI retraces follow produced frames
 // instead of the wall clock (VI_HLE_EnableLockstep), so a slow host cannot change the race.
 bool Lockstep();

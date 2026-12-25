@@ -37,6 +37,7 @@
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 
 #include <array>
@@ -64,9 +65,7 @@ constexpr uint32_t kSavedEnd = kDriverMgrSize;   // saved with top5: the object'
 // From 144 racers the position loops (ctor and Update, `this + 0x161 + i`) run past the object's
 // 0x1F0 bytes into the next heap block (200 racers: its header, a broken free list). The object
 // is then allocated with room for them behind it; nothing reads that tail.
-constexpr uint32_t kPositionsTail = 0x161 + ArrayOverflow::kMaxPlayers > kDriverMgrSize
-                                        ? ((0x161 + ArrayOverflow::kMaxPlayers - kDriverMgrSize + 3) & ~3u)
-                                        : 0;
+uint32_t PositionsTail() { return (kRacePositionsBegin + PlayerSlots::Capacity() - kDriverMgrSize + 3) & ~3u; }
 constexpr uint32_t kDriverNew = 0x80229DCC;      // operator new(size), the current heap
 constexpr uint32_t kDriverCtor = 0x8078CA5C;
 constexpr uint32_t kTimerSize = 0xC;
@@ -103,7 +102,7 @@ constexpr uint32_t kOnlineCheck = 0x80536230;       // (Raceinfo, 4): 0 lets rac
 
 uint32_t DriverRaceCount() {
     const uint32_t racedata = Memory::Read32(kDriverRacedataGlobal);
-    return racedata == 0 ? 0 : Memory::Read8(racedata + kDriverRaceCount);
+    return racedata == 0 ? 0 : WideBytes::Read(racedata + kDriverRaceCount);
 }
 
 uint32_t g_constructing = 0;  // the DriverMgr whose ctor is running
@@ -159,7 +158,7 @@ extern "C" void DriverMgr_CreateInstance_8078c9e8(CpuContext* ctx) {
     const uint32_t before = Memory::Read32(c.instanceGlobal);
     if (before == 0 && kRacePositionsBegin + DriverRaceCount() > kDriverMgrSize) {
         // The game's CreateInstance with a longer allocation: new, __ct, store.
-        ctx->gpr[3] = kDriverMgrSize + kPositionsTail;
+        ctx->gpr[3] = kDriverMgrSize + PositionsTail();
         InvokeIndirectCpu(kDriverNew, ctx);
         if (ctx->gpr[3] != 0) {
             InvokeIndirectCpu(kDriverCtor, ctx);
@@ -174,7 +173,7 @@ extern "C" void DriverMgr_CreateInstance_8078c9e8(CpuContext* ctx) {
     const CpuContext saved = *ctx;
     ArrayOverflow::InitWindows(c, ctx);
     *ctx = saved;
-    for (uint32_t i = ArrayOverflow::kInlineSlots; i < ArrayOverflow::kMaxPlayers; ++i) {
+    for (uint32_t i = ArrayOverflow::kInlineSlots; i < PlayerSlots::Capacity(); ++i) {
         Memory::Write32(ArrayOverflow::Window(c, i) + kFinishType, kNotFinished);
     }
 }
@@ -272,12 +271,12 @@ uint32_t DriverFinishTypeByPosition(CpuContext* ctx, uint32_t self, uint32_t pla
 } // namespace
 
 extern "C" void DriverMgr_CalcFinishType_8078cfa4(CpuContext* ctx) {
-    const uint32_t player = ctx->gpr[3] & 0xFF;
+    const uint32_t player = WideBytes::Racer(ctx->gpr[3]);  // u8 player
     const ArrayOverflow::ArrayClass& c = ArrayOverflow::Class(kDriverClass);
     const uint32_t self = ArrayOverflow::Instance(c);
     const uint32_t kartManager = Memory::Read32(kFinishKartManager);
     const uint32_t racedata = Memory::Read32(kDriverRacedataGlobal);
-    const uint32_t count = kartManager == 0 ? 0 : Memory::Read8(kartManager + kFinishKartCount);
+    const uint32_t count = kartManager == 0 ? 0 : WideBytes::Read(kartManager + kFinishKartCount);
     if (count <= ArrayOverflow::kInlineSlots || self == 0 || racedata == 0 || player >= count ||
         player >= ArrayOverflow::kMaxPlayers) {
         MKW_GUEST_NEXT(8078CFA4)(ctx);
@@ -312,7 +311,7 @@ extern "C" void DriverMgr_Dtor_8078ce24(CpuContext* ctx) {
     // instance; there is one DriverMgr at a time.
     if (self != 0) {
         const CpuContext saved = *ctx;
-        for (uint32_t i = ArrayOverflow::kInlineSlots; i < ArrayOverflow::kMaxPlayers; ++i) {
+        for (uint32_t i = ArrayOverflow::kInlineSlots; i < PlayerSlots::Capacity(); ++i) {
             const uint32_t slot = ArrayOverflow::Window(c, i) + kModels;
             const uint32_t model = Memory::Read32(slot);
             if (model != 0) {

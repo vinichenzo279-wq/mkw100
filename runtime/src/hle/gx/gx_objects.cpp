@@ -177,7 +177,7 @@ TexObjMeta ExtractTexObjMetaFromGuest(uint32_t addr) {
         meta.wrapT = (word0 >> 2) & 0x3;
         meta.width = (word2 & 0x3FF) + 1;
         meta.height = ((word2 >> 10) & 0x3FF) + 1;
-        meta.dataAddr = CanonicalizeGxMainRamAddress((word3 & 0xFFFFFF) << 5);
+        meta.dataAddr = CanonicalizeGxMainRamAddress((word3 & ((word3 >> 24) == 1 ? 0x1FFFFFF : 0xFFFFFF)) << 5);  // WriteGuestTexObj
         meta.userData = word4;
         meta.mipmap = (flags & 1) != 0;
 

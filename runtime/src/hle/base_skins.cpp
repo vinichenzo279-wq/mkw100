@@ -19,13 +19,18 @@
 //
 // Every racer of a character draws from that character's skins for its vehicle plus the stock
 // look. In a menu series the draw changes every series; a direct-boot race (tests) draws the same
-// way each run. MKW100_TEST_CPU_SKINS=rr / cx / 0 overrides the setting.
+// way each run. MKW100_TEST_CPU_SKINS=rr / cx / 0 overrides the setting, and so does --race-skins=rr / cx / off for one run
+// (boot_race.cpp, scripts/mkw100/start-race.ps1).
+//
+// Each skin is a file of its own in memory and has only full-detail models, so past 255 racers no more than 255 of them wear
+// one, spread evenly over the field.
 
 #include "hle/base_skins.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "local_vs.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
@@ -41,7 +46,9 @@
 #include <map>
 #include <mutex>
 #include <random>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -66,6 +73,7 @@ constexpr uint32_t kCpuType = 1;
 constexpr uint32_t kPathReturn = 0x80540EF8;              // snprintf in LoadKartArchive
 constexpr uint32_t kPathReturn2 = 0x8054104C;             // and in its twin
 constexpr uint32_t kMaxSkin = 100;
+constexpr uint32_t kMostSkinned = 255;
 constexpr const char* kDiscPrefix = "/mkw100/skins/";
 
 enum Source : int { kOff = 0, kRetroRewind = 1, kCharacterExpansion = 2 };
@@ -85,8 +93,10 @@ int ConfiguredSource() {
 }
 
 // The source the disc index was built with: the setting at start, or MKW100_TEST_CPU_SKINS.
+int g_thisRun = -1;  // --race-skins
 int BootSource() {
     static const int source = [] {
+        if (g_thisRun >= 0) return g_thisRun;
         if (const char* v = std::getenv("MKW100_TEST_CPU_SKINS")) {
             const std::string s = v;
             return s == "rr" ? int(kRetroRewind) : s == "cx" ? int(kCharacterExpansion) : int(kOff);
@@ -167,7 +177,7 @@ std::string GuestString(uint32_t address, uint32_t max) {
 
 bool IsCpu(uint32_t racer) {
     const uint32_t racedata = Memory::Read32(kRacedata);
-    return racedata >= 0x80000000u && racer < Memory::Read8(racedata + kRacerCount) &&
+    return racedata >= 0x80000000u && racer < WideBytes::Read(racedata + kRacerCount) &&
            Memory::Read32(racedata + MKW100_PlayerSlotOffset(racer) + kPlayerType) == kCpuType;
 }
 
@@ -221,11 +231,24 @@ std::optional<BaseSkins::DiscFolder> BaseSkins::ChosenDiscFolder() {
     return DiscFolder{folder, kDiscPrefix};
 }
 
+bool BaseSkins::ParseArgument(std::string_view arg) {
+    constexpr std::string_view kStart = "--race-skins=";
+    if (!arg.starts_with(kStart)) return false;
+    const std::string_view value = arg.substr(kStart.size());
+    if (value != "off" && value != "rr" && value != "cx") throw std::invalid_argument("--race-skins expects off, rr or cx");
+    g_thisRun = value == "rr" ? int(kRetroRewind) : value == "cx" ? int(kCharacterExpansion) : int(kOff);
+    return true;
+}
+
 bool BaseSkins::OnLoadKartArchive(CpuContext* ctx) {
     g_pendingSkin = 0;
     if (!g_active || ctx->gpr[7] != kNoColour || ctx->gpr[8] != kFullDetail) return false;
     const uint32_t racer = ctx->gpr[4], kart = ctx->gpr[5], character = ctx->gpr[6];
     if (kart >= kKarts || character >= kCharacters || !IsCpu(racer)) return false;
+    if (const uint32_t racers = WideBytes::Read(Memory::Read32(kRacedata) + kRacerCount); racers > kMostSkinned + 1) {
+        const auto before = [&](uint32_t r) { return uint64_t(r) * kMostSkinned / racers; };
+        if (racer == 0 || before(racer) == before(racer - 1)) return false;
+    }
     const std::string kartName = GuestString(Memory::Read32(kKartNames + kart * 4), 32);
     const std::string characterName = GuestString(Memory::Read32(kCharacterNames + character * 4), 16);
     if (kartName.empty() || characterName.empty()) return false;

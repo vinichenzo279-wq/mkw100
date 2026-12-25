@@ -31,12 +31,27 @@ public sealed class ArrayOverflowSites
     public const string ObjectAddHelper = "MKW100_ObjectArrayAdd";
     public const string RacerByteHelper = "MKW100_RacerByte";
     public const string TraceSignedByteHelper = "MKW100_TraceSignedByte";
+    public const string TraceByteHelper = "MKW100_TraceByte";
     public const string LoadHookHelper = "MKW100_LoadHook";
     public const string IndexedAddHelper = "MKW100_IndexedAdd";
+    public const string WideLoadHelper = "MKW100_WideLoad";
+    public const string WideStoreHelper = "MKW100_WideStore";
+    public const string TraceWideHelper = "MKW100_TraceWide";
+    public const string TraceTruncHelper = "MKW100_TraceTrunc";
+    public const string WideTruncHelper = "MKW100_WideTrunc";
+    public const string WideForgetHelper = "MKW100_WideForget";
     public const string KartScratchHelper = "MKW100_KartScratch";
     public const string KartScratchBackHelper = "MKW100_KartScratchBack";
 
-    public enum SiteKind { Scale, Step, Index, ObjAdd, CmpImm, SByte, LoadHook, IndexB, IndexAdd, Scratch }
+    public enum SiteKind { Scale, Step, Index, ObjAdd, CmpImm, SByte, LoadHook, IndexB, IndexAdd, WByte, WTrunc, WClear, Scratch }
+
+    /// <summary>
+    /// Kinds only the base game uses, left out when translate-mod runs a pack: races past 255 racers
+    /// (WByte, WTrunc, WClear) and karts on several threads (Scratch). A pack may have its own
+    /// instruction at such an address: Item Fever branches at 0x805725F8 and 0x80573280.
+    /// </summary>
+    public static bool IsBaseGameOnly(SiteKind kind) =>
+        kind is SiteKind.WByte or SiteKind.WTrunc or SiteKind.WClear or SiteKind.Scratch;
 
     /// <param name="Offset">scale/step: byte offset from the instance. index: the table's address.</param>
     /// <param name="Shadow">index only: where elements 12.. of the table live.</param>
@@ -52,8 +67,12 @@ public sealed class ArrayOverflowSites
     private readonly Lazy<FrozenDictionary<uint, Site>> _byAddress;
     private FrozenDictionary<uint, Site> _sites => _byAddress.Value;
 
-    public ArrayOverflowSites(IEnumerable<Site> sites, bool traceSignedBytes = false)
+    public ArrayOverflowSites(IEnumerable<Site> sites, bool traceSignedBytes = false, bool traceBytes = false,
+        bool traceWide = false, bool traceTrunc = false)
     {
+        TraceBytes = traceBytes;
+        TraceWide = traceWide;
+        TraceTrunc = traceTrunc;
         _all = sites.ToArray();
         _byAddress = new Lazy<FrozenDictionary<uint, Site>>(() => _all.ToFrozenDictionary(s => s.Address));
         TraceSignedBytes = traceSignedBytes;
@@ -69,14 +88,38 @@ public sealed class ArrayOverflowSites
     /// </summary>
     public bool TraceSignedBytes { get; }
 
+    /// <summary>
+    /// Research build (a `!trace-ubyte` line, docs/mkw100/past-255.md): every byte load and store
+    /// reports its value to <see cref="TraceByteHelper"/>, which keeps the largest value per site.
+    /// Sites whose largest value follows the racer count are racer ids kept in a byte.
+    /// </summary>
+    public bool TraceBytes { get; }
+
+    /// <summary>
+    /// Diagnostic build for more than 255 racers (a `!trace-wide` line): every byte, halfword and
+    /// word load or store that is not a wbyte site first reports its address to
+    /// <see cref="TraceWideHelper"/>, which lists the sites that touch a byte holding a value past
+    /// 255 (runtime/include/guest_abi/wide_bytes.h): wbyte sites still missing, and copies.
+    /// </summary>
+    public bool TraceWide { get; }
+
+    /// <summary>
+    /// Diagnostic build for more than 255 racers (a `!trace-trunc` line): every instruction that
+    /// cuts a value to its low byte (`clrlwi rD, rS, 24` and `rlwinm` byte extracts that shift it,
+    /// `andi. rD, rS, 0xFF`, `extsb`) and every byte store that is not a site first reports the
+    /// value to <see cref="TraceTruncHelper"/>, which lists the sites that cut a value of
+    /// 0x100..0x7FF: u8 loop counters and racer ids past 255 the game masks back to a byte.
+    /// </summary>
+    public bool TraceTrunc { get; }
+
     /// <summary>The sites <paramref name="keep"/> accepts.</summary>
-    public ArrayOverflowSites Where(Func<Site, bool> keep) => new(_all.Where(keep), TraceSignedBytes);
+    public ArrayOverflowSites Where(Func<Site, bool> keep) => new(_all.Where(keep), TraceSignedBytes, TraceBytes, TraceWide, TraceTrunc);
 
     /// <summary>Every site (mkw100: merged profiles, ProfileMerges).</summary>
     public IEnumerable<Site> All => _all;
 
     /// <summary>A list holding <paramref name="sites"/>, keeping this list's trace setting.</summary>
-    public ArrayOverflowSites With(IEnumerable<Site> sites) => new(sites, TraceSignedBytes);
+    public ArrayOverflowSites With(IEnumerable<Site> sites) => new(sites, TraceSignedBytes, TraceBytes, TraceWide, TraceTrunc);
 
     public bool TryGet(uint address, out Site site) => _sites.TryGetValue(address, out site!);
 
@@ -87,6 +130,16 @@ public sealed class ArrayOverflowSites
         var isExtsb = word >> 26 == 31 && ((word >> 1) & 0x3FF) == 954 && ((word >> 11) & 31) == 0;
         if (!_sites.TryGetValue(ins.Address, out var site))
         {
+            if (TraceTrunc && ByteTruncation(word) is { } source)
+            {
+                return new IrInstruction[]
+                {
+                    new IrCall(string.Empty, TraceTruncHelper, new[]
+                    {
+                        IrValue.Register($"r{source}"), IrValue.Imm(unchecked((int)(ins.Address | 2u)))
+                    })
+                }.Concat(ir).ToArray();
+            }
             if (!TraceSignedBytes || !isExtsb)
                 return ir;
             var traced = $"r{(word >> 16) & 31}";
@@ -104,8 +157,26 @@ public sealed class ArrayOverflowSites
         string Fail(string why) =>
             throw new InvalidOperationException($"array site 0x{ins.Address:X8} ({ins.Mnemonic}): {why}");
 
-        if (site.Kind == SiteKind.Scratch)
-            return ir;  // RewriteScratch, after the player slot rewrite
+        if (site.Kind is SiteKind.WByte or SiteKind.WClear or SiteKind.Scratch)
+            return ir;  // RewriteWide, after the player slot rewrite
+        if (site.Kind == SiteKind.WTrunc)
+        {
+            // wtrunc: `clrlwi rA, rS, 24`, an `rlwinm` byte extract shifted by SH, or `andi. rA, rS, 0xFF`
+            // on a racer count, id or place: past 255 racers a value of 0x100.. keeps its bits.
+            if (op == 31 || ByteTruncation(word) is not { } source)
+            {
+                Fail("not a byte extract (rlwinm, andi. 0xFF; extsb is an sbyte site)");
+                return ir;
+            }
+            var shift = op == 21 ? sh : 0;
+            var truncated = new List<IrInstruction>
+            {
+                new IrCall($"r{ra}", WideTruncHelper, new[] { IrValue.Register($"r{source}"), IrValue.Imm(shift) })
+            };
+            if (op == 28 || (word & 1) != 0)
+                truncated.Add(new IrSetCrField(0, IrValue.Register($"r{ra}"), IrValue.Imm(0), false));
+            return truncated;
+        }
         if (site.Kind == SiteKind.SByte)
         {
             // sbyte: `extsb rA, rS` of a racer index or place the game keeps in a signed byte. Past
@@ -148,6 +219,16 @@ public sealed class ArrayOverflowSites
             {
                 IrValue.Register(destination), IrValue.Imm(site.ClassId), IrValue.Imm(site.Stride)
             });
+            if (op == 21 && ((word >> 6) & 31) == 24 - sh)
+            {
+                // `rlwinm rD, rS, SH, 24 - SH, 31 - SH`: a u8 index, scaled. Past 255 racers an index of
+                // 0x100.. keeps its bits (MKW100_WideTrunc), like the wtrunc kind.
+                return new IrInstruction[]
+                {
+                    new IrCall(destination, WideTruncHelper, new[] { IrValue.Register($"r{rd}"), IrValue.Imm(sh) }),
+                    call
+                };
+            }
             return ir.Append(call).ToArray();
         }
 
@@ -269,19 +350,19 @@ public sealed class ArrayOverflowSites
     }
 
     /// <summary>
-    /// loadhook: `lwz rD, d(rA)` reads through a native hook instead: rD = MKW100_LoadHook(rA, d, id)
+    /// loadhook: `lwz rD, d(rA)` (or `lbz`) reads through a native hook instead: rD = MKW100_LoadHook(rA, d, id)
     /// (the site's stride field is the hook id; runtime picks what the load returns, normally the
     /// word itself). For a value read once into a register that a mod changes on the way.
     /// </summary>
     private static IReadOnlyList<IrInstruction> RewriteLoadHook(PpcInstruction ins, Site site, Func<string, string> fail)
     {
         var word = ins.Word;
-        if (word >> 26 != 32)
-            fail("not lwz");
+        if (word >> 26 is not (32 or 34))
+            fail("not lwz or lbz");
         var rd = (int)((word >> 21) & 31);
         var ra = (int)((word >> 16) & 31);
         if (ra == 0)
-            fail("lwz from an absolute address");
+            fail("load from an absolute address");
         return new IrInstruction[]
         {
             new IrCall($"r{rd}", LoadHookHelper, new[]
@@ -323,16 +404,136 @@ public sealed class ArrayOverflowSites
     /// <summary>The file the current sites were loaded from (mkw100: mod-builds.txt sits beside it).</summary>
     public static string? SourcePath { get; private set; }
 
+    /// <summary>`!trace-ubyte`: <paramref name="ir"/> with the byte trace call added; run after every other rewrite.</summary>
+    public IReadOnlyList<IrInstruction> TraceByteAccess(PpcInstruction ins, IReadOnlyList<IrInstruction> ir)
+    {
+        if (!TraceBytes || ByteAccess(ins.Word) is not { } access)
+            return ir;
+        var r = $"r{access.Reg}";
+        var call = new IrCall(r, TraceByteHelper, new[]
+        {
+            IrValue.Register(r), IrValue.Imm(unchecked((int)(ins.Address | (access.Store ? 1u : 0u))))
+        });
+        return access.Store ? new IrInstruction[] { call }.Concat(ir).ToArray() : ir.Append(call).ToArray();
+    }
+
+    /// <summary>
+    /// wbyte: `lbz`/`lbzx` and `stb`/`stbx` of a racer count, id or place the game keeps in a byte
+    /// (docs/mkw100/past-255.md). The byte access becomes MKW100_WideLoad / MKW100_WideStore on the
+    /// same address, which keep the value's bits past the byte beside it. Runs after the player slot
+    /// rewrite, so the address may already be a player slot's. With `!trace-wide`, every other load
+    /// and store of 1, 2 or 4 bytes reports its address first.
+    /// </summary>
+    public IReadOnlyList<IrInstruction> RewriteWide(PpcInstruction ins, IReadOnlyList<IrInstruction> ir)
+    {
+        var known = _sites.TryGetValue(ins.Address, out var site);
+        var listed = known && site!.Kind == SiteKind.WByte;
+        if (known && site!.Kind == SiteKind.WClear)
+            return RewriteClear(ins, ir);
+        if (known && site!.Kind == SiteKind.Scratch)
+            return RewriteScratch(ins, ir);
+        if (!listed && !TraceWide && !TraceTrunc)
+            return ir;
+        var at = -1;
+        for (var i = 0; i < ir.Count; ++i)
+        {
+            if (ir[i] is IrLoad { SizeBytes: 1 or 2 or 4 } or IrStore { SizeBytes: 1 or 2 or 4 })
+            {
+                if (at >= 0)
+                {
+                    if (listed)
+                        throw new InvalidOperationException($"array site 0x{ins.Address:X8} ({ins.Mnemonic}): more than one access");
+                    return ir;  // lmw, stmw, string forms: not traced
+                }
+                at = i;
+            }
+        }
+        if (at < 0)
+        {
+            if (listed)
+                throw new InvalidOperationException($"array site 0x{ins.Address:X8} ({ins.Mnemonic}): not a load or store");
+            return ir;
+        }
+        var result = ir.ToList();
+        if (listed)
+        {
+            result[at] = ir[at] switch
+            {
+                IrLoad { SizeBytes: 1 } load => new IrCall(load.Destination, WideLoadHelper, new[]
+                {
+                    IrValue.Register(load.Address.Base), IrValue.Imm(load.Address.Offset)
+                }),
+                IrStore { SizeBytes: 1 } store => new IrCall(string.Empty, WideStoreHelper, new[]
+                {
+                    store.Source, IrValue.Register(store.Address.Base), IrValue.Imm(store.Address.Offset)
+                }),
+                _ => throw new InvalidOperationException($"array site 0x{ins.Address:X8} ({ins.Mnemonic}): wbyte needs a byte load or store")
+            };
+            return result;
+        }
+        var (address, size, isStore) = ir[at] switch
+        {
+            IrLoad load => (load.Address, load.SizeBytes, false),
+            IrStore store => (store.Address, store.SizeBytes, true),
+            _ => throw new InvalidOperationException("unreachable")
+        };
+        if (TraceTrunc && isStore && size == 1 && !_sites.ContainsKey(ins.Address))
+        {
+            // A byte store that is no site: the value it cuts to a byte (bit 0: a store).
+            result.Insert(at, new IrCall(string.Empty, TraceTruncHelper, new[]
+            {
+                ((IrStore)ir[at]).Source, IrValue.Imm(unchecked((int)(ins.Address | 1u)))
+            }));
+            if (!TraceWide)
+                return result;
+            ++at;
+        }
+        if (!TraceWide)
+            return result;
+        // The stack only through bytes: a spilled racer byte is a byte access, and words there are many.
+        if (address.Base == "r1" && size != 1)
+            return result;
+        // Flags in the low bits of the (word-aligned) instruction address: bit 0 store, bit 1 not a byte.
+        var flags = (isStore ? 1u : 0u) | (size != 1 ? 2u : 0u);
+        result.Insert(at, new IrCall(string.Empty, TraceWideHelper, new[]
+        {
+            IrValue.Register(address.Base), IrValue.Imm(address.Offset), IrValue.Imm(size),
+            IrValue.Imm(unchecked((int)(ins.Address | flags)))
+        }));
+        return result;
+    }
+
+    /// <summary>
+    /// wclear: a halfword or word store (or `stmw`) over racer bytes kept past 255, a zero fill or a
+    /// reset: MKW100_WideForget(base, disp, size) first forgets what is kept there, so a byte of 0
+    /// does not read as 256, 512 or 768 afterwards.
+    /// </summary>
+    private static IReadOnlyList<IrInstruction> RewriteClear(PpcInstruction ins, IReadOnlyList<IrInstruction> ir)
+    {
+        var stores = ir.Select((x, i) => (x, i)).Where(p => p.x is IrStore).ToList();
+        if (stores.Count == 0)
+            throw new InvalidOperationException($"array site 0x{ins.Address:X8} ({ins.Mnemonic}): wclear needs a store");
+        var first = (IrStore)stores[0].x;
+        var size = stores.Sum(p => ((IrStore)p.x).SizeBytes);
+        // stmw: consecutive words from the first store's address.
+        if (stores.Any(p => ((IrStore)p.x).Address.Base != first.Address.Base))
+            throw new InvalidOperationException($"array site 0x{ins.Address:X8} ({ins.Mnemonic}): stores off different bases");
+        var result = ir.ToList();
+        result.Insert(stores[0].i, new IrCall(string.Empty, WideForgetHelper, new[]
+        {
+            IrValue.Register(first.Address.Base), IrValue.Imm(first.Address.Offset), IrValue.Imm(size)
+        }));
+        return result;
+    }
+
     /// <summary>
     /// scratch: `addi`, or a load or store with a displacement, on memory the karts' update code keeps at a
     /// fixed address between two calls (runtime/src/hle/kart_loops.cpp): on a thread that runs karts next to
     /// the game's own, it uses that thread's copy. `addi` gets the copy's address; around a load or store
     /// the base register is moved there and put back.
     /// </summary>
-    public IReadOnlyList<IrInstruction> RewriteScratch(PpcInstruction ins, IReadOnlyList<IrInstruction> ir)
+    private static IReadOnlyList<IrInstruction> RewriteScratch(PpcInstruction ins, IReadOnlyList<IrInstruction> ir)
     {
-        if (!_sites.TryGetValue(ins.Address, out var site) || site.Kind != SiteKind.Scratch)
-            return ir;
         var op = (int)(ins.Word >> 26);
         var rd = $"r{(ins.Word >> 21) & 31}";
         var ra = $"r{(ins.Word >> 16) & 31}";
@@ -350,19 +551,69 @@ public sealed class ArrayOverflowSites
         return (overwritesBase ? moved : moved.Append(Move(ra, KartScratchBackHelper))).ToArray();
     }
 
+    /// <summary>The source register of an instruction that keeps only a value's low byte, else null.</summary>
+    private static int? ByteTruncation(uint word)
+    {
+        var op = word >> 26;
+        var rs = (int)((word >> 21) & 31);
+        if (op == 21)  // rlwinm rA, rS, SH, MB, ME: the low byte, shifted left by SH (0..4)
+        {
+            var sh = (word >> 11) & 31;
+            var mb = (word >> 6) & 31;
+            var me = (word >> 1) & 31;
+            return sh <= 4 && mb == 24 - sh && me == 31 - sh ? rs : null;
+        }
+        if (op == 28 && (word & 0xFFFF) == 0xFF)  // andi. rA, rS, 0xFF
+            return rs;
+        if (op == 31 && ((word >> 1) & 0x3FF) == 954)  // extsb rA, rS
+            return rs;
+        return null;
+    }
+
+    private static (int Reg, bool Store)? ByteAccess(uint word)
+    {
+        var op = word >> 26;
+        var reg = (int)((word >> 21) & 31);
+        if (op is 34 or 35) return (reg, false);
+        if (op is 38 or 39) return (reg, true);
+        if (op != 31) return null;
+        var xo = (word >> 1) & 0x3FF;
+        if (xo is 87 or 119) return (reg, false);
+        if (xo is 215 or 247) return (reg, true);
+        return null;
+    }
+
     public static ArrayOverflowSites Load(string path)
     {
         SourcePath = path;
         var sites = new List<Site>();
         var traceSignedBytes = false;
+        var traceBytes = false;
+        var traceWide = false;
+        var traceTrunc = false;
         foreach (var (raw, index) in File.ReadLines(path).Select((line, i) => (line, i)))
         {
             var text = raw.Split('#', 2)[0].Trim();
             if (text.Length == 0)
                 continue;
+            if (text == "!trace-ubyte")
+            {
+                traceBytes = true;
+                continue;
+            }
             if (text == "!trace-sbyte")
             {
                 traceSignedBytes = true;
+                continue;
+            }
+            if (text == "!trace-wide")
+            {
+                traceWide = true;
+                continue;
+            }
+            if (text == "!trace-trunc")
+            {
+                traceTrunc = true;
                 continue;
             }
             var all = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -390,8 +641,11 @@ public sealed class ArrayOverflowSites
                 "loadhook" => SiteKind.LoadHook,
                 "indexb" => SiteKind.IndexB,
                 "indexadd" => SiteKind.IndexAdd,
+                "wbyte" => SiteKind.WByte,
+                "wtrunc" => SiteKind.WTrunc,
+                "wclear" => SiteKind.WClear,
                 "scratch" => SiteKind.Scratch,
-                _ => throw Bad("kind must be scale, step, index, indexb, indexadd, objadd, cmpimm, sbyte, scratch or loadhook")
+                _ => throw Bad("kind must be scale, step, index, indexb, indexadd, objadd, cmpimm, sbyte, wbyte, wtrunc, wclear, scratch or loadhook")
             };
             var shadowed = kind is SiteKind.Index or SiteKind.IndexB or SiteKind.IndexAdd or SiteKind.ObjAdd;
             if (fields.Length != (shadowed ? 6 : 5))
@@ -403,7 +657,7 @@ public sealed class ArrayOverflowSites
                 shadowed ? Hex(fields[5]) ?? throw Bad("bad shadow") : 0,
                 profile));
         }
-        return new ArrayOverflowSites(sites, traceSignedBytes);
+        return new ArrayOverflowSites(sites, traceSignedBytes, traceBytes, traceWide, traceTrunc);
     }
 
     private static uint? Hex(string text) =>

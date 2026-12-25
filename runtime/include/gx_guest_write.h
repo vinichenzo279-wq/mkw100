@@ -34,6 +34,13 @@ inline uint32_t CanonicalizeGxMainRamAddress(uint32_t addr) noexcept {
     if (addr >= Memory::kMem2UncachedBase && addr < Memory::kMem2UncachedEnd) {
         return addr - 0xC0000000u;
     }
+    // mkw100's extra RAM; its physical alias comes back unchanged below.
+    if (addr >= Memory::kExtraRamCachedBase && addr < Memory::kExtraRamCachedEnd) {
+        return addr - 0x80000000u;
+    }
+    if (addr >= Memory::kExtraRam2CachedBase && addr < Memory::kExtraRam2CachedEnd) {
+        return addr - 0x80000000u;
+    }
     return addr;
 }
 
@@ -43,7 +50,7 @@ namespace GxGuestWrite {
 // cacheable display list or texture spans only a handful of counters. A false
 // bump only costs one re-digest, which is exactly the untracked behaviour.
 inline constexpr uint32_t kGranuleShift = 16; // 64 KiB per granule
-inline constexpr uint64_t kTrackedSpan = static_cast<uint64_t>(Memory::kMem2PhysicalEnd);
+inline constexpr uint64_t kTrackedSpan = static_cast<uint64_t>(Memory::kExtraRam2PhysicalEnd);
 inline constexpr size_t kGranuleCount = static_cast<size_t>(kTrackedSpan >> kGranuleShift);
 
 // Folded value used for "this range is not covered by the granule map", which

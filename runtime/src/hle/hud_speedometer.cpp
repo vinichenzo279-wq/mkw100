@@ -25,6 +25,7 @@
 #include "guest_abi/player_slots.h"
 #include "guest_function_imports.h"
 #include "local_vs.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "recomp_mod_loader.h"
 #include "runtime_log.h"
@@ -120,13 +121,13 @@ uint32_t Call(CpuContext* ctx, const CpuContext& saved, uint32_t fn, uint32_t r3
     return ctx->gpr[3];
 }
 
-bool InRam(uint32_t a) { return (a >= 0x80000000u && a < 0x81800000u) || (a >= 0x90000000u && a < 0x98000000u); }
+bool InRam(uint32_t a) { return Memory::IsObjectRam(a); }
 
 // The racer the hud slot belongs to: the local human whose local index is the slot.
 uint32_t RacerOfSlot(uint32_t slot) {
     const uint32_t rd = Memory::Read32(kRacedata);
     if (rd == 0) return 0xFFFFFFFF;
-    const uint32_t count = Memory::Read8(rd + 0x24);
+    const uint32_t count = WideBytes::Read(rd + 0x24);
     for (uint32_t i = 0; i < count; ++i) {
         const uint32_t p = rd + MKW100_PlayerSlotOffset(i) + kScenarioPlayer;
         if (Memory::Read32(p + kPlayerType) == 0 && int8_t(Memory::Read8(p + kPlayerLocal)) == int32_t(slot)) return i;
@@ -136,7 +137,7 @@ uint32_t RacerOfSlot(uint32_t slot) {
 
 float KartSpeed(uint32_t racer) {
     const uint32_t manager = Memory::Read32(kKartManager);
-    if (!InRam(manager) || racer >= Memory::Read8(manager + 0x24)) return 0.0f;
+    if (!InRam(manager) || racer >= WideBytes::Read(manager + 0x24)) return 0.0f;
     const uint32_t player = Memory::Read32(Memory::Read32(manager + 0x20) + 4 * racer);
     if (!InRam(player)) return 0.0f;
     const uint32_t body = Memory::Read32(player + kKartBody);
@@ -210,7 +211,10 @@ extern "C" void HudSpeedo_ArchivesHolderCtor_8052a538(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052A538, HudSpeedo_ArchivesHolderCtor_8052a538, "HudSpeedo_ArchivesHolderCtor_8052a538");
 
-// ArchiveFile::Load(this, path, ...): the UI holder's third archive is our file.
+bool KartShare_ArchiveFileLoad(CpuContext* ctx);  // kart_archive_share.cpp: one copy per kart archive
+
+// ArchiveFile::Load(this, path, ...): the UI holder's third archive is our file. Kart archives
+// past 255 racers go to kart_archive_share.cpp.
 extern "C" void HudSpeedo_ArchiveFileLoad_80518e10(CpuContext* ctx) {
     if (ctx->lr == 0x8052AA30 && SpeedoProduct()) {
         const uint32_t mgr = Memory::Read32(kArchiveMgr);
@@ -224,7 +228,7 @@ extern "C" void HudSpeedo_ArchiveFileLoad_80518e10(CpuContext* ctx) {
             if (logged++ < 4) RT_LOGF("speedometer", "UI archive 2 -> /MKW100/MKW100Speedo.szs\n");
         }
     }
-    MKW_GUEST_NEXT(80518E10)(ctx);
+    if (!KartShare_ArchiveFileLoad(ctx)) MKW_GUEST_NEXT(80518E10)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80518E10, HudSpeedo_ArchiveFileLoad_80518e10, "HudSpeedo_ArchiveFileLoad_80518e10");
 

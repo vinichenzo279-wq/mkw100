@@ -14,6 +14,7 @@
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
+#include "guest_abi/wide_bytes.h"
 #include "kart_workers.h"
 #include "memory.h"
 #include "runtime_log.h"
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -34,13 +36,25 @@ std::vector<uint32_t> gSceneGroups;  // the scene's ScnGroups, for ScnGroups_Che
 
 uint32_t ScnPlayerCount() {
     const uint32_t racedata = Memory::Read32(kScnRacedata);
-    return racedata == 0 ? 0 : Memory::Read8(racedata + 0x24);
+    return racedata == 0 ? 0 : WideBytes::Read(racedata + 0x24);
+}
+
+// ScnMgrMii (vtable 0x808B6920) is the scene MiiRenderMgr draws its Mii models in: in a race one
+// ModelDirector and one MiiHeadsModel whose Mii is switched (MiiRenderMgr::InitRaceModels), so its
+// size does not depend on the racer count. It is built in MiiRenderMgr's own heap, which the race
+// heap fallback (race_heap.cpp) does not cover: scaled for 512 racers its root asked that heap for
+// 404,964 bytes, got none, and the race crashed at its first Mii model (r1k-512y). It keeps the
+// stock sizes; every other scene manager (race, menu) is scaled as before.
+constexpr uint32_t kScnMgrMiiVtable = 0x808B6920;
+
+bool ScaledScnMgr(uint32_t scnMgr) {
+    return scnMgr != 0 && Memory::Read32(scnMgr) != kScnMgrMiiVtable;
 }
 
 } // namespace
 
 extern "C" void ScnMgr_CreateScnGroup_80562444(CpuContext* ctx) {
-    gInCreateScnGroup = true;
+    gInCreateScnGroup = ScaledScnMgr(ctx->gpr[3]);
     MKW_GUEST_NEXT(80562444)(ctx);
     gInCreateScnGroup = false;
 }
@@ -69,8 +83,8 @@ constexpr uint32_t kScnRootStockObjects = 768;  // the constants in 0x80562180
 } // namespace
 
 extern "C" void ScnMgr_InitImpl_80562180(CpuContext* ctx) {
-    gInScnMgrInit = true;
     if (ctx->lr == 0x805B3B20u) gSceneGroups.clear();  // from ScnMgrRace::Init; a scene's other managers come after it
+    gInScnMgrInit = ScaledScnMgr(ctx->gpr[3]);
     MKW_GUEST_NEXT(80562180)(ctx);
     gInScnMgrInit = false;
 }
@@ -114,6 +128,32 @@ extern "C" void ScnGroup_Insert_8006eb60(CpuContext* ctx) {
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8006EB60, ScnGroup_Insert_8006eb60, "ScnGroup_Insert_8006eb60");
+
+// ScnGroup::Remove(group, index) (0x8006ECF0) moves every model behind the one taken out up by one place.
+// Loading a race hides each racer's unused models, one by one near the front of a group with several per
+// racer: half a minute at 10240 racers (23.12.2026). The same with one move of the whole rest.
+extern "C" void ScnGroup_Remove_8006ecf0(CpuContext* ctx) {
+    const uint32_t group = ctx->gpr[3], index = ctx->gpr[4];
+    if (index >= Memory::Read32(group + 0xE4) || !WideBytes::Enabled()) {
+        MKW_GUEST_NEXT(8006ECF0)(ctx);
+        return;
+    }
+    const uint32_t model = Memory::Read32(Memory::Read32(group + 0xDC) + 4 * index);
+    ctx->gpr[3] = model;  // its G3dProc: it leaves `group`
+    ctx->gpr[4] = 0x10003;
+    ctx->gpr[5] = 0;
+    ctx->gpr[6] = group;
+    InvokeIndirectCpu(Memory::Read32(Memory::Read32(model) + 0xC), ctx);
+    const uint32_t left = Memory::Read32(group + 0xE4) - 1;
+    if (left > index) {
+        const uint32_t place = Memory::Read32(group + 0xDC) + 4 * index, bytes = 4 * (left - index);
+        uint8_t* models = Memory::GetPointer(place, bytes + 4);
+        std::memmove(models, models + 4, bytes);
+    }
+    Memory::Write32(group + 0xE4, left);
+    ctx->gpr[3] = model;
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8006ECF0, ScnGroup_Remove_8006ecf0, "ScnGroup_Remove_8006ecf0");
 
 // ModelDirector::ToggleVisible(this, on) takes a model out of its two scene groups (one per screen buffer, drawn in turn) or puts
 // it back at the end. All karts share those lists. With karts on several threads (kart_loops.cpp) two at once left models in twice

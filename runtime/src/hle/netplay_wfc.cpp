@@ -99,7 +99,7 @@ constexpr uint32_t kFriendModeVs = 0, kFriendModeTeamVs = 1, kFriendModeBalloon 
 constexpr uint32_t kSectionFriendRoomPage = 0x56;  // the online pages after a friend room's GP: its room page
 
 bool GuestRam(uint32_t address) {
-    return (address >= 0x80000000u && address < 0x81800000u) || (address >= 0x90000000u && address < 0x98000000u);
+    return Memory::IsObjectRam(address);
 }
 
 bool Flag(const char* name) {

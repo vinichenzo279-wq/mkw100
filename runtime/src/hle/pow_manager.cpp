@@ -14,10 +14,12 @@
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 
 #include <cstdint>
 #include <array>
+#include "guest_abi/array_overflow.h"
 #include "guest_abi/player_slots.h"
 #include "runtime_log.h"
 
@@ -28,19 +30,19 @@ constexpr uint8_t kPowHitSlots = 12;
 std::array<uint8_t, PlayerSlots::kMaxPlayers> expandedHits{};
 bool ExpandedSolo() {  // GP (0) or VS (1), offline, no teams
     const uint32_t rd=Memory::Read32(MKW_GADDR(809BD728));
-    return rd && Memory::Read8(rd+0x24)>12 && Memory::Read8(rd+0x24)<=expandedHits.size() &&
+    return rd && WideBytes::Read(rd+0x24)>12 && WideBytes::Read(rd+0x24)<=expandedHits.size() &&
         Memory::Read32(rd+0xB70)<=1 && Memory::Read32(rd+0xB74)==0 && !(Memory::Read32(rd+0xB90)&2);
 }
 
 void WithClampedCount(CpuContext* ctx, void (*next)(CpuContext*)) {
-    const uint8_t count = Memory::Read8(kItemPlayerCount);
+    const uint32_t count = WideBytes::Read(kItemPlayerCount);
     if (count <= kPowHitSlots) {
         next(ctx);
         return;
     }
-    Memory::Write8(kItemPlayerCount, kPowHitSlots);
+    WideBytes::Write(kItemPlayerCount, kPowHitSlots);
     next(ctx);
-    Memory::Write8(kItemPlayerCount, count);
+    WideBytes::Write(kItemPlayerCount, count);
 }
 
 } // namespace
@@ -50,13 +52,13 @@ extern "C" void PowMgr_DeployPow_807b1db4(CpuContext* ctx) {
     const bool expand=ExpandedSolo() && static_cast<int32_t>(Memory::Read32(self))<=0;
     WithClampedCount(ctx, MKW_GUEST_NEXT(807B1DB4));
     if (expand) {
-        const uint32_t count=Memory::Read8(kItemPlayerCount);
+        const uint32_t count=WideBytes::Read(kItemPlayerCount);
         const uint32_t info=Memory::Read32(MKW_GADDR(809BD730));
         const uint32_t players=Memory::Read32(info+0xC);
-        const uint32_t rank=Memory::Read8(Memory::Read32(players+4*owner)+0x20);
+        const uint32_t rank=WideBytes::Read(Memory::Read32(players+4*owner)+0x20);
         for (uint32_t i=0;i<count;++i) {
             expandedHits[i]= i<12 ? Memory::Read8(self+9+i) :
-                (i!=owner && Memory::Read8(Memory::Read32(players+4*i)+0x20)<=rank);
+                (i!=owner && WideBytes::Read(Memory::Read32(players+4*i)+0x20)<=rank);
         }
         uint32_t targets=0, extraTargets=0;
         for (uint32_t i=0;i<count;++i) { targets+=expandedHits[i]!=0; extraTargets+=(i>=12 && expandedHits[i]!=0); }
@@ -75,11 +77,12 @@ extern "C" void PowMgr_CreateShockwave_807b20bc(CpuContext* ctx) {
         // This function reads only owner (+8) and hit flags (+9+i) from PowMgr.
         // A temporary widened view avoids overwriting its live state/screens.
         // Keep the caller linkage area separate from that view.
-        const uint32_t self=ctx->gpr[3], sp=ctx->gpr[1];
-        constexpr uint32_t reserve=((32+9+PlayerSlots::kMaxPlayers+15)/16)*16;
-        const uint32_t view=sp-reserve+32;
-        Memory::Write8(view+8,Memory::Read8(self+8));
-        for (uint32_t i=0;i<Memory::Read8(kItemPlayerCount);++i) Memory::Write8(view+9+i,expandedHits[i]);
+        // Past 4096 racers it is a fixed table instead: 10 KB is too much of the game's stack.
+        const uint32_t self=ctx->gpr[3], sp=ctx->gpr[1], racers=WideBytes::Read(kItemPlayerCount);
+        const uint32_t reserve=racers>4096 ? 0 : ((32+9+4096+15)/16)*16;
+        const uint32_t view=racers>4096 ? ArrayOverflow::kPowView : sp-reserve+32;
+        WideBytes::Write(view+8,WideBytes::Read(self+8));
+        for (uint32_t i=0;i<racers;++i) Memory::Write8(view+9+i,expandedHits[i]);
         ctx->gpr[1]=sp-reserve; ctx->gpr[3]=view;
         try { MKW_GUEST_NEXT(807B20BC)(ctx); }
         catch (...) { ctx->gpr[1]=sp; throw; }

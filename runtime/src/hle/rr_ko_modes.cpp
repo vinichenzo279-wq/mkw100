@@ -490,7 +490,7 @@ void CalcWouldBeKnockedOut(uint32_t mgr, uint32_t count) {
         const uint32_t p = RaceinfoPlayer(id);
         const uint32_t place = p ? Memory::Read8(p + kRpPosition) : count;
         const uint32_t key = racesPerKo > 1
-            ? Memory::Read16(SlotOf(kMenuScenario, id) + 0xDA) + LocalVs::PointsFor(place, count)
+            ? LocalVs::SeriesTotal(id, Memory::Read16(SlotOf(kMenuScenario, id) + 0xDA)) + LocalVs::PointsFor(place, count)
             : count + 1 - place;  // larger is better either way
         field.push_back({id, key, place});
     }

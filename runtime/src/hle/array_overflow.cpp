@@ -3,7 +3,9 @@
 // Layout and rationale: runtime/include/guest_abi/array_overflow.h.
 
 #include "guest_abi/array_overflow.h"
+#include "guest_abi/player_slots.h"
 #include "guest_abi/rr_versions.h"
+#include "guest_abi/wide_bytes.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
@@ -41,7 +43,7 @@ uint32_t Instance(const ArrayClass& c) {
 
 void InitWindows(const ArrayClass& c, CpuContext* ctx) {
     const uint32_t begin = ClassBase(c.id);
-    const uint32_t end = begin + kWindows * c.window();
+    const uint32_t end = begin + (PlayerSlots::Capacity() - kInlineSlots) * c.window();
     for (uint32_t address = begin; address < end; address += 4) {
         Memory::Write32(address, 0);
     }
@@ -52,7 +54,7 @@ void InitWindows(const ArrayClass& c, CpuContext* ctx) {
         if (array == kNoArray) {
             continue;
         }
-        for (uint32_t index = kInlineSlots; index < kMaxPlayers; ++index) {
+        for (uint32_t index = kInlineSlots; index < PlayerSlots::Capacity(); ++index) {
             ctx->gpr[3] = Window(c, index) + array;
             InvokeIndirectCpu(c.elementCtor, ctx);
         }
@@ -139,7 +141,8 @@ extern "C" uint32_t MKW100_ObjectArrayAdd(uint32_t object, uint32_t scaled, uint
     if (stride == 0 || scaled < kInlineSlots * stride || scaled >= kMaxPlayers * stride) {
         return object + scaled;
     }
-    // One shadow table per object, up to 8 per shadow base (0x1000 apart), given out in turn per
+    if (shadow == kFlagSink) return shadow + scaled - offset;  // also from several threads at once
+    // One shadow table per object, up to 8 per shadow base (0x1000 apart, 0x4000 in kObjectShadowBase), given out in turn per
     // base; objects are rebuilt each race, often at the same address, which then keeps its table.
     // A base used by one static table (Item Fever) always gives slot 0, the layout its `index`
     // sites use.
@@ -159,10 +162,13 @@ extern "C" uint32_t MKW100_ObjectArrayAdd(uint32_t object, uint32_t scaled, uint
         slot = base->next++ % 8;
         base->objects[slot] = object;
     }
-    return shadow + slot * 0x1000 + (scaled - kInlineSlots * stride) - offset;
+    const uint32_t spacing = shadow - kObjectShadowBase < kObjectShadowSize ? kObjectTableSpacing : 0x1000;
+    return shadow + slot * spacing + (scaled - kInlineSlots * stride) - offset;
 }
 
 extern "C" uint32_t MKW100_RacerByte(uint32_t value) {
+    // Past 255 racers a wbyte load hands over the whole value (guest_abi/wide_bytes.h).
+    if (WideBytes::Enabled() && value - 0x100u < WideBytes::kLimit - 0x100u) return value;
     const uint32_t byte = value & 0xFF;
     return byte == 0xFF ? 0xFFFFFFFF : byte;
 }
@@ -194,6 +200,50 @@ extern "C" uint32_t MKW100_TraceSignedByte(uint32_t value, uint32_t address) {
             std::fclose(file);
         }
     }
+    return value;
+}
+
+namespace {
+struct ByteSite { uint8_t max = 0; uint8_t flags = 0; uint16_t pad = 0; uint32_t buckets = 0, ff = 0, count = 0; };
+constexpr uint32_t kByteTraceBase = 0x80000000u, kByteTraceSize = 0x00900000u;
+ByteSite* g_byteSites = nullptr;
+const char* g_byteTracePath = nullptr;
+
+void WriteByteTrace() {
+    if (g_byteSites == nullptr || g_byteTracePath == nullptr) return;
+    std::FILE* file = std::fopen(g_byteTracePath, "w");
+    if (file == nullptr) return;
+    for (uint32_t i = 0; i < kByteTraceSize / 4; ++i) {
+        const ByteSite& s = g_byteSites[i];
+        if (s.count == 0) continue;
+        std::fprintf(file, "0x%08X %c %u %08X %u %u\n", kByteTraceBase + i * 4, (s.flags & 1) ? 'S' : 'L', s.max,
+                     s.buckets, s.ff, s.count);
+    }
+    std::fclose(file);
+}
+}  // namespace
+
+extern "C" uint32_t MKW100_TraceByte(uint32_t value, uint32_t address) {
+    static const bool enabled = [] {
+        g_byteTracePath = std::getenv("MKW100_TRACE_UBYTE");
+        if (g_byteTracePath == nullptr) return false;
+        g_byteSites = static_cast<ByteSite*>(std::calloc(kByteTraceSize / 4, sizeof(ByteSite)));
+        std::atexit(WriteByteTrace);
+        return g_byteSites != nullptr;
+    }();
+    if (!enabled) return value;
+    const uint32_t site = address & ~3u;
+    if (site - kByteTraceBase >= kByteTraceSize) return value;
+    ByteSite& s = g_byteSites[(site - kByteTraceBase) / 4];
+    const uint32_t byte = value & 0xFF;
+    s.flags |= (address & 1) ? 1 : 0;
+    ++s.count;
+    if (byte == 0xFF) ++s.ff;
+    else if (byte > s.max) s.max = static_cast<uint8_t>(byte);
+    s.buckets |= 1u << (byte >> 3);
+    // Racy by design (diagnostics); written every 2^24 calls so a crash or kill keeps the data.
+    static uint32_t calls = 0;
+    if ((++calls & 0xFFFFFF) == 0) WriteByteTrace();
     return value;
 }
 
@@ -263,7 +313,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8053FC4C, ArchiveMgr_CreateInstance_8053fc4c, "Arch
 void BlooperInkMidPlaces(CpuContext* ctx, uint32_t mgr);
 extern "C" void GessoMgr_ApplyBlooper_807a972c(CpuContext* ctx) {
     const ArrayClass& c = Class(7);
-    for (uint32_t index = kInlineSlots; index < kMaxPlayers; ++index) {
+    for (uint32_t index = kInlineSlots; index < PlayerSlots::Capacity(); ++index) {
         Memory::Write32(Window(c, index) + c.arraysBegin, 0);
     }
     const uint32_t mgr = ctx->gpr[3];
@@ -271,3 +321,48 @@ extern "C" void GessoMgr_ApplyBlooper_807a972c(CpuContext* ctx) {
     BlooperInkMidPlaces(ctx, mgr);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807A972C, GessoMgr_ApplyBlooper_807a972c, "GessoMgr_ApplyBlooper_807a972c");
+
+namespace {
+
+// character_actors (class 12): table[racer][3] at 0x3F58 and actors[racer] at 0x3FEC.
+constexpr uint32_t kActorTable = 0x3F58;
+constexpr uint32_t kActorTableWords = 3;
+constexpr uint32_t kActors = 0x3FEC;
+
+void ClearCharacterActors() {
+    const ArrayClass& c = Class(12);
+    for (uint32_t index = kInlineSlots; index < PlayerSlots::Capacity(); ++index) {
+        Memory::Write32(Window(c, index) + kActors, 0);
+    }
+}
+
+} // namespace
+
+// The race audio manager's init (0x8086817C) runs inside its createInstance (0x80867CB8), before
+// the game stores the manager in 0x809C4740, and again from 0x80867F0C. It fills table[0..11] with
+// -1 and clears actors[0..11] (through 0x808683E0); do the same for racers 12+.
+extern "C" void CharacterActors_Init_8086817c(CpuContext* ctx) {
+    const ArrayClass& c = Class(12);
+    for (uint32_t index = kInlineSlots; index < PlayerSlots::Capacity(); ++index) {
+        for (uint32_t word = 0; word < kActorTableWords; ++word) {
+            Memory::Write32(Window(c, index) + kActorTable + word * 4, 0xFFFFFFFF);
+        }
+    }
+    ClearCharacterActors();
+    MKW_GUEST_NEXT(8086817C)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8086817C, CharacterActors_Init_8086817c, "CharacterActors_Init_8086817c");
+
+// 0x808683E0 (the init's reset, also called from 0x80710A00) and 0x80868554 (from 0x80710BAC)
+// clear actors[0..11] with 12 unrolled stores; clear racers 12+ as well.
+extern "C" void CharacterActors_Reset_808683e0(CpuContext* ctx) {
+    ClearCharacterActors();
+    MKW_GUEST_NEXT(808683E0)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x808683E0, CharacterActors_Reset_808683e0, "CharacterActors_Reset_808683e0");
+
+extern "C" void CharacterActors_Clear_80868554(CpuContext* ctx) {
+    ClearCharacterActors();
+    MKW_GUEST_NEXT(80868554)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80868554, CharacterActors_Clear_80868554, "CharacterActors_Clear_80868554");

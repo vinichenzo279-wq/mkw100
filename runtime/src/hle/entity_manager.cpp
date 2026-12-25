@@ -35,6 +35,7 @@
 #include "guest_function_imports.h"
 #include "guest_abi/array_overflow.h"
 #include "guest_abi/player_slots.h"
+#include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "runtime_log.h"
 #include "kart_workers.h"
@@ -50,14 +51,21 @@
 #include <utility>
 #include <vector>
 
+// far_pairs.cpp, past 255 racers: 1 by unit number for the karts that pass through others, null if the kart `unit` is not one.
+const uint8_t* FarPairs_Units(uint32_t unit);
+void FarPairs_LeftOut(uint32_t pairs);
+void FarPairs_NewRace();
+
 namespace {
 
-constexpr uint32_t kMaxUnits = 2048;
+// The racers (about 3 units each), their items and the course objects. A unit's point numbers are
+// s16 in the game; everything that reads them runs here, as u16.
+constexpr uint32_t kMaxUnits = std::min<uint32_t>(8 * PlayerSlots::kMaxPlayers, 65000);
 constexpr uint32_t kGameMaxUnits = 256;
 constexpr uint32_t kUnitSize = 0x20;
-// Array shadow class span 12 (array_overflow.h), unused by any array class.
-constexpr uint32_t kPool = 0x82C00000;                       // kMaxUnits units
+constexpr uint32_t kPool = ArrayOverflow::kEntityUnits;      // kMaxUnits units
 constexpr uint32_t kResults = kPool + kMaxUnits * kUnitSize;  // kMaxUnits unit pointers
+static_assert(kResults + kMaxUnits * 4 <= kPool + ArrayOverflow::kNativeTablesPart);
 
 constexpr uint32_t kHighPoints = 0x10, kLowPoints = 0x14, kUnitPool = 0x18, kUnitList = 0x1C;
 constexpr uint32_t kCount = 0x420, kNextUnit = 0x424, kIterators = 0x428, kMaxId = 0x438;
@@ -132,9 +140,9 @@ float RF(uint32_t a) { return Memory::ReadFloat32(a); }
 void WF(uint32_t a, float v) { Memory::WriteFloat32(a, v); }
 uint32_t R32(uint32_t a) { return Memory::Read32(a); }
 void W32(uint32_t a, uint32_t v) { Memory::Write32(a, v); }
-int RS16(uint32_t a) { return int(int16_t(Memory::Read16(a))); }
-void WS16(uint32_t a, int v) { Memory::Write16(a, uint16_t(int16_t(v))); }
-void AddS16(uint32_t a, int d) { WS16(a, RS16(a) + d); }
+int RPoint(uint32_t a) { return int(Memory::Read16(a)); }
+void WPoint(uint32_t a, int v) { Memory::Write16(a, uint16_t(v)); }
+void AddPoint(uint32_t a, int d) { WPoint(a, RPoint(a) + d); }
 
 void SetCount(int count) {
     g_mgr.count = count;
@@ -155,6 +163,7 @@ void ClearResults() {
 
 // Called on the first insert after the game's constructor (it inserts two bound units itself).
 void Adopt(uint32_t mgr) {
+    FarPairs_NewRace();
     g_mgr = Manager{};
     g_mgr.guest = mgr;
     g_mgr.origPool = R32(mgr + kUnitPool);
@@ -243,8 +252,8 @@ uint32_t Insert(float radius, float maxSpeed, uint32_t pos, uint32_t flag, uint3
     if (m.count == 0) {
         m.high[0] = {zHigh, 0, 0};
         m.low[0] = {zLow, 0, unitId};
-        WS16(Unit(0) + kUHigh, 0);  // as the game: unit 0, which is this one when the index is empty
-        WS16(Unit(0) + kULow, 0);
+        WPoint(Unit(0) + kUHigh, 0);  // as the game: unit 0, which is this one when the index is empty
+        WPoint(Unit(0) + kULow, 0);
         SetCount(1);
         return unit;
     }
@@ -257,15 +266,15 @@ uint32_t Insert(float radius, float maxSpeed, uint32_t pos, uint32_t flag, uint3
         if (i == 1) break;
         i = (i + 1) / 2;
     }
-    WS16(unit + kUHigh, highIdx);
-    WS16(unit + kULow, lowIdx);
+    WPoint(unit + kUHigh, highIdx);
+    WPoint(unit + kULow, lowIdx);
 
     for (int i = m.count; i > highIdx; --i) {
         m.high[i] = m.high[i - 1];
         HighPoint& h = m.high[i];
         LowPoint& l = m.low[h.lowPoint];
         ++l.highPoint;
-        AddS16(Unit(l.unitId) + kUHigh, 1);
+        AddPoint(Unit(l.unitId) + kUHigh, 1);
         if (h.minLowPoint >= lowIdx) ++h.minLowPoint;
     }
     m.high[highIdx].lowPoint = lowIdx;
@@ -281,7 +290,7 @@ uint32_t Insert(float radius, float maxSpeed, uint32_t pos, uint32_t flag, uint3
         m.low[i] = m.low[i - 1];
         LowPoint& l = m.low[i];
         ++m.high[l.highPoint].lowPoint;
-        AddS16(Unit(l.unitId) + kULow, 1);
+        AddPoint(Unit(l.unitId) + kULow, 1);
     }
     m.low[lowIdx] = {zLow, highIdx, unitId};
     SetCount(m.count + 1);
@@ -291,21 +300,21 @@ uint32_t Insert(float radius, float maxSpeed, uint32_t pos, uint32_t flag, uint3
 void Remove(uint32_t unit) {
     Manager& m = g_mgr;
     if (unit == 0 || (R32(unit + kUFlag) & kFlagActive) == 0) return;
-    const int highIdx = RS16(unit + kUHigh), lowIdx = RS16(unit + kULow);
+    const int highIdx = RPoint(unit + kUHigh), lowIdx = RPoint(unit + kULow);
 
     for (int i = highIdx; i < m.count - 1; ++i) {
         m.high[i] = m.high[i + 1];
         HighPoint& h = m.high[i];
         LowPoint& l = m.low[h.lowPoint];
         --l.highPoint;
-        AddS16(Unit(l.unitId) + kUHigh, -1);
+        AddPoint(Unit(l.unitId) + kUHigh, -1);
         if (h.minLowPoint > lowIdx) --h.minLowPoint;
     }
     for (int i = lowIdx; i < m.count - 1; ++i) {
         m.low[i] = m.low[i + 1];
         LowPoint& l = m.low[i];
         --m.high[l.highPoint].lowPoint;
-        AddS16(Unit(l.unitId) + kULow, -1);
+        AddPoint(Unit(l.unitId) + kULow, -1);
         if (l.highPoint >= highIdx) continue;
         int minLow = m.high[l.highPoint].minLowPoint;
         if (minLow != lowIdx) continue;
@@ -335,8 +344,8 @@ void Calc() {
             const float x = RF(pos), z = RF(pos + 8);
             WF(unit + kUXMax, x + range);
             WF(unit + kUXMin, x - range);
-            m.high[RS16(unit + kUHigh)].z = z + range;
-            m.low[RS16(unit + kULow)].z = z - range;
+            m.high[RPoint(unit + kUHigh)].z = z + range;
+            m.low[RPoint(unit + kULow)].z = z - range;
             W32(unit + kUFlag, flag & ~kFlagRecalcOnce);
         }
         if (++active >= m.count) break;
@@ -351,8 +360,8 @@ void Calc() {
             LowPoint& lowerLow = m.low[lower.lowPoint];
             ++upperLow.highPoint;
             --lowerLow.highPoint;
-            AddS16(Unit(upperLow.unitId) + kUHigh, 1);
-            AddS16(Unit(lowerLow.unitId) + kUHigh, -1);
+            AddPoint(Unit(upperLow.unitId) + kUHigh, 1);
+            AddPoint(Unit(lowerLow.unitId) + kUHigh, -1);
             int& nextMin = upper.minLowPoint;
             if (nextMin == lower.lowPoint) {
                 do { ++nextMin; } while (m.low[nextMin].highPoint < j);
@@ -368,8 +377,8 @@ void Calc() {
             LowPoint& lower = m.low[j - 1];
             ++m.high[upper.highPoint].lowPoint;
             --m.high[lower.highPoint].lowPoint;
-            AddS16(Unit(upper.unitId) + kULow, 1);
-            AddS16(Unit(lower.unitId) + kULow, -1);
+            AddPoint(Unit(upper.unitId) + kULow, 1);
+            AddPoint(Unit(lower.unitId) + kULow, -1);
             if (upper.highPoint > lower.highPoint) {
                 int k = upper.highPoint;
                 while (k > lower.highPoint && m.high[k].minLowPoint == j - 1) ++m.high[k--].minLowPoint;
@@ -394,7 +403,7 @@ void SearchUnit(uint32_t unit, uint32_t flag) {
     const IndexUse use(false);
     Manager& m = g_mgr;
     if ((R32(unit + kUFlag) & kFlagActive) == 0) return;
-    int highIdx = RS16(unit + kUHigh), lowIdx = RS16(unit + kULow);
+    int highIdx = RPoint(unit + kUHigh), lowIdx = RPoint(unit + kULow);
     const int origLow = lowIdx;
     const float highZ = m.high[highIdx].z, lowZ = m.low[origLow].z;
     const float xMax = RF(unit + kUXMax), xMin = RF(unit + kUXMin);
@@ -417,9 +426,12 @@ void SearchUnit(uint32_t unit, uint32_t flag) {
     while (highIdx > 0 && m.high[highIdx - 1].z >= lowZ) --highIdx;
     while (lowIdx < maxIdx && m.low[lowIdx + 1].z <= highZ) ++lowIdx;
     const int minLow = m.high[highIdx].minLowPoint;
+    const uint8_t* const farKarts = FarPairs_Units(uint32_t(UnitId(unit)));  // not looked at from such a kart
+    uint32_t leftOut = 0;
     for (; lowIdx >= minLow; --lowIdx) {
         const LowPoint& l = m.low[lowIdx];
         if (l.highPoint >= highIdx && lowIdx != origLow) {
+            if (farKarts && farKarts[l.unitId]) { ++leftOut; continue; }
             const uint32_t other = Unit(l.unitId);
             if (RF(other + kUXMax) < xMin || RF(other + kUXMin) > xMax) continue;
             const uint32_t oflag = R32(other + kUFlag);
@@ -434,6 +446,7 @@ void SearchUnit(uint32_t unit, uint32_t flag) {
         }
         if (lowIdx == 0) break;
     }
+    if (leftOut) FarPairs_LeftOut(leftOut);
 }
 
 void SearchSphere(float radius, uint32_t posAddr, uint32_t flag) {
@@ -493,13 +506,13 @@ void EntityManager_OwnResults(int thread, bool on) {
 
 // Which karts a parallel loop has to keep in order. units: each kart's own unit, 0 without one. The searches only look at a kart or
 // object whose box, as Update left it, overlaps the searching kart's, so these are all the pairs that can touch:
-//  - two karts with overlapping boxes;
+//  - two karts with overlapping boxes, unless both pass through others (FarPairs_Units);
 //  - karts whose boxes overlap the same item or course object: each waits for its predecessor there, which is enough, as that one
 //    waits for its own. Not at drivable course parts: whoever finds one waits for all karts before it (GetNextObjectKCL below);
 //  - a kart whose box overlaps an item's and the kart that item belongs to.
 // A pair (a, b) means b waits for a, a < b.
 void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std::pair<uint32_t, uint32_t>>& pairs) {
-    struct Box { float x0, x1, z0, z1; int32_t kart; uint32_t item; };  // kart: -1 for anything else; item: Item::Obj
+    struct Box { float x0, x1, z0, z1; int32_t kart; bool through; uint32_t item; };  // kart: -1 for anything else; item: Item::Obj
     static std::vector<Box> boxes;
     static std::vector<int32_t> kartOf;
     static std::vector<std::pair<uint32_t, uint32_t>> touch;  // object box, kart
@@ -514,33 +527,37 @@ void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std
         const int32_t kart = kartOf[size_t(l.unitId)];
         const uint32_t flag = R32(unit + kUFlag);
         if (kart < 0 && (flag & 0xF) == 0) continue;  // the two bounds, drivable course parts
-        boxes.push_back({RF(unit + kUXMin), RF(unit + kUXMax), l.z, m.high[l.highPoint].z, kart,
+        boxes.push_back({RF(unit + kUXMin), RF(unit + kUXMax), l.z, m.high[l.highPoint].z, kart, FarPairs_Units(uint32_t(l.unitId)) != nullptr,
                          kart < 0 && (flag & kIteratorFlags[1]) != 0 ? R32(unit + kUData) : 0});
     }
     std::sort(boxes.begin(), boxes.end(), [](const Box& a, const Box& b) { return a.x0 < b.x0; });
-    static std::vector<uint32_t> open;  // boxes that may still overlap the next ones
-    open.clear();
+    // Boxes that may still overlap the next ones; karts that pass through each other apart, as there can be thousands in one heap.
+    static std::vector<uint32_t> open[2];
+    open[0].clear();
+    open[1].clear();
     for (uint32_t i = 0; i < boxes.size(); ++i) {
         const Box& b = boxes[i];
-        size_t keep = 0;
-        for (const uint32_t o : open) {
-            const Box& a = boxes[o];
-            if (a.x1 < b.x0) continue;
-            open[keep++] = o;
-            if (a.z1 < b.z0 || a.z0 > b.z1) continue;
-            if (a.kart >= 0 && b.kart >= 0) pairs.emplace_back(std::min(a.kart, b.kart), std::max(a.kart, b.kart));
-            else if (a.kart >= 0) touch.emplace_back(i, uint32_t(a.kart));
-            else if (b.kart >= 0) touch.emplace_back(o, uint32_t(b.kart));
+        for (int through = 0; through < (b.through ? 1 : 2); ++through) {
+            size_t keep = 0;
+            for (const uint32_t o : open[through]) {
+                const Box& a = boxes[o];
+                if (a.x1 < b.x0) continue;
+                open[through][keep++] = o;
+                if (a.z1 < b.z0 || a.z0 > b.z1) continue;
+                if (a.kart >= 0 && b.kart >= 0) pairs.emplace_back(std::min(a.kart, b.kart), std::max(a.kart, b.kart));
+                else if (a.kart >= 0) touch.emplace_back(i, uint32_t(a.kart));
+                else if (b.kart >= 0) touch.emplace_back(o, uint32_t(b.kart));
+            }
+            open[through].resize(keep);
         }
-        open.resize(keep);
-        open.push_back(i);
+        open[b.through ? 1 : 0].push_back(i);
     }
     std::sort(touch.begin(), touch.end());
     for (size_t i = 0; i < touch.size(); ++i) {
         const auto [box, kart] = touch[i];
         if (i > 0 && touch[i - 1].first == box && touch[i - 1].second != kart) pairs.emplace_back(touch[i - 1].second, kart);
         if (boxes[box].item == 0) continue;
-        const uint32_t owner = Memory::Read8(boxes[box].item + kItemOwner);
+        const uint32_t owner = WideBytes::Read(boxes[box].item + kItemOwner);
         if (owner < units.size() && owner != kart) pairs.emplace_back(std::min(owner, kart), std::max(owner, kart));
     }
 }

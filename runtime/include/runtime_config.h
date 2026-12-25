@@ -36,12 +36,14 @@
 
 struct RuntimeUserConfig {
     std::optional<uint32_t> localVsPlayers;
+    std::optional<std::string> localVsGraphicsMemory;    // "auto", "save" or "full" (LocalVs::PlanStart)
     std::optional<bool> localVsUnlocks;
     std::optional<bool> localVsDiversity;
     std::optional<bool> localVsThirtyFps;
     std::optional<bool> localVsAdaptiveFps;
     std::optional<bool> localVsSeveralCores;
     std::optional<bool> localVsInstantBoxes;
+    std::optional<std::string> localVsRivals;            // who the computer racers are (hle/rivals.h)
     std::optional<std::string> localVsCpuSkins;          // base game: "off", "retro_rewind", "character_expansion"
     std::optional<std::string> localVsCpuMiis;           // base game: "none", "some", "all" (mii_racers.cpp)
     std::optional<std::string> skinsRetroRewind;         // [paths] a Retro Rewind Character (or RetroRewind6) folder
@@ -49,6 +51,12 @@ struct RuntimeUserConfig {
     std::optional<bool> localVsMyStuff;                  // replacement files from the My Stuff folder (default true)
     std::optional<std::string> myStuffFolder;            // [paths] my_stuff: the My Stuff folder (default <exe>/MyStuff)
     std::optional<uint32_t> localVsLaps;                 // 0: the game's 3, else 1..9
+    std::optional<uint32_t> localVsStartPosition;        // your grid position in race 1: 0 last, 65535 random
+    std::map<std::string, int> chaos;                   // [chaos]: the chaos options by name (hle/chaos.h)
+    std::optional<bool> localVsCrowdThrough;             // past 255 racers: karts in a jam pass through each other (default true)
+    std::optional<bool> localVsResultsScroll;            // past 12 racers: the results roll up to the winner by themselves (default false)
+    std::optional<bool> localVsRacerTotal;               // past 255 racers: the count under your place (default false)
+    std::optional<bool> localVsPlaceSound;               // the sound when your place changes (default true)
     std::optional<uint32_t> localVsCpuDifficulty;        // 0: the rules page, 1..5 Easy..Impossible
     std::optional<uint32_t> localVsVeryHardBoost;        // CPU speed added above Hard (40)
     std::optional<uint32_t> localVsImpossibleBoost;      // (80)
@@ -104,6 +112,8 @@ struct RuntimeUserConfig {
     std::optional<bool> textureReplacements;
     std::optional<bool> textureDumps;
     std::optional<bool> showFps;
+    std::optional<bool> recordRaces;
+    std::optional<bool> recordHighQuality;
     std::optional<bool> lowDetailCpus;
     std::optional<uint32_t> farCpuDistance;
     std::optional<bool> lowDetailCourse;
@@ -520,12 +530,14 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     }
 
     config.localVsPlayers = FindConfigUint(document, "local_vs", "players");
+    config.localVsGraphicsMemory = FindConfigValue<std::string>(document, "local_vs", "graphics_memory");
     config.localVsUnlocks = FindConfigValue<bool>(document, "local_vs", "unlock_all");
     config.localVsDiversity = FindConfigValue<bool>(document, "local_vs", "diverse_roster");
     config.localVsThirtyFps = FindConfigValue<bool>(document, "local_vs", "render_30fps");
     config.localVsAdaptiveFps = FindConfigValue<bool>(document, "local_vs", "adaptive_30fps");
     config.localVsSeveralCores = FindConfigValue<bool>(document, "local_vs", "several_cores");
     config.localVsInstantBoxes = FindConfigValue<bool>(document, "local_vs", "instant_boxes");
+    config.localVsRivals = FindConfigValue<std::string>(document, "local_vs", "rivals");
     config.localVsCpuSkins = FindConfigValue<std::string>(document, "local_vs", "cpu_skins");
     config.localVsCpuMiis = FindConfigValue<std::string>(document, "local_vs", "cpu_miis");
     config.skinsRetroRewind = FindConfigValue<std::string>(document, "paths", "skins_retro_rewind");
@@ -533,6 +545,16 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsMyStuff = FindConfigValue<bool>(document, "local_vs", "my_stuff");
     config.myStuffFolder = FindConfigValue<std::string>(document, "paths", "my_stuff");
     config.localVsLaps = FindConfigUint(document, "local_vs", "laps");
+    config.localVsStartPosition = FindConfigUint(document, "local_vs", "start_position");
+    config.localVsCrowdThrough = FindConfigValue<bool>(document, "local_vs", "crowd_through");
+    if (document.contains("chaos") && document.at("chaos").is_table()) {
+        for (const auto& [name, value] : document.at("chaos").as_table()) {
+            if (const auto number = FindConfigInt(document, "chaos", name)) config.chaos[name] = *number;
+        }
+    }
+    config.localVsResultsScroll = FindConfigValue<bool>(document, "local_vs", "results_scroll");
+    config.localVsRacerTotal = FindConfigValue<bool>(document, "local_vs", "racer_total");
+    config.localVsPlaceSound = FindConfigValue<bool>(document, "local_vs", "place_sound");
     config.localVsCpuDifficulty = FindConfigUint(document, "local_vs", "cpu_difficulty");
     config.localVsVeryHardBoost = FindConfigUint(document, "local_vs", "very_hard_boost");
     config.localVsImpossibleBoost = FindConfigUint(document, "local_vs", "impossible_boost");
@@ -623,6 +645,8 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.gxAsyncCopyTex = FindConfigValue<bool>(document, "video", "gx_async_copy_tex");
     config.disableCopyFilter = FindConfigValue<bool>(document, "video", "disable_copy_filter");
     config.showFps = FindConfigValue<bool>(document, "video", "show_fps");
+    config.recordRaces = FindConfigValue<bool>(document, "video", "record_races");
+    config.recordHighQuality = FindConfigValue<bool>(document, "video", "record_high_quality");
     config.lowDetailCpus = FindConfigValue<bool>(document, "video", "low_detail_cpus");
     config.farCpuDistance = FindConfigUint(document, "video", "far_cpu_distance");
     config.lowDetailCourse = FindConfigValue<bool>(document, "video", "low_detail_course");
@@ -894,6 +918,16 @@ inline bool SetShowFps(bool value) {
     return WriteSetting("video", "show_fps", value ? "true" : "false");
 }
 
+inline bool SetRecordRaces(bool value) {
+    Mutable().recordRaces = value;
+    return WriteSetting("video", "record_races", value ? "true" : "false");
+}
+
+inline bool SetRecordHighQuality(bool value) {
+    Mutable().recordHighQuality = value;
+    return WriteSetting("video", "record_high_quality", value ? "true" : "false");
+}
+
 inline bool SetLowDetailCpus(bool value) {
     Mutable().lowDetailCpus = value;
     return WriteSetting("video", "low_detail_cpus", value ? "true" : "false");
@@ -902,6 +936,11 @@ inline bool SetLowDetailCpus(bool value) {
 inline bool SetLowDetailCourse(bool value) {
     Mutable().lowDetailCourse = value;
     return WriteSetting("video", "low_detail_course", value ? "true" : "false");
+}
+
+inline bool SetFarCpuDistance(uint32_t value) {
+    Mutable().farCpuDistance = value;
+    return WriteSetting("video", "far_cpu_distance", std::to_string(value));
 }
 
 inline bool SetDisabledPostProcessingPaths(uint32_t value) {
@@ -1268,6 +1307,16 @@ inline bool DisableCopyFilter(bool fallback = true) {
 
 inline bool ShowFps(bool fallback = true) {
     return Get().showFps.value_or(fallback);
+}
+
+// mkw100: every race becomes a video file (race_recorder.cpp).
+inline bool RecordRaces(bool fallback = false) {
+    return Get().recordRaces.value_or(fallback);
+}
+
+// mkw100: those videos with about four times the data (race_video_file.cpp).
+inline bool RecordHighQuality(bool fallback = false) {
+    return Get().recordHighQuality.value_or(fallback);
 }
 
 // mkw100: CPU racers past 12 use the game's split-screen low-detail models (hle/kart_lod.cpp).

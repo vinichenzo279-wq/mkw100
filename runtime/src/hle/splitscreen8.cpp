@@ -63,7 +63,7 @@ constexpr uint32_t kWiiControllerSize = 0x920;
 constexpr uint32_t kHolderController = 4;  // ControllerHolder: Controller* curController
 
 bool InGuestRam(uint32_t address) {
-    return (address >= 0x80000000u && address < 0x81800000u) || (address >= 0x90000000u && address < 0x98000000u);
+    return Memory::IsObjectRam(address);
 }
 
 void WidenVisibility() {

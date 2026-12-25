@@ -347,7 +347,7 @@ uint32_t NetplayParseNumber(std::string_view text, uint32_t most, const char* op
 
 // MEM1 or MEM2: Input::Manager and the race's per-player objects live in MEM2 (0x90...).
 bool NetplayGuestRam(uint32_t address) {
-    return (address >= 0x80000000u && address < 0x81800000u) || (address >= 0x90000000u && address < 0x98000000u);
+    return Memory::IsObjectRam(address);
 }
 
 void NetplayCloseSocket() {
@@ -2191,7 +2191,7 @@ void NetplayKartDump(uint32_t raceinfo, uint32_t frame) {
         return true;
     }();
     if (!on || !raceinfo || frame < from || frame > to) return;
-    const auto pointerLike = [](uint32_t v) { return (v >= 0x80000000u && v < 0x81800000u) || (v >= 0x90000000u && v < 0x94000000u); };
+    const auto pointerLike = [](uint32_t v) { return Memory::IsObjectRam(v); };
     const uint32_t manager = Memory::Read32(0x809C18F8);
     const uint32_t karts = NetplayGuestRam(manager) ? Memory::Read32(manager + 0x20) : 0;
     if (!NetplayGuestRam(karts)) return;
@@ -3428,7 +3428,7 @@ void Netplay::PanelStartRace(const PanelRace& race) {
         if (!g_room.open || !g_room.menu || !g_netplayHosting || !g_room.welcomed) return;
         if (g_room.roomRace == g_room.playedRace) throw std::runtime_error("the last race is still ending for someone");
         const uint32_t humans = std::max<uint32_t>(g_room.members, 1);
-        const uint32_t most = uint32_t(LocalVs::MaxRacers());
+        const uint32_t most = uint32_t(LocalVs::MaxOnlineRacers());
         if (humans > most) throw std::runtime_error("more players than this build's " + std::to_string(most) + " racers");
         const uint32_t racers = std::clamp<uint32_t>(std::max(race.racers, humans), 1, most);
         BootRace::ResetSetup();
