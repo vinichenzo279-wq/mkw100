@@ -148,21 +148,23 @@ Mask ResizeWidth(const Mask& m, int width) {
     return out;
 }
 
+// Both filters go through whole rows for each tap, which the compiler turns into a few pixels at a time.
 // Pillow's MaxFilter(2r+1): the square neighbourhood's maximum (separable).
 Mask Grow(const Mask& m, int r) {
     Mask row(m.w, m.h), out(m.w, m.h);
-    for (int y = 0; y < m.h; ++y)
-        for (int x = 0; x < m.w; ++x) {
-            float best = 0;
-            for (int k = std::max(0, x - r); k <= std::min(m.w - 1, x + r); ++k) best = std::max(best, m.at(k, y));
-            row.at(x, y) = best;
+    for (int y = 0; y < m.h; ++y) {
+        const float* const from = &m.v[size_t(y) * m.w];
+        float* const to = &row.v[size_t(y) * m.w];
+        for (int d = -r; d <= r; ++d)
+            for (int x = std::max(0, -d), end = std::min(m.w, m.w - d); x < end; ++x) to[x] = std::max(to[x], from[x + d]);
+    }
+    for (int y = 0; y < m.h; ++y) {
+        float* const to = &out.v[size_t(y) * m.w];
+        for (int k = std::max(0, y - r); k <= std::min(m.h - 1, y + r); ++k) {
+            const float* const from = &row.v[size_t(k) * m.w];
+            for (int x = 0; x < m.w; ++x) to[x] = std::max(to[x], from[x]);
         }
-    for (int y = 0; y < m.h; ++y)
-        for (int x = 0; x < m.w; ++x) {
-            float best = 0;
-            for (int k = std::max(0, y - r); k <= std::min(m.h - 1, y + r); ++k) best = std::max(best, row.at(x, k));
-            out.at(x, y) = best;
-        }
+    }
     return out;
 }
 
@@ -186,18 +188,21 @@ Mask Blur(const Mask& m, double sigma) {
     for (int i = -r; i <= r; ++i) total += k[i + r] = float(std::exp(-(i * i) / (2.0 * sigma * sigma)));
     for (float& w : k) w = float(w / total);
     Mask row(m.w, m.h), out(m.w, m.h);
-    for (int y = 0; y < m.h; ++y)
-        for (int x = 0; x < m.w; ++x) {
-            float s = 0;
-            for (int i = -r; i <= r; ++i) s += k[i + r] * m.at(std::clamp(x + i, 0, m.w - 1), y);
-            row.at(x, y) = s;
+    std::vector<float> wide(size_t(m.w) + 2 * r);  // a row with its ends repeated
+    for (int y = 0; y < m.h; ++y) {
+        const float* const from = &m.v[size_t(y) * m.w];
+        for (int x = 0; x < int(wide.size()); ++x) wide[x] = from[std::clamp(x - r, 0, m.w - 1)];
+        float* const to = &row.v[size_t(y) * m.w];
+        for (int i = 0; i <= 2 * r; ++i)
+            for (int x = 0; x < m.w; ++x) to[x] += k[i] * wide[x + i];
+    }
+    for (int y = 0; y < m.h; ++y) {
+        float* const to = &out.v[size_t(y) * m.w];
+        for (int i = -r; i <= r; ++i) {
+            const float* const from = &row.v[size_t(std::clamp(y + i, 0, m.h - 1)) * m.w];
+            for (int x = 0; x < m.w; ++x) to[x] += k[i + r] * from[x];
         }
-    for (int y = 0; y < m.h; ++y)
-        for (int x = 0; x < m.w; ++x) {
-            float s = 0;
-            for (int i = -r; i <= r; ++i) s += k[i + r] * row.at(x, std::clamp(y + i, 0, m.h - 1));
-            out.at(x, y) = s;
-        }
+    }
     return out;
 }
 
@@ -218,7 +223,8 @@ struct Canvas {
         a[i] = ao * 255.0f;
     }
     void Solid(const Rgb& c, const Mask& m, float scale = 1.0f) {
-        for (size_t i = 0; i < m.v.size(); ++i) Over(i, c.r, c.g, c.b, std::round(m.v[i] * scale));
+        for (size_t i = 0; i < m.v.size(); ++i)
+            if (m.v[i] > 0) Over(i, c.r, c.g, c.b, std::round(m.v[i] * scale));
     }
     // Top to mid over the first half of y0..y1, mid to bottom over the rest.
     void Gradient(const Palette& p, const Mask& m, int y0, int y1) {
@@ -369,19 +375,27 @@ Canvas Paint(const Palette& p, const std::vector<Ink>& inks) {
     std::vector<float> row(size_t(kW) * kCh);
     for (int ch = 0; ch < 4; ++ch) {
         const std::vector<float>& src = *planes[ch];
-        for (int y = 0; y < kCh; ++y)
+        for (int y = 0; y < kCh; ++y) {
+            const float* const from = &src[size_t(y) * kCw];
             for (int x = 0; x < kW; ++x) {
+                const Taps& taps = tx[x];
+                const float* const at = from + taps.first;
                 double s = 0;
-                for (size_t k = 0; k < tx[x].w.size(); ++k) s += tx[x].w[k] * src[size_t(y) * kCw + tx[x].first + k];
+                for (size_t k = 0; k < taps.w.size(); ++k) s += taps.w[k] * at[k];
                 row[size_t(y) * kW + x] = float(s);
             }
+        }
         std::vector<float>& dst = *outPlanes[ch];
-        for (int y = 0; y < kH; ++y)
-            for (int x = 0; x < kW; ++x) {
-                double s = 0;
-                for (size_t k = 0; k < ty[y].w.size(); ++k) s += ty[y].w[k] * row[size_t(ty[y].first + int(k)) * kW + x];
-                dst[size_t(y) * kW + x] = float(std::clamp(s, 0.0, 255.0));
+        std::array<double, kW> sum;
+        for (int y = 0; y < kH; ++y) {
+            sum.fill(0);
+            for (size_t k = 0; k < ty[y].w.size(); ++k) {
+                const float* const from = &row[size_t(ty[y].first + int(k)) * kW];
+                const double w = ty[y].w[k];
+                for (int x = 0; x < kW; ++x) sum[x] += w * from[x];
             }
+            for (int x = 0; x < kW; ++x) dst[size_t(y) * kW + x] = float(std::clamp(sum[x], 0.0, 255.0));
+        }
     }
     for (size_t i = 0; i < out.a.size(); ++i) {
         const float alpha = std::round(out.a[i]);
