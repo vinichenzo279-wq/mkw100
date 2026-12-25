@@ -19,6 +19,7 @@
 #include "race_video_file.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
+#include "save_state.h"
 #include "runtime_product.h"
 
 #include "aurora_extras.h"
@@ -332,6 +333,7 @@ std::vector<Video*> g_videos;          // all of them, for Finish
 uint32_t g_scene = 0;                  // the Raceinfo of the race, with its last stage and frame
 uint32_t g_stage = 0;
 uint32_t g_frames = 0;
+MKW_SAVE_STATE(g_stage, g_frames);  // a race that was put back is not another one
 uint32_t g_stepsFinished = 0;
 bool g_sceneDone = false;              // recorded, or not to be recorded
 

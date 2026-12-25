@@ -104,6 +104,7 @@ MKW_SAVE_STATE(g_farCpuSoundOn, g_farCpuFrame, g_farCpuDrawn, g_farCpuOwnFar);
 // Once a frame: whether fewer karts than the race's are drawn.
 bool FarCpu_DrawLimit(uint32_t count) {
     static uint32_t lastFrame = 0, logged = 0;
+    MKW_SAVE_STATE_OWN(lastFrame);
     const uint32_t info = Memory::Read32(FarCpu_Raceinfo);
     const uint32_t frame = FarCpu_InRam(info) ? Memory::Read32(info + 0x20) : 0;
     if (count == 0 || frame < lastFrame) {  // a new race: its karts have the game's far distances

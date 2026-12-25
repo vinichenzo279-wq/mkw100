@@ -16,12 +16,12 @@
 #include "save_state.h"
 
 #include "abi_bridge.h"
-#include "audio/ax_dsp.h"
 #include "fiber_manager.h"
 #include "guest_flat_memory.h"
 #include "guest_function_imports.h"
 #include "gx_guest_write.h"
 #include "gx_worker.h"
+#include "hle/audio/ax_dsp.h"
 #include "hle/netplay.h"
 #include "host_context.h"
 #include "memory.h"
