@@ -80,6 +80,7 @@ output.txt
 /native-build-win/
 /Dependencies/
 /aurora-mkw100/
+/aurora-pinned-*/
 /build-logs/
 /play/
 /UserData/

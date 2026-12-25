@@ -140,6 +140,24 @@ function SyncPatchedAurora([string]$Shared, [string]$Private, [object[]]$Patches
     }
     $want | Set-Content -LiteralPath $stamp -Encoding ASCII
 }
+# aurora at the commit this MKW100 is made for (the aurora-main submodule's), for a checkout without the
+# submodule (a zip download) whose WiiCompiled install has a newer aurora the patches don't fit.
+$AuroraCommit = '5ba1388584fa9dc78f16208c7a9ae10802e14b1c'
+function GetPinnedAurora([string]$Pinned) {
+    $git = Get-Command git.exe -ErrorAction SilentlyContinue
+    if (-not $git) { throw 'git.exe is needed to download aurora' }
+    $temp = $Pinned + '.download'
+    if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
+    # LF files, whatever this PC's git setting: the patches are LF too. git checks the commit's hash.
+    & $git.Source init --quiet $temp
+    if ($LASTEXITCODE -eq 0) { & $git.Source -C $temp config core.autocrlf false }
+    if ($LASTEXITCODE -eq 0) { & $git.Source -C $temp fetch --quiet --depth 1 https://github.com/patchzyy/aurora-wiicompiled.git $AuroraCommit }
+    if ($LASTEXITCODE -eq 0) { & $git.Source -C $temp -c advice.detachedHead=false checkout --quiet FETCH_HEAD }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not download the aurora graphics library from GitHub. Check the internet connection, then run Install-MKW100.cmd again.' }
+    Remove-Item -LiteralPath (Join-Path $temp '.git') -Recurse -Force
+    if (Test-Path -LiteralPath $Pinned) { Remove-Item -LiteralPath $Pinned -Recurse -Force }
+    Move-Item -LiteralPath $temp -Destination $Pinned
+}
 # The install's SDL source must be the version aurora is made for: aurora patches it during configure and
 # stops with "SDL3 patch ... does not apply" on another one. WiiCompiled 0.2.x shipped an older SDL.
 function CheckSdlVersion([string]$Dependencies, [string]$Aurora) {
@@ -290,7 +308,25 @@ try {
     $auroraPatches = @(Get-ChildItem -LiteralPath (Join-Path $Repo 'patches\aurora') -Filter '*.patch' -File -ErrorAction SilentlyContinue | Sort-Object Name)
     if ($auroraPatches.Count -gt 0) {
         $auroraDir = Join-Path $Repo 'aurora-mkw100'
-        SyncPatchedAurora $repoAurora $auroraDir $auroraPatches
+        $pinnedAurora = Join-Path $Repo ('aurora-pinned-' + $AuroraCommit.Substring(0, 8))
+        $havePinned = Test-Path -LiteralPath (Join-Path $pinnedAurora 'CMakeLists.txt')
+        if ($useSubmodule) {
+            SyncPatchedAurora $repoAurora $auroraDir $auroraPatches
+        } else {
+            if (-not $havePinned) {
+                try {
+                    SyncPatchedAurora $repoAurora $auroraDir $auroraPatches
+                } catch {
+                    Record ($_.Exception.Message + '. The WiiCompiled install has another aurora version; downloading the one MKW100 is made for.')
+                    GetPinnedAurora $pinnedAurora
+                    $havePinned = $true
+                }
+            }
+            if ($havePinned) {
+                Record ('Aurora: downloaded copy ' + $pinnedAurora)
+                SyncPatchedAurora $pinnedAurora $auroraDir $auroraPatches
+            }
+        }
     }
     $prebuilt = Resolve-MkwNativePrebuiltDirectory (Join-Path $Repo 'Dependencies') $bin `
         $auroraDir (Join-Path $Repo 'runtime\third_party')
