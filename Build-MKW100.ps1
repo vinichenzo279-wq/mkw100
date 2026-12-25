@@ -379,6 +379,9 @@ try {
         Set-Content -LiteralPath $BuildMarker -Encoding UTF8
     Record ('BUILD SUCCESS. New executable SHA256 ' + $sha)
     PackageBuildEvidence
+    # The installer reads the exit code. Without this it would get the one left by the git check above,
+    # which is not 0 in a folder downloaded as a zip (no git history) or with changed files.
+    exit 0
 } catch {
     $errorText = $_.Exception.Message
     Write-Host ('[mkw100] BUILD/PREFLIGHT FAILED: ' + $errorText) -ForegroundColor Red
