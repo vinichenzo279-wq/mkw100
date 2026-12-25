@@ -64,6 +64,7 @@ uint32_t firstRaceStart = 0;
 std::atomic<bool> crowdThrough{true};  // [local_vs] crowd_through: past 255 racers, karts in a jam pass through each other
 std::atomic<bool> resultsScroll{false};  // [local_vs] results_scroll: the results roll up to the winner by themselves
 std::atomic<bool> racerTotal{false};  // [local_vs] racer_total: past 255 racers, the count under your place
+std::atomic<bool> placeSound{true};  // [local_vs] place_sound: the sound when your place changes (rank_sound_pitch.cpp)
 std::atomic<int> bootLaps{0};  // --race-laps
 // [local_vs] cpu_difficulty (F10): 0 the rules page's CPU row, 1 Easy, 2 Normal, 3 Hard, 4 Very Hard,
 // 5 Impossible.
@@ -182,6 +183,7 @@ void Initialize() {
     local_vs_detail::crowdThrough = c.localVsCrowdThrough.value_or(true);
     if (c.localVsResultsScroll.value_or(false)) local_vs_detail::resultsScroll = true;  // --race-results may have set it
     local_vs_detail::racerTotal = c.localVsRacerTotal.value_or(false);
+    local_vs_detail::placeSound = c.localVsPlaceSound.value_or(true);
     local_vs_detail::cpuDifficulty = std::clamp(int(c.localVsCpuDifficulty.value_or(0)), 0, 5);
     local_vs_detail::veryHardBoost = std::clamp(int(c.localVsVeryHardBoost.value_or(40)), 0, local_vs_detail::kMaxCpuBoost);
     local_vs_detail::impossibleBoost = std::clamp(int(c.localVsImpossibleBoost.value_or(80)), 0, local_vs_detail::kMaxCpuBoost);
@@ -353,6 +355,7 @@ uint32_t LocalPlayers() {
     return humans;
 }
 bool CrowdThrough() { return local_vs_detail::crowdThrough.load(); }
+bool PlaceSound() { return local_vs_detail::placeSound.load(); }
 
 // SectionMgr (0x809C1E38) +0x98 -> +0x124, low byte.
 uint32_t SectionLocalPlayers() {
@@ -485,6 +488,12 @@ void DrawSettings() {
         RuntimeConfigFile::WriteSetting("local_vs", "racer_total", total ? "true" : "false");
     }
     ImGui::TextUnformatted("Past 255 racers, from 13th place on. Applies at once.");
+    bool sound = placeSound.load();
+    if (ImGui::Checkbox("Play a sound when your place changes", &sound)) {
+        placeSound = sound;
+        RuntimeConfigFile::WriteSetting("local_vs", "place_sound", sound ? "true" : "false");
+    }
+    ImGui::TextUnformatted("In a big race it plays all the time. Any race, applies at once.");
     bool through = crowdThrough.load();
     if (ImGui::Checkbox("Karts in a jam drive through each other", &through)) {
         crowdThrough = through;

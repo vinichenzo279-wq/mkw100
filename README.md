@@ -10,6 +10,7 @@ A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races:
 - **Grand Prix**: past 12 racers through the award ceremony, with points scaled to the field and a GP rank.
 - **Split screen**: 2 to 4 local players, with CPUs filling the rest of the field (5 to 8 with the [8 Player Splitscreen](#8-player-splitscreen) build).
 - **Laps**: 1 to 99 laps per race (F10 → Local VS → Laps). The lap counter shows up to 9.
+- **Place change sound**: it plays all the time in a big race. F10 → Local VS → **Play a sound when your place changes** turns it off.
 - **200cc** in place of Mirror (the class button reads 200cc), with Pulsar's brake drifting, fast falling and cannon cap. A 200cc Grand Prix has Very Hard CPUs.
 - **Harder CPUs**: the CPU row on the rules page offers Hard, Very Hard and Impossible. F10 → Local VS has a CPU difficulty slider and the speed boost of Very Hard and Impossible (+40 and +80 by default).
 - Position icons 13th to 255th, a speedometer in the race HUD (Pulsar's, as Retro Rewind shows it), instant item boxes, scoring and item-distribution options for big fields, all characters/vehicles/cups unlocked, and optional 30 FPS rendering.

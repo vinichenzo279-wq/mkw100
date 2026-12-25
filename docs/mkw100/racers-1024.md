@@ -818,6 +818,8 @@ of the face animations' textures, and low-detail drivers have no animations.
   widths (`local_vs.cpp`). With `[local_vs] racer_total` (F10, "Show the racer count under your place",
   off by default) the icon has the racer count under the place, from 13th place on. The 256 pictures
   composed last are kept.
+- The sound when your place changes hardly ever stops in a big race. `[local_vs] place_sound = false` (F10, "Play a sound when your
+  place changes", on by default) turns it off in any race, at once (`rank_sound_pitch.cpp`).
 - Playing it: `--race-auto` drives racer 0 with the scripted test pad (no controller); a plain
   `--race=<course> --race-players=N [--race-laps=N]` boot race, or the menus with Racers set past
   255 (F10 or the VS rules page, `[local_vs] players`), give a human racer 0.

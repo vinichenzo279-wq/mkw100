@@ -55,6 +55,7 @@ struct RuntimeUserConfig {
     std::optional<bool> localVsCrowdThrough;             // past 255 racers: karts in a jam pass through each other (default true)
     std::optional<bool> localVsResultsScroll;            // past 12 racers: the results roll up to the winner by themselves (default false)
     std::optional<bool> localVsRacerTotal;               // past 255 racers: the count under your place (default false)
+    std::optional<bool> localVsPlaceSound;               // the sound when your place changes (default true)
     std::optional<uint32_t> localVsCpuDifficulty;        // 0: the rules page, 1..5 Easy..Impossible
     std::optional<uint32_t> localVsVeryHardBoost;        // CPU speed added above Hard (40)
     std::optional<uint32_t> localVsImpossibleBoost;      // (80)
@@ -551,6 +552,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     }
     config.localVsResultsScroll = FindConfigValue<bool>(document, "local_vs", "results_scroll");
     config.localVsRacerTotal = FindConfigValue<bool>(document, "local_vs", "racer_total");
+    config.localVsPlaceSound = FindConfigValue<bool>(document, "local_vs", "place_sound");
     config.localVsCpuDifficulty = FindConfigUint(document, "local_vs", "cpu_difficulty");
     config.localVsVeryHardBoost = FindConfigUint(document, "local_vs", "very_hard_boost");
     config.localVsImpossibleBoost = FindConfigUint(document, "local_vs", "impossible_boost");
