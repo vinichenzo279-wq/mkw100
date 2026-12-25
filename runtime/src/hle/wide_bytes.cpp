@@ -11,6 +11,7 @@
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "memory.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +20,9 @@
 #include <cstdlib>
 #include <map>
 #include <mutex>
+#include <cstring>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -44,6 +48,32 @@ Page* MakePage(uint32_t address) {
     slot.store(page, std::memory_order_release);
     return page;
 }
+
+// Save states: the pages with a value in them. A page is never given back.
+struct KeptPage { uint32_t index; std::vector<uint16_t> values; };
+std::vector<KeptPage> g_keptPages;
+void KeepPages() {
+    static_assert(sizeof(std::atomic<uint16_t>) == sizeof(uint16_t));
+    g_keptPages.clear();
+    for (uint32_t i = 0; i < kPages; ++i) {
+        const Page* const page = g_pages[i].load();
+        if (page == nullptr) continue;
+        std::vector<uint16_t> values(kPageBytes);
+        std::memcpy(values.data(), page, sizeof(Page));
+        if (std::any_of(values.begin(), values.end(), [](uint16_t v) { return v != 0; })) g_keptPages.push_back({i, std::move(values)});
+    }
+}
+void PutPagesBack() {
+    size_t next = 0;
+    for (uint32_t i = 0; i < kPages; ++i) {
+        Page* const page = g_pages[i].load();
+        if (page == nullptr) continue;
+        const bool kept = next < g_keptPages.size() && g_keptPages[next].index == i;
+        if (kept) std::memcpy(static_cast<void*>(page), g_keptPages[next++].values.data(), sizeof(Page));
+        else std::memset(static_cast<void*>(page), 0, sizeof(Page));
+    }
+}
+MKW_SAVE_STATE_PART("racer numbers past 255", nullptr, KeepPages, PutPagesBack);
 
 bool Keeps(uint32_t value) { return value - 0x100u < WideBytes::kLimit - 0x100u; }
 

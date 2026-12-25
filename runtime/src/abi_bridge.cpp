@@ -15,6 +15,7 @@
 #include "guest_function_imports.h"
 #include "guest_small_data.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 // Nothing reads CpuContext by offset; these asserts just canary accidental field reordering
 // (the order is a cache-locality choice explained at the struct definition).
@@ -573,6 +574,7 @@ std::optional<TranslatedFunctionInfo> FindNearestTranslatedFunction(uint32_t add
 
 namespace {
 CpuContext g_persistentCpu{};
+MKW_SAVE_STATE(g_persistentCpu);
 }
 
 CpuContext& GetPersistentCpuContext() {

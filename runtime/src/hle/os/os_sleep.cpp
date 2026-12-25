@@ -1,6 +1,7 @@
 // OSSleepTicks / OSSleepThread parking plus the host-side sleep-timer table.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -8,6 +9,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "abi_bridge.h"
@@ -15,6 +17,7 @@
 #include "hle_stubs.h"
 #include "ppc_runtime.h"
 #include "fiber_manager.h"
+#include "save_state.h"
 #include "timebase_contract.h"
 #include "runtime_log.h"
 #include "os_internal.h"
@@ -47,6 +50,33 @@ bool SleepTimerIsPending(uint32_t threadPtr)
 // outside this set is ever force-started.
 std::mutex gOutstandingParkMutex;
 std::unordered_set<uint32_t> gOutstandingParks;
+
+// The reconciler's debounce records, see ProcessSleepTimers.
+static std::mutex strandMutex;
+static std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> strandFirstSeen;
+
+// Save states: the timers go on with the time they had left.
+static std::vector<std::pair<uint32_t, std::chrono::steady_clock::duration>> keptSleepTimers;
+static void KeepSleepTimers()
+{
+    std::lock_guard<std::mutex> lock(gSleepTimerMutex);
+    keptSleepTimers.clear();
+    const auto now = std::chrono::steady_clock::now();
+    for (const SleepTimerEntry& entry : gSleepTimers) keptSleepTimers.emplace_back(entry.threadPtr, entry.deadline - now);
+}
+static void PutSleepTimersBack()
+{
+    {
+        std::lock_guard<std::mutex> lock(gSleepTimerMutex);
+        gSleepTimers.clear();
+        const auto now = std::chrono::steady_clock::now();
+        for (const auto& [threadPtr, left] : keptSleepTimers) gSleepTimers.push_back({threadPtr, now + left});
+    }
+    std::lock_guard<std::mutex> lock(strandMutex);
+    strandFirstSeen.clear();
+}
+MKW_SAVE_STATE(gOutstandingParks);
+MKW_SAVE_STATE_PART("sleeping threads", nullptr, KeepSleepTimers, PutSleepTimersBack);
 
 void MarkParkOutstanding(uint32_t threadPtr)
 {
@@ -170,9 +200,6 @@ bool ProcessSleepTimers(CpuContext* cpu)
                 (now + std::chrono::milliseconds(50)).time_since_epoch().count()),
             std::memory_order_relaxed);
     if (runStrandReconciler) {
-        static std::mutex strandMutex;
-        static std::unordered_map<uint32_t, Clock::time_point> strandFirstSeen;
-
         std::vector<uint32_t> outstanding;
         {
             std::lock_guard<std::mutex> lock(gOutstandingParkMutex);
@@ -181,7 +208,9 @@ bool ProcessSleepTimers(CpuContext* cpu)
         // Decide who to heal under the lock, but resume OUTSIDE it: the resume
         // re-enters the scheduler and thus this function, and holding the lock
         // across it is a guaranteed self-deadlock.
-        std::vector<uint32_t> toHeal;
+        // On the stack: a save state may find this function switched away in the middle of the resuming, and what it owned would be freed twice.
+        std::array<uint32_t, 16> toHeal{};
+        size_t healing = 0;
         {
             std::lock_guard<std::mutex> strandLock(strandMutex);
             // Drop debounce records for threads whose park was satisfied elsewhere.
@@ -221,12 +250,17 @@ bool ProcessSleepTimers(CpuContext* cpu)
                 if (reconcileNow - seen->second < std::chrono::milliseconds(100)) {
                     continue;
                 }
+                if (healing == toHeal.size()) {
+                    break;  // the others in 50 ms
+                }
                 strandFirstSeen.erase(seen);
                 ClearOutstandingPark(threadPtr);
-                toHeal.push_back(threadPtr);
+                toHeal[healing++] = threadPtr;
             }
         }
-        for (const uint32_t threadPtr : toHeal) {
+        std::vector<uint32_t>().swap(outstanding);
+        for (size_t i = 0; i < healing; ++i) {
+            const uint32_t threadPtr = toHeal[i];
             RT_LOG(RT_TAG_OS) << "reconciler: thread 0x" << std::hex << threadPtr
                       << std::dec << " park-shaped with no pending wake timer for 100ms; "
                       << "resuming lost sleeper" << std::endl;

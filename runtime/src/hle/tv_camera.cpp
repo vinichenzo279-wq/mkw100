@@ -6,6 +6,7 @@
 // are, sound) gets ours; then the game gets its own back, which it goes on from.
 
 #include "hle/tv_camera.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "guest_abi/player_slots.h"
@@ -65,6 +66,7 @@ struct Tv {
     std::array<uint32_t, 9> own{};        // the game's position, target and up
 };
 Tv g_tv;
+MKW_SAVE_STATE(g_tv);
 
 struct TvVec { float x = 0, y = 0, z = 0; };
 TvVec TvRead(uint32_t at) { return {Memory::ReadFloat32(at), Memory::ReadFloat32(at + 4), Memory::ReadFloat32(at + 8)}; }

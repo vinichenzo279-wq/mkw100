@@ -7,6 +7,7 @@
 #include "music_attenuation.h"
 #include "race_recorder.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include <cstdlib>
 #include <string>
 #include <mutex>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -522,10 +524,21 @@ namespace {
 // pumps live on the guest thread, so the one thread_local cursor is shared and
 // no interval is ever counted twice or dropped between them.
 // mkw100: while a race is recorded its own time decides (RaceRecorder::SoundMicros).
+thread_local std::chrono::steady_clock::time_point lastPoll = std::chrono::steady_clock::now();
+
+// Save states: the DMA goes on from where it was, and the time in between makes no sound.
+auto AiFields()
+{
+    return std::tie(g_ai.startAddr, g_ai.registerStartAddr, g_ai.length, g_ai.callback, g_ai.enabled, g_ai.sampleRate, g_ai.bytesLeft,
+                    g_ai.accumulatorSeconds, g_ai.tickActive);
+}
+std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, bool, uint32_t, uint32_t, double, bool> g_aiKept;
+MKW_SAVE_STATE_PART("sound output", nullptr, [] { g_aiKept = AiFields(); },
+                    [] { AiFields() = g_aiKept; lastPoll = std::chrono::steady_clock::now(); });
+
 int64_t ConsumeAudioPollDeltaMicros()
 {
     using Clock = std::chrono::steady_clock;
-    static thread_local Clock::time_point lastPoll = Clock::now();
 
     // Cap the catch-up interval (kMaxCatchUp); backlog drains via kMaxBlocksPerTick per pass.
     // Never return early on a zero delta: two scheduler passes can land in the same

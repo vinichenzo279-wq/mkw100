@@ -36,6 +36,7 @@
 #include "hle/knockout.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +47,7 @@
 namespace forced_finish {
 uint32_t g_depth = 0;      // vf_0x24 calls running (the outer one runs the loop)
 uint32_t g_flattened = 0;  // nested loop starts skipped since the outer call began
+MKW_SAVE_STATE(g_depth, g_flattened);
 
 constexpr uint32_t kRaceinfo = 0x809BD730;  // Raceinfo*: RaceinfoPlayer** at +0xC
 constexpr uint32_t kPlayers = 0xC;
@@ -144,6 +146,7 @@ constexpr uint32_t kRacedataPlayers = 0x20 + 0x4;  // Racedata: race scenario's 
 constexpr uint32_t kRanking = 0x18;               // Raceinfo: u8* racer by place - 1 (wbyte)
 std::vector<bool> g_seen;
 uint32_t g_raceinfo = 0;
+MKW_SAVE_STATE(g_seen, g_raceinfo);
 }  // namespace
 
 void RaceFrame(uint32_t raceinfo) {

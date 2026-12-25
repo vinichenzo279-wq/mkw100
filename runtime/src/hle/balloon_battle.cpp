@@ -30,6 +30,7 @@
 #include "hle/extra_boxes.h"
 #include "hle/rank_icons.h"
 #include "rr_ko_modes.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -64,6 +65,7 @@ struct Balloon {
 bool g_balloonNative = false;
 uint32_t g_balloonCount = 0;
 std::vector<Balloon> g_balloons;
+MKW_SAVE_STATE(g_balloonNative, g_balloonCount, g_balloons);
 
 uint32_t BalloonPlayerCount() {
     const uint32_t mgr = Memory::Read32(kBalloonKartManager);

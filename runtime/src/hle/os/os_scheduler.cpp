@@ -192,6 +192,7 @@ extern "C" void SelectThread_801a9c08(CpuContext* ctx)
     }
 
     // Check if we have a running thread
+    bool interrupted = false;
     if (runningContext != 0) {
         // Read thread state at offset 0x2C8 (state field)
         const uint16_t threadState = ::Memory::Read16(runningContext + 0x2C8u);
@@ -219,6 +220,7 @@ extern "C" void SelectThread_801a9c08(CpuContext* ctx)
             
             // Mark thread as READY (state = 1)
             ::Memory::Write16(runningContext + 0x2C8u, 1);
+            interrupted = true;
             
             // Add running thread back to its priority queue
             const int32_t prio = static_cast<int32_t>(::Memory::Read32(runningContext + 0x2D0u));
@@ -394,12 +396,12 @@ extern "C" void SelectThread_801a9c08(CpuContext* ctx)
         // If we still don't have a current guest thread (no running context),
         // we can't do a proper fiber switch. Just return and let the caller handle it.
         if (currentGuestThread == 0) {
-            Fiber::GuestFiberManager::SwitchToThread(nextThread, cpu);
+            Fiber::GuestFiberManager::SwitchToThread(nextThread, cpu, interrupted);
             return;
         }
         
         // Perform the fiber switch!
-        Fiber::GuestFiberManager::SwitchToThread(nextThread, cpu);
+        Fiber::GuestFiberManager::SwitchToThread(nextThread, cpu, interrupted);
         // When we return here, we've been switched back
         return;
     }

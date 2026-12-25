@@ -171,6 +171,7 @@ For offline races of any size:
 
 - **Start-Race.cmd**: a window to pick the track, character, vehicle, racers, laps, start place and driver, then start the race straight away.
 - **Race controls (F9)**: give yourself items during a race, look back, let the computer drive, or turn bumping off. **V** switches the camera between you, the leader, the biggest crowd and a TV view.
+- **Save states (F5 and F8, Windows only)**: **F5** saves an offline race while it runs, **F8** goes back to that moment, as often as you like. One save at a time, kept in memory until you leave the race, and not while a race is recorded.
 - **Chaos options (F10 → Chaos)**: engine class up to 9999cc, kart sizes, gravity, handling, item rain, one item only and more, for VS, Grand Prix and battle. Extreme mixes can break a race.
 - **CPU racer draw distance (F10 → Graphics, off by default)**: leaves far CPU karts undrawn. 20,000 units made 1,024 racers about 8% faster.
 
@@ -179,8 +180,8 @@ More: `docs/mkw100/race-studio.md`.
 ## Roadmap
 
 - **Real online play.** Online works in tests on one PC and on a local network. Next are races between players on different internet connections, friend room modes, and fixes from those tests.
-- **Frame rate at big counts.** The game thread is the limit. Karts are already updated on several processor cores. Next is spreading the work on their 3D models over the cores too.
-- **Save states.** Save a running offline race and go back to that moment.
+- **Frame rate at big counts.** The game thread is the limit. Karts are already updated on several processor cores. Next is less waiting between those cores.
+- **Save states on disk.** Saving a race and going back to that moment works (F5 and F8, see above). Next is keeping saves on disk, so that a race can go on after the game was closed.
 - **Easier installing.** One simple installer for every version, with updates. It will still build on your own PC from your own files.
 
 ## Development

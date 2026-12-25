@@ -5,6 +5,7 @@
 #include "memory.h"
 #include "ppc_runtime.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <atomic>
@@ -21,6 +22,7 @@ std::atomic<bool> g_loggedMixAddressOutOfRange{false};
 } // namespace
 
 uint32_t g_axTaskPtr = kAxDspTaskAddr;
+MKW_SAVE_STATE(g_axTaskPtr);
 
 // The state the worker-safe accessors in ax_internal.h resolve against; the
 // invariant they preserve is documented there.

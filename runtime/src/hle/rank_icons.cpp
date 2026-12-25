@@ -17,6 +17,7 @@
 
 #include "rank_icons.h"
 #include "rank_compose.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "guest_abi/player_slots.h"
@@ -63,6 +64,7 @@ constexpr uint32_t IdRacers(uint32_t icon) { return icon >> kIdBits & kIdMask; }
 constexpr bool IdShowRacers(uint32_t icon) { return (icon >> (2 * kIdBits) & 1) != 0; }
 struct IconSlot { uint32_t tpl = 0, icon = 0; std::chrono::steady_clock::time_point shown{}; };
 std::array<IconSlot, kSlots> g_slots{};
+MKW_SAVE_STATE(g_slots);
 
 // Composed places (rank_compose.cpp), filled by the worker thread.
 namespace composer {
@@ -248,6 +250,7 @@ struct IconCounter {
 };
 constexpr uint32_t kControlHidden = 0x80;  // LayoutUIControl: hidden
 std::array<IconCounter, 4> g_counters{};
+MKW_SAVE_STATE(g_counters);
 
 IconCounter& CounterFor(uint32_t control) {
     for (auto& c : g_counters) if (c.control == control) return c;

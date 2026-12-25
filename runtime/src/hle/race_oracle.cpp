@@ -25,6 +25,7 @@
 #include "recomp_mod_loader.h"
 #include "runtime_exit.h"
 #include "runtime_log.h"
+#include "save_state.h"
 #include "local_vs.h"
 #include "hle/teams.h"
 #include "hle/item_fever.h"
@@ -158,6 +159,7 @@ bool g_done = false;
 // race (--race-auto taps through them) and ends after <races> races, or when the series does.
 uint32_t g_seriesRaces = 0;
 bool g_seriesWait = false;
+MKW_SAVE_STATE(g_trajectory, g_framesSeen, g_lastRetrace, g_lagFrames, g_raceinfo, g_done, g_seriesRaces, g_seriesWait);
 // A recorded test race (race_recorder.cpp) goes on until its video has the seconds after the finish.
 bool g_exitAfterVideo = false;
 void ExitOnceRecorded() {
@@ -328,6 +330,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     {
         static uint32_t introScene = 0, introUpdates = 0;
         static bool introLogged = false;
+        MKW_SAVE_STATE_OWN(introScene, introUpdates, introLogged);
         const uint32_t introStage = Memory::Read32(raceinfo + kRaceinfoStage);
         if (raceinfo != introScene || (introLogged && introStage == 0)) {
             introScene = raceinfo;
@@ -362,6 +365,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     LocalVs::AdaptiveFramerate(ctx);
     RaceRecorder::RaceStep(raceinfo);
     RaceMoments::RaceFrame(raceinfo);
+    SaveState::RaceFrame(raceinfo);
     ExitOnceRecorded();
     if (g_done && g_seriesWait && Memory::Read32(raceinfo + kRaceinfoStage) < kStageRace) {
         // The series' next race: check it like the first.
@@ -415,6 +419,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     // play-test desyncs began at a human's finish).
     static uint32_t traceUntil = 0;
     static std::vector<uint32_t> lastFlags;
+    MKW_SAVE_STATE_OWN(traceUntil, lastFlags);
     if (g_framesSeen == 0) {
         traceUntil = 0;
         lastFlags.assign(playerCount, 0);
@@ -444,6 +449,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
                     Memory::Read32(raceinfo + kRaceinfoFrames), stage);
     }
     ++g_framesSeen;
+    SaveState::TestFrame(g_framesSeen, g_trajectory);  // tests (MKW100_TEST_SAVE_STATE)
     if (performanceFrames != 0 && g_framesSeen == 120) TestProfiler_Start();  // past the race start
     if (performanceFrames != 0 && g_framesSeen == performanceFrames) {
         TestProfiler_Dump();
@@ -546,6 +552,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80601AEC, RaceOracle_PageActivate_80601aec, "RaceOr
 // SectionMgr::SetNextSection(this, id, animDirection)
 extern "C" void RaceOracle_SetNextSection_80635a3c(CpuContext* ctx) {
     RaceRecorder::RaceLeft();
+    SaveState::RaceLeft();
     ExitOnceRecorded();
     // Netplay: the online buttons open the in-game room's panel; after a race of the room, back to it.
     if (const uint32_t routed = Netplay::RouteSection(ctx->gpr[4]); routed != ctx->gpr[4]) {

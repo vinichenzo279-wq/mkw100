@@ -19,6 +19,7 @@
 #include "local_vs.h"
 #include "recomp_mod_loader.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -160,6 +161,7 @@ bool BooSite(bool combinedSite) {
 // Pass-through counters for the pairs Item Fever's [12][12] table has no room for (a racer 12+ on
 // either side): frames before that Boo user can go through that racer again.
 std::vector<uint16_t> g_booPairs;
+MKW_SAVE_STATE(g_booPairs);
 
 float GuestFloat(uint32_t address) {
     const uint32_t bits = Memory::Read32(address);
@@ -318,6 +320,7 @@ void FreezePast12(CpuContext* ctx, bool combinedSite) {
     const uint32_t blocks = 0x818B9EBC + ModBuild::ItemFeverOffset();  // u32 [6] at +0xB9EBC (0xB3F04 + 0x5FB8)
     const uint32_t count = std::min<uint32_t>(Memory::Read8(manager + 0x24), 24);
     static uint8_t was[12] = {};
+    MKW_SAVE_STATE_OWN(was);
     for (uint32_t p = 12; p < count; ++p) {
         const uint32_t i = p - 12;
         const uint8_t slot = Memory::Read8(slots + i);
@@ -708,6 +711,7 @@ void ReadyRacerTables() {
 // MKW100_TEST_RACER_TABLES: every 600 race frames, which tables racers 12+ have written to (a
 // shadow element that differs from element 0's value at race start).
 std::vector<uint8_t> g_startValues;
+MKW_SAVE_STATE(g_startValues);
 void LogRacerTables(uint32_t frame) {
     static const bool test = std::getenv("MKW100_TEST_RACER_TABLES") != nullptr;
     if (!test) return;
@@ -758,6 +762,7 @@ void TestGiveItem(CpuContext* ctx, uint32_t raceinfo) {
     const uint32_t count = Memory::Read8(manager + 0x10);
     const uint32_t players = Memory::Read32(manager + 0x14);
     static uint32_t lastGiven = 0;
+    MKW_SAVE_STATE_OWN(lastGiven);
     uint32_t stillHeld = 0, given = 0, other = 0, full = 0;
     // MKW100_TEST_GIVE_ITEM_EVERY=<n>: only racers 0, n, 2n, ... get it (the others keep their box items).
     static const uint32_t every = [] {
@@ -800,6 +805,7 @@ void TestGiveItem(CpuContext* ctx, uint32_t raceinfo) {
 void ItemFever::RaceFrame(CpuContext* ctx, uint32_t raceinfo) {
     if (!ModBuild::HasKnownItemFeverCode()) return;
     static uint32_t lastRaceinfo = 0, lastFrame = 0;
+    MKW_SAVE_STATE_OWN(lastRaceinfo, lastFrame);
     const uint32_t frame = Memory::Read32(raceinfo + 0x20);
     if (raceinfo != lastRaceinfo || frame < lastFrame) {
         ReadyRacerTables();
@@ -838,6 +844,7 @@ void ItemFever::RaceFrame(CpuContext* ctx, uint32_t raceinfo) {
     static const bool penguinLog = std::getenv("MKW100_TEST_PENGUIN") != nullptr;
     if (penguinLog && Memory::Read32(raceinfo + 0x28) == 2) {
         static std::vector<uint8_t> worn(255, 0);
+        MKW_SAVE_STATE_OWN(worn);
         if (frame < 2) std::fill(worn.begin(), worn.end(), 0);
         const uint32_t offset = ModBuild::ItemFeverOffset();
         const uint32_t wornShadow = ShadowOfRacerTable(0x818B0910);

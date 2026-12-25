@@ -22,6 +22,7 @@
 #include "kart_workers.h"
 #include "memory.h"
 #include "start_grid.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -46,6 +47,7 @@ struct RespawnPoint {
 };
 std::unordered_map<uint32_t, RespawnPoint> g_respawnPoints;  // of this race, by holder
 uint32_t g_respawnLast = 0;                                // the race frame of the last one put back
+MKW_SAVE_STATE(g_respawnPoints, g_respawnLast);
 
 // The place for a kart that is put back at this point now: below twelve one of the game's.
 uint32_t PickRespawnPlace(CpuContext* ctx, uint32_t holder, RespawnPoint*& point) {

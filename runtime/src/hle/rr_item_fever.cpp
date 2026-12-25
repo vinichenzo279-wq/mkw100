@@ -5,6 +5,7 @@
 // heaps for Item Fever's larger boot sound heap.
 
 #include "hle/rr_item_fever.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
@@ -50,6 +51,7 @@ void TestGiveItem(CpuContext* ctx, uint32_t raceinfo) {
     const uint32_t count = Memory::Read8(manager + 0x10);
     const uint32_t players = Memory::Read32(manager + 0x14);
     static uint32_t lastGiven = 0;
+    MKW_SAVE_STATE_OWN(lastGiven);
     uint32_t stillHeld = 0, given = 0, other = 0, full = 0;
     // MKW100_TEST_GIVE_ITEM_EVERY=<n>: only racers 0, n, 2n, ... get it (the others keep their box items).
     static const uint32_t every = [] {

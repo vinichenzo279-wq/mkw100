@@ -33,6 +33,7 @@
 #include "light_pool.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -55,6 +56,7 @@ constexpr uint32_t kLinkNext = 0x4;  // nw4r::ut::Link {prev, next}
 // Extra owners of each shared light, for the current holder; one holder per scene.
 std::unordered_map<uint32_t, uint32_t> g_sharedLights;
 uint32_t g_nextShared = 0;
+MKW_SAVE_STATE(g_sharedLights, g_nextShared);
 
 constexpr uint32_t kLightPoolKarts = 48;     // so many karts fit in the game's pool
 constexpr uint32_t kLightKeepKarts = 12;     // past that, so many keep real ones
@@ -78,6 +80,8 @@ std::mutex g_ownLightsLock;
 uint32_t g_lightTemplate = 0, g_lightKarts = 0;                  // the real light ours are copies of; karts so far
 bool g_kartInit = false;                                         // inside Kart::Player::Init,
 uint32_t g_kartInitLights = 0, g_kartInitOwn = 0;                // so many lights so far, and the one of ours
+MKW_SAVE_STATE(g_realKartLights, g_ownLights, g_drawLights, g_numberLights, g_numberLightSet, g_lightTemplate, g_lightKarts, g_kartInit,
+               g_kartInitLights, g_kartInitOwn);
 
 uint32_t LightPlayers() {
     const uint32_t racedata = Memory::Read32(kLightRacedataGlobal);

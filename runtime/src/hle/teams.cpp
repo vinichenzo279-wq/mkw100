@@ -9,6 +9,7 @@
 // so a team one racer short is not behind.
 
 #include "teams.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "boot_race.h"
@@ -105,6 +106,7 @@ std::array<uint8_t, Teams::kMaxTeams> g_colour{};  // team -> colour index
 std::vector<Teams::Standing> g_standings;
 std::vector<Teams::AwardRow> g_awardRows;  // the ceremony's rows; game thread
 bool g_awardWon = false;
+MKW_SAVE_STATE(g_teamVsRace, g_teamOf, g_colour, g_standings, g_awardRows, g_awardWon);
 
 } // namespace
 

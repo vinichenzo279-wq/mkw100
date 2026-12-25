@@ -33,6 +33,7 @@
 #include "memory.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <atomic>
@@ -98,10 +99,12 @@ constexpr uint32_t FarCpu_DrawnLeast = 100;
 
 uint32_t g_farCpuDrawn = FarCpu_Racers;   // how many of the nearest CPU karts are drawn
 std::vector<float> g_farCpuOwnFar;        // each racer's own far distance, while a limit is on
+MKW_SAVE_STATE(g_farCpuSoundOn, g_farCpuFrame, g_farCpuDrawn, g_farCpuOwnFar);
 
 // Once a frame: whether fewer karts than the race's are drawn.
 bool FarCpu_DrawLimit(uint32_t count) {
     static uint32_t lastFrame = 0, logged = 0;
+    MKW_SAVE_STATE_OWN(lastFrame);
     const uint32_t info = Memory::Read32(FarCpu_Raceinfo);
     const uint32_t frame = FarCpu_InRam(info) ? Memory::Read32(info + 0x20) : 0;
     if (count == 0 || frame < lastFrame) {  // a new race: its karts have the game's far distances

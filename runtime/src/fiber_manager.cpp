@@ -25,8 +25,10 @@ std::unordered_map<uint32_t, uint64_t> GuestFiberManager::s_threadGenerations;
 uint64_t GuestFiberManager::s_nextThreadGeneration = 1;
 std::vector<void*> GuestFiberManager::s_fibersPendingDelete;
 void* GuestFiberManager::s_schedulerFiber = nullptr;
+void* GuestFiberManager::s_besideFiber = nullptr;
 uint32_t GuestFiberManager::s_currentGuestThread = 0;
 bool GuestFiberManager::s_initialized = false;
+uint64_t GuestFiberManager::s_threadChanges = 0;
 
 namespace {
 void SwitchKeepingAmbientContext(void* target) {
@@ -238,6 +240,11 @@ void GuestFiberManager::Shutdown() {
     s_fibers.clear();
     s_threadGenerations.clear();
 
+    if (s_besideFiber) {
+        HostContext::Destroy(s_besideFiber);
+        s_besideFiber = nullptr;
+    }
+
     if (s_schedulerFiber) {
         HostContext::ShutdownScheduler(s_schedulerFiber);
         s_schedulerFiber = nullptr;
@@ -260,6 +267,7 @@ bool GuestFiberManager::CreateGuestFiber(uint32_t guestThreadAddr, uint32_t entr
     std::lock_guard<std::mutex> lock(s_mutex);
     
     // Check if fiber already exists for this thread - if so, reset it
+    ++s_threadChanges;
     s_threadGenerations.erase(guestThreadAddr);
     auto existingIt = s_fibers.find(guestThreadAddr);
     if (existingIt != s_fibers.end()) {
@@ -345,6 +353,7 @@ void GuestFiberManager::SuspendGuestThread(uint32_t guestThreadAddr) {
 
 void GuestFiberManager::ExitGuestThread(uint32_t guestThreadAddr, ThreadState finalState) {
     std::lock_guard<std::mutex> lock(s_mutex);
+    ++s_threadChanges;
     s_threadGenerations.erase(guestThreadAddr);
     
     auto it = s_fibers.find(guestThreadAddr);
@@ -368,7 +377,7 @@ void GuestFiberManager::ExitGuestThread(uint32_t guestThreadAddr, ThreadState fi
     }
 }
 
-void GuestFiberManager::SwitchToThread(uint32_t guestThreadAddr, CpuContext* cpu) {
+void GuestFiberManager::SwitchToThread(uint32_t guestThreadAddr, CpuContext* cpu, bool interrupted) {
     PurgePendingFibers();
     if (!s_initialized) {
         RT_LOG(RT_TAG_OS) << "SwitchToThread called before initialization!" << std::endl;
@@ -428,6 +437,7 @@ void GuestFiberManager::SwitchToThread(uint32_t guestThreadAddr, CpuContext* cpu
             auto currentIt = s_fibers.find(s_currentGuestThread);
             if (currentIt != s_fibers.end()) {
                 currentIt->second.cpuContext = *cpu;
+                currentIt->second.interrupted = interrupted;
             }
         }
         
@@ -567,6 +577,97 @@ uint64_t GuestFiberManager::GetThreadGeneration(uint32_t guestThreadAddr) {
         it->second = s_nextThreadGeneration++;
     }
     return it->second;
+}
+
+// --- Save states
+
+namespace {
+struct KeptFiber {
+    uint32_t thread = 0;
+    GuestFiber fiber;
+    HostContext::Copied copied;
+};
+std::vector<KeptFiber> g_keptFibers;
+uint32_t g_keptCurrent = 0;
+uint32_t g_keptPendingRetraces = 0;
+
+void* g_besideBack = nullptr;
+void (*g_besideWork)() = nullptr;
+
+#if defined(_WIN32)
+void CALLBACK RunBeside(void*)
+#else
+void RunBeside(void*)
+#endif
+{
+    for (;;) {
+        g_besideWork();
+        HostContext::Switch(g_besideBack);
+    }
+}
+} // namespace
+
+const char* GuestFiberManager::SaveStateBusy() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    const auto main = s_fibers.find(s_currentGuestThread);
+    if (main == s_fibers.end() || !main->second.isSchedulerFiber || !HostContext::IsCurrent(s_schedulerFiber)) {
+        return "the game's main thread does not run";
+    }
+    for (const auto& [thread, fiber] : s_fibers) {
+        if (fiber.terminated || fiber.fiber == nullptr || fiber.isSchedulerFiber) continue;
+        // Its stack may hold what our functions have in use for a moment. A thread that waits, or was woken and has had no turn yet, is
+        // where it called the system to wait. In a race of 1,024 the sound thread is nearly always the latter.
+        if (fiber.interrupted && Memory::Read16(thread + kThreadStateOffset) == uint16_t(ThreadState::READY) &&
+            static_cast<int32_t>(Memory::Read32(thread + kThreadSuspendOffset)) < 1) {
+            RT_LOGF("save-state", "thread 0x%08X (from 0x%08X, priority %u) is at work, at 0x%08X\n", thread, fiber.entryPoint,
+                    Memory::Read32(thread + kThreadPriorityOffset), fiber.cpuContext.lr);
+            return "another thread of the game is at work";
+        }
+    }
+    return nullptr;
+}
+
+bool GuestFiberManager::SaveStateBeside(void (*work)()) {
+    if (s_besideFiber == nullptr) s_besideFiber = HostContext::Create(1024 * 1024, RunBeside, nullptr);
+    if (s_besideFiber == nullptr) return false;
+    PurgePendingFibers();
+    g_besideWork = work;
+    g_besideBack = s_schedulerFiber;
+    HostContext::Switch(s_besideFiber);
+    return true;
+}
+
+bool GuestFiberManager::SaveStateTake(const void* mainTop) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    g_keptFibers.clear();
+    for (const auto& [thread, fiber] : s_fibers) {
+        KeptFiber& kept = g_keptFibers.emplace_back();
+        kept.thread = thread;
+        kept.fiber = fiber;
+        if (fiber.fiber == nullptr) continue;
+        if (!HostContext::Copy(fiber.fiber, fiber.isSchedulerFiber ? mainTop : nullptr, kept.copied)) {
+            g_keptFibers.clear();
+            return false;
+        }
+    }
+    g_keptCurrent = s_currentGuestThread;
+    g_keptPendingRetraces = g_viRetracePendingCount;
+    return true;
+}
+
+void GuestFiberManager::SaveStatePut() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    for (const KeptFiber& kept : g_keptFibers) {
+        s_fibers[kept.thread] = kept.fiber;
+        if (kept.copied.context != nullptr) HostContext::PutBack(kept.copied);
+    }
+    s_currentGuestThread = g_keptCurrent;
+    g_viRetracePendingCount = g_keptPendingRetraces;
+}
+
+void GuestFiberManager::SaveStateDrop() {
+    g_keptFibers.clear();
+    g_keptFibers.shrink_to_fit();
 }
 
 bool GuestFiberManager::RegisterMainThreadAsFiber(uint32_t guestThreadAddr, CpuContext* cpu) {

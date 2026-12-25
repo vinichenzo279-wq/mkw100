@@ -62,6 +62,7 @@
 #include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 #include "runtime_product.h"
 #include "hle/write_watch.h"
 
@@ -136,6 +137,7 @@ uint32_t g_arenaParent = 0;                       // MEMiHeapHead* of the system
 std::map<uint32_t, uint32_t> g_arenaSpans;        // arena block -> its end
 uint32_t g_arenaBytes = 0;                        // in use, and the next use worth a log line
 uint32_t g_arenaLogAt = kPeakStep;
+MKW_SAVE_STATE(g_blocks, g_destroyed, g_enteringScene, g_arenas, g_arenaParent, g_arenaSpans, g_arenaBytes, g_arenaLogAt);
 
 // Past 12 players, and in every race of Retro Rewind with Item Fever's items: with both packs the
 // race scene's struct heaps are nearly full even at 12 (850 KB left, where Item Fever wants 900 KB
