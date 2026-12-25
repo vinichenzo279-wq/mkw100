@@ -824,6 +824,11 @@ of the face animations' textures, and low-detail drivers have no animations.
   pictures are kept.
 - The sound when your place changes hardly ever stops in a big race. `[local_vs] place_sound = false` (F10, "Play a sound when your
   place changes", on by default) turns it off in any race, at once (`rank_sound_pitch.cpp`).
+- The game's sound thread goes before the race and follows the clock. With thousands of karts one of its blocks can take longer than
+  the 3 ms it lasts; then the next one is always due and the race never gets a turn again (seen once in a while with 2,048 racers,
+  right after GO). So the idle loop lets the sound hold up the race for 50 ms at most (`os_scheduler.cpp`); then sound is left out.
+  Not while a race is recorded: there the sound follows the race, and all of it is made. `MKW100_TEST_SOUND_COST=<microseconds>`
+  makes every block cost more, to test this.
 - Playing it: `--race-auto` drives racer 0 with the scripted test pad (no controller); a plain
   `--race=<course> --race-players=N [--race-laps=N]` boot race, or the menus with Racers set past
   255 (F10 or the VS rules page, `[local_vs] players`), give a human racer 0.

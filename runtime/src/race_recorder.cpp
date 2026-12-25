@@ -577,6 +577,8 @@ void BeforePresent(bool gamePicture) {
     aurora_capture_frame(g_step);
 }
 
+bool SoundFollowsRace() { return g_video != nullptr && g_stepping; }
+
 int64_t SoundMicros(int64_t real) {
     if (g_video == nullptr || !g_stepping) return real;
     // Something waits, perhaps for sound: go on by the clock. How long a step takes is only known after the second one.

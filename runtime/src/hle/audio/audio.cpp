@@ -54,6 +54,7 @@ struct AIDmaState {
 };
 
 AIDmaState g_ai{};
+uint32_t g_blocksDelivered = 0;  // guest thread only
 
 // Audio degradation is invisible to the player except as silence, so every
 // notice below reaches stderr unconditionally. The ones that sit on the
@@ -486,6 +487,17 @@ void Audio_HLE_Tick(CpuContext* ctx, uint32_t deltaMicros)
             g_ai.bytesLeft = g_ai.length;
         }
 
+        ++g_blocksDelivered;
+        // Tests: MKW100_TEST_SOUND_COST=<microseconds> makes every block cost that much more, as thousands of karts can.
+        static const int extraCost = [] {
+            const char* v = std::getenv("MKW100_TEST_SOUND_COST");
+            return v != nullptr ? std::atoi(v) : 0;
+        }();
+        if (extraCost > 0) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(extraCost);
+            while (std::chrono::steady_clock::now() < until) {
+            }
+        }
         if (++blocksCompleted >= kMaxBlocksPerTick) {
             break;
         }
@@ -530,6 +542,11 @@ int64_t ConsumeAudioPollDeltaMicros()
 }
 
 } // namespace
+
+uint32_t Audio_HLE_BlocksDelivered()
+{
+    return g_blocksDelivered;
+}
 
 void Audio_HLE_Poll(CpuContext* ctx)
 {

@@ -49,6 +49,8 @@ void RaceLeft();
 void BeforePresent(bool gamePicture);
 // How much sound to make now, in microseconds, when `real` have passed since the last time.
 int64_t SoundMicros(int64_t real);
+// Whether that goes by the race and not by the clock: then the sound is never behind for longer than it takes to make.
+bool SoundFollowsRace();
 // A finished block of the game's sound: 32 kHz, 16 bit big endian, right before left.
 void Sound(uint32_t address, uint32_t bytes);
 

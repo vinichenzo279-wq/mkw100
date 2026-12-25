@@ -31,6 +31,8 @@ bool VI_HLE_IsAdvancingRetrace();
 void VI_HLE_SetXfbReady(uint32_t xfbAddr); // Called by GXCopyDisp to signal EFB→XFB copy
 void Audio_HLE_Tick(CpuContext* ctx, uint32_t deltaMicros);
 void Audio_HLE_Poll(CpuContext* ctx);
+// How many 3 ms sound blocks the game has made so far.
+uint32_t Audio_HLE_BlocksDelivered();
 // Deferred twin of Audio_HLE_Poll for the long host waits that already service
 // retraces and alarms (the VI retrace pacing loop, the Aurora frame-worker wait
 // callback). Runs the AI DMA tick on an isolated register file the way
