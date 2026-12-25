@@ -148,6 +148,21 @@ function SyncPatchedAurora([string]$Shared, [string]$Private, [object[]]$Patches
     }
     $want | Set-Content -LiteralPath $stamp -Encoding ASCII
 }
+# The install's SDL source must be the version aurora is made for: aurora patches it during configure and
+# stops with "SDL3 patch ... does not apply" on another one. WiiCompiled 0.2.x shipped an older SDL.
+function CheckSdlVersion([string]$Dependencies, [string]$Aurora) {
+    $header = Join-Path $Dependencies 'SDL\include\SDL3\SDL_version.h'
+    $versions = Join-Path $Aurora 'cmake\AuroraDependencyVersions.cmake'
+    if (-not (Test-Path -LiteralPath $header) -or -not (Test-Path -LiteralPath $versions)) { return }
+    if ((Get-Content -LiteralPath $versions -Raw) -notmatch 'AURORA_SDL3_VERSION\s+"([\d.]+)"') { return }
+    $want = $Matches[1]
+    $text = Get-Content -LiteralPath $header -Raw
+    $have = (@('MAJOR','MINOR','MICRO') | ForEach-Object { if ($text -match "#define\s+SDL_${_}_VERSION\s+(\d+)") { $Matches[1] } }) -join '.'
+    if ($have -and $have -ne $want) {
+        throw ("Your WiiCompiled install does not fit this MKW100: it has SDL $have, and MKW100 needs SDL $want. " +
+            'Update WiiCompiled with its full build kit (the newest release from https://github.com/patchzyy/Wiicompiled/releases), then run Install-MKW100.cmd again.')
+    }
+}
 function PackageBuildEvidence { Write-Host ("Build logs: " + $Logs) }
 try {
     ('MKW100 BUILD ATTEMPT: ' + (Get-Date -Format o)) | Set-Content -LiteralPath $BuildLog -Encoding UTF8
@@ -167,6 +182,7 @@ try {
     if (-not (Test-Path (Join-Path $Repo 'Assets\main.dol'))) { Require (Join-Path $OriginalWorkspace 'Assets\main.dol') 'user-owned main.dol' }
     if (-not (Test-Path (Join-Path $Repo 'Assets\StaticR.rel'))) { Require (Join-Path $OriginalWorkspace 'Assets\StaticR.rel') 'user-owned StaticR.rel' }
     Require (Join-Path $OriginalWorkspace 'Dependencies') 'original cached dependencies'
+    CheckSdlVersion (Join-Path $OriginalWorkspace 'Dependencies') $(if ($useSubmodule) { $repoAurora } else { Join-Path $OriginalWorkspace 'aurora-main' })
     foreach ($f in @('CMake\bin\cmake.exe','Ninja\ninja.exe','llvm-mingw\bin\x86_64-w64-mingw32-clang.exe','llvm-mingw\bin\x86_64-w64-mingw32-clang++.exe','llvm-mingw\bin\x86_64-w64-mingw32-windres.exe')) {
         Require (Join-Path $Toolkit $f) 'bundled native toolchain'
     }

@@ -20,7 +20,7 @@ Open the folder where WiiCompiled is installed, for example `D:\Games\WiiCompile
 | `BuildWorkspace\Dependencies` | libraries the build needs |
 | `GameAssets\DATA` | the game data from your disc |
 
-If any of them is missing, run the WiiCompiled installer again with its full build kit and let it finish. A copy that only has the game's `.exe` is not enough. Your disc must be the **PAL** version (game ID RMCP01).
+Use a current WiiCompiled: 0.9 or newer. Older ones (0.2.x) come with an older SDL library, and the build stops at `06_configure`. If any of them is missing, run the WiiCompiled installer again with its full build kit and let it finish. A copy that only has the game's `.exe` is not enough. Your disc must be the **PAL** version (game ID RMCP01).
 
 Write down the folder's path; you'll need it in step 5.
 
