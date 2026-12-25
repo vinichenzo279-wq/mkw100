@@ -57,7 +57,7 @@ uint32_t CurrentKart();
 
 Stats TakeStats();
 
-// The setting ([local_vs] several_cores, F10): off unless switched on. How many threads that gives is up to the PC (kart_loops.cpp).
+// The setting ([local_vs] several_cores, F10): on unless switched off. How many threads that gives is up to the PC (kart_loops.cpp).
 bool Allowed();
 void SetAllowed(bool on);
 

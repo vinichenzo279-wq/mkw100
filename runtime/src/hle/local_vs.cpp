@@ -147,7 +147,7 @@ void Initialize() {
     local_vs_detail::diversity = c.localVsDiversity.value_or(true);
     local_vs_detail::thirtyFps = c.localVsThirtyFps.value_or(false);
     local_vs_detail::adaptiveFps = c.localVsAdaptiveFps.value_or(true);
-    KartWorkers::SetAllowed(c.localVsSeveralCores.value_or(false));
+    KartWorkers::SetAllowed(c.localVsSeveralCores.value_or(true));
     local_vs_detail::instantBoxes = c.localVsInstantBoxes.value_or(true);
     local_vs_detail::laps = std::clamp(int(c.localVsLaps.value_or(0)), 0, 99);
     local_vs_detail::cpuDifficulty = std::clamp(int(c.localVsCpuDifficulty.value_or(0)), 0, 5);
@@ -340,7 +340,7 @@ void DrawSettings() {
         RuntimeConfigFile::WriteSetting("local_vs", "adaptive_30fps", adaptive ? "true" : "false");
     }
     bool cores = KartWorkers::Allowed();
-    if (ImGui::Checkbox("Use several CPU cores for the karts (being tested; offline, more than 12 racers)", &cores)) {
+    if (ImGui::Checkbox("Use several CPU cores for the karts (offline, more than 12 racers)", &cores)) {
         KartWorkers::SetAllowed(cores);
         RuntimeConfigFile::WriteSetting("local_vs", "several_cores", cores ? "true" : "false");
     }
