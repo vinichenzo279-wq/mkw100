@@ -83,7 +83,7 @@ were compiled into one game together. It doesn't mean that every one was played.
 | Test | Result |
 |---|---|
 | No codes, 12 racers | `fa906b50b69477e8` / `f1a83d9a9ca37311`, as main |
-| No codes, 255 racers with items | `99dbedf912f09a68` / `118b389bd3d3f9f2`, as main |
+| No codes, 255 racers with items | `99dbedf912f09a68` / `118b389bd3d3f9f2`, as main before the POW and Blooper fix (now `781f39c15326dadb` / `dd58715ea28a204e`) |
 | MKW100's own test codes (they only write to free memory), 12 and 255 racers | the same results as without codes; every code wrote the right values |
 | No HUD [Anarion] | no HUD in the race, 12 and 255 racers |
 | Crazy Bullet Bill [toonlink444], moved from the American game | on with A+B of a (simulated) GameCube controller; changes the race |
@@ -91,8 +91,11 @@ were compiled into one game together. It doesn't mean that every one was played.
 | Always have item [Volderbeek] | gives the first 12 racers the item, at 12 and 255 racers |
 | Fully Controllable Bullet Bill [RoGamer97's list] | builds and races finish; not driven by hand |
 
-Known problem: at 255 racers with Crazy Bullet Bill held on all the time (together with the other four),
-121 racers finished and the rest never did. With it off, all 255 finish. At 12 racers all finish with it on.
+With Crazy Bullet Bill held on from the start, 48 of 48 and 255 of 255 racers finish on the grid a player
+gets (`--race-auto`). In all-CPU test races (`--race-cpu`) past about 24 racers some never finish: the
+last rows of that grid start off the road, Lakitu lowers those karts onto it, and they hang in the air.
+That is the code, not MKW100: it clears a whole word of kart flags every frame, and "being lowered by
+Lakitu" is one of them. So a kart that falls off the track while the code is on may hang as well.
 
 Real controllers, and playing by hand, are not tested yet.
 
