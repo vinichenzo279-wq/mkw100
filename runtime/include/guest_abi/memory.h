@@ -26,6 +26,12 @@ public:
     static constexpr uint32_t kMem2UncachedEnd =
         kMem2UncachedBase + static_cast<uint32_t>(kMem2Size);
 
+    // Where the game keeps objects: cached MEM1 or MEM2.
+    static bool IsObjectRam(uint32_t a) noexcept {
+        return (a >= kMem1CachedBase && a < kMem1CachedBase + static_cast<uint32_t>(kMem1Size)) ||
+               (a >= kMem2CachedBase && a < kMem2CachedEnd);
+    }
+
     struct RegionConfig {
         std::string name;
         uint32_t baseAddress = 0;

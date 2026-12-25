@@ -109,6 +109,9 @@ if (project?.Translation.ArraySitesPath is { } arraySitesPath)
         ? Translator.Core.Lifting.ProfileMerges.Merge(arraySites, profile!.Name, profileMergeParts)
         : arraySites.Where(site => site.Profile is null ||
             string.Equals(site.Profile, profile?.Name, StringComparison.OrdinalIgnoreCase));
+    // Karts never run on several threads in a pack (runtime/src/hle/kart_loops.cpp), and one may have other code at those addresses.
+    if (profile?.Name is not null)
+        arraySites = arraySites.Where(site => site.Kind != Translator.Core.Lifting.ArrayOverflowSites.SiteKind.Scratch);
     Translator.Core.Lifting.ArrayOverflowSites.Current = arraySites;
     if (profileMergeParts.Count > 0)
         Console.WriteLine($"[mkw100] profile {profile!.Name} combines " +

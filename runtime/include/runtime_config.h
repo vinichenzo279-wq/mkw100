@@ -40,6 +40,7 @@ struct RuntimeUserConfig {
     std::optional<bool> localVsDiversity;
     std::optional<bool> localVsThirtyFps;
     std::optional<bool> localVsAdaptiveFps;
+    std::optional<bool> localVsSeveralCores;
     std::optional<bool> localVsInstantBoxes;
     std::optional<std::string> localVsCpuSkins;          // base game: "off", "retro_rewind", "character_expansion"
     std::optional<std::string> localVsCpuMiis;           // base game: "none", "some", "all" (mii_racers.cpp)
@@ -523,6 +524,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsDiversity = FindConfigValue<bool>(document, "local_vs", "diverse_roster");
     config.localVsThirtyFps = FindConfigValue<bool>(document, "local_vs", "render_30fps");
     config.localVsAdaptiveFps = FindConfigValue<bool>(document, "local_vs", "adaptive_30fps");
+    config.localVsSeveralCores = FindConfigValue<bool>(document, "local_vs", "several_cores");
     config.localVsInstantBoxes = FindConfigValue<bool>(document, "local_vs", "instant_boxes");
     config.localVsCpuSkins = FindConfigValue<std::string>(document, "local_vs", "cpu_skins");
     config.localVsCpuMiis = FindConfigValue<std::string>(document, "local_vs", "cpu_miis");

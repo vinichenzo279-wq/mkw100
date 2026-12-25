@@ -1,4 +1,5 @@
 // Local offline VS integration. Guest memory is only touched on the game thread.
+#include "kart_workers.h"
 #include "local_vs.h"
 #include "abi_bridge.h"
 #include "boot_race.h"
@@ -146,6 +147,7 @@ void Initialize() {
     local_vs_detail::diversity = c.localVsDiversity.value_or(true);
     local_vs_detail::thirtyFps = c.localVsThirtyFps.value_or(false);
     local_vs_detail::adaptiveFps = c.localVsAdaptiveFps.value_or(true);
+    KartWorkers::SetAllowed(c.localVsSeveralCores.value_or(false));
     local_vs_detail::instantBoxes = c.localVsInstantBoxes.value_or(true);
     local_vs_detail::laps = std::clamp(int(c.localVsLaps.value_or(0)), 0, 99);
     local_vs_detail::cpuDifficulty = std::clamp(int(c.localVsCpuDifficulty.value_or(0)), 0, 5);
@@ -336,6 +338,11 @@ void DrawSettings() {
     if (ImGui::Checkbox("Adaptive 30 FPS rendering when a big race slows down", &adaptive)) {
         adaptiveFps = adaptive;
         RuntimeConfigFile::WriteSetting("local_vs", "adaptive_30fps", adaptive ? "true" : "false");
+    }
+    bool cores = KartWorkers::Allowed();
+    if (ImGui::Checkbox("Use several CPU cores for the karts (being tested; offline, more than 12 racers)", &cores)) {
+        KartWorkers::SetAllowed(cores);
+        RuntimeConfigFile::WriteSetting("local_vs", "several_cores", cores ? "true" : "false");
     }
     if (ImGui::Button("Finish race / battle now (debug)")) finishRaceNow = true;
     ImGui::SameLine();
@@ -1420,6 +1427,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x807F4A08, LocalVs_Rank_807f4a08, "LocalVs_Rank_807f
 // patch (PAL 80828EDC). Keep the original collision, roulette and sound behavior.
 // Reference: https://mariokartwii.com/showthread.php?tid=2206 (Unnamed, credits Anarion).
 extern "C" void LocalVs_ItemBox_80828cb8(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): in the game's order
     const uint32_t self=ctx->gpr[3];
     // Expanded offline GP, VS and battle (battle arenas have item boxes too).
     const uint32_t rd=Memory::Read32(MKW_GADDR(809BD728));

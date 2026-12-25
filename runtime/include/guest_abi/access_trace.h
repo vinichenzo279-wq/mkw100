@@ -34,12 +34,26 @@ void RefreshObjects();
 // Prints one "[access-trace]" line per distinct (range, caller stack, offset, size, kind) to stdout.
 void Dump();
 
+// What the karts touch of each other (hle/kart_loops.cpp, kart_access_trace.cpp). Between KartBegin and
+// KartEnd the calling thread's accesses belong to that kart; an address that two karts of one phase touch,
+// at least one of them writing, is a conflict. KartPhase starts a phase with no memory of the one before;
+// accesses to the guest stack below `stackTop` are left out, because every thread would have its own.
+[[clang::require_constant_initialization]] extern thread_local int t_kart;  // -1: none
+void KartPhase(int phase, uint32_t stackTop);
+inline void KartBegin(int kart) { t_kart = kart; }
+inline void KartEnd() { t_kart = -1; }
+[[gnu::noinline]] void KartAccess(uint32_t address, uint32_t size, bool isWrite);
+// Prints one "[kart-trace]" line per conflicting place in the code to stdout.
+void KartDump(uint32_t frames, uint32_t karts);
+
 } // namespace AccessTrace
 
 #if defined(MKW100_ACCESS_TRACE) && MKW100_ACCESS_TRACE
 #define MKW_TRACE_GUEST_ACCESS(address, size, isWrite)                                           \
     do {                                                                                         \
         const uint32_t mkwTraceAddress = (address);                                              \
+        if (::AccessTrace::t_kart >= 0) [[unlikely]]                                             \
+            ::AccessTrace::KartAccess(mkwTraceAddress, (size), (isWrite));                       \
         if ((++::AccessTrace::g_tick & 0xFFFu) == 0) [[unlikely]] ::AccessTrace::RefreshObjects(); \
         for (int mkwRange = 0; mkwRange < ::AccessTrace::g_rangeCount; ++mkwRange) {             \
             if (mkwTraceAddress - ::AccessTrace::g_lo[mkwRange] <                                \

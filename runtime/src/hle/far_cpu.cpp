@@ -72,6 +72,8 @@ uint32_t g_farCpuFrame = 0;
 
 // Kart::Manager::Update (0x8058FFE8), once a frame before the karts: which CPU racers keep their
 // sound logic, and the far distance of their clipping.
+bool KartLoops_Update(CpuContext* ctx);  // kart_loops.cpp: the karts on several threads
+
 extern "C" void FarCpu_KartManagerUpdate_8058ffe8(CpuContext* ctx) {
     const FarCpuConfig& c = FarCpu_Settings();
     const uint32_t mgr = ctx->gpr[3];
@@ -106,7 +108,7 @@ extern "C" void FarCpu_KartManagerUpdate_8058ffe8(CpuContext* ctx) {
     } else {
         std::fill(std::begin(g_farCpuSoundOn), std::end(g_farCpuSoundOn), true);
     }
-    MKW_GUEST_NEXT(8058FFE8)(ctx);
+    if (!KartLoops_Update(ctx)) MKW_GUEST_NEXT(8058FFE8)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8058FFE8, FarCpu_KartManagerUpdate_8058ffe8, "FarCpu_KartManagerUpdate_8058ffe8");
 

@@ -1,5 +1,6 @@
 #include "gx_worker.h"
 
+#include "kart_workers.h"
 #include "perf_stats.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
@@ -277,6 +278,10 @@ void WorkerMain() {
 
 namespace detail {
 void* Reserve(size_t payloadSize, void (*run)(void*)) {
+    // One writer only. Karts updated on several threads take turns, in the game's order.
+    if (KartWorkers::CurrentThread() >= 0) {
+        KartWorkers::WaitForEarlier("GxWorker");
+    }
     const size_t total = kHeaderSize + AlignUp(payloadSize);
     if (total > kCapacity) {
         RT_LOGF(RT_TAG_GX, "GX worker command of %zu bytes exceeds the ring\n", total);

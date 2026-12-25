@@ -7,6 +7,7 @@
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
+#include "kart_workers.h"
 #include "runtime_log.h"
 
 #include <cstdint>
@@ -39,6 +40,7 @@ bool FirstFew(uint32_t kind, uint32_t id, uint32_t result) {
 // StartResult SoundArchivePlayer::SetupSoundImpl(this, SoundHandle*, u32 soundId, ...): 0 is success.
 extern "C" void SoundTrace_SetupSoundImpl_800a1820(CpuContext* ctx) {
     const uint32_t soundId = ctx->gpr[5];
+    KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): in the game's order
     MKW_GUEST_NEXT(800A1820)(ctx);
     if (!TraceSound()) return;
     const uint32_t result = ctx->gpr[3];
