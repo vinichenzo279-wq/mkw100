@@ -377,7 +377,7 @@ void GuestFiberManager::ExitGuestThread(uint32_t guestThreadAddr, ThreadState fi
     }
 }
 
-void GuestFiberManager::SwitchToThread(uint32_t guestThreadAddr, CpuContext* cpu) {
+void GuestFiberManager::SwitchToThread(uint32_t guestThreadAddr, CpuContext* cpu, bool interrupted) {
     PurgePendingFibers();
     if (!s_initialized) {
         RT_LOG(RT_TAG_OS) << "SwitchToThread called before initialization!" << std::endl;
@@ -437,6 +437,7 @@ void GuestFiberManager::SwitchToThread(uint32_t guestThreadAddr, CpuContext* cpu
             auto currentIt = s_fibers.find(s_currentGuestThread);
             if (currentIt != s_fibers.end()) {
                 currentIt->second.cpuContext = *cpu;
+                currentIt->second.interrupted = interrupted;
             }
         }
         
@@ -614,9 +615,12 @@ const char* GuestFiberManager::SaveStateBusy() {
     }
     for (const auto& [thread, fiber] : s_fibers) {
         if (fiber.terminated || fiber.fiber == nullptr || fiber.isSchedulerFiber) continue;
-        // Ready to run and not held back: it was interrupted in the middle of its work.
-        if (Memory::Read16(thread + kThreadStateOffset) == uint16_t(ThreadState::READY) &&
+        // Its stack may hold what our functions have in use for a moment. A thread that waits, or was woken and has had no turn yet, is
+        // where it called the system to wait. In a race of 1,024 the sound thread is nearly always the latter.
+        if (fiber.interrupted && Memory::Read16(thread + kThreadStateOffset) == uint16_t(ThreadState::READY) &&
             static_cast<int32_t>(Memory::Read32(thread + kThreadSuspendOffset)) < 1) {
+            RT_LOGF("save-state", "thread 0x%08X (from 0x%08X, priority %u) is at work, at 0x%08X\n", thread, fiber.entryPoint,
+                    Memory::Read32(thread + kThreadPriorityOffset), fiber.cpuContext.lr);
             return "another thread of the game is at work";
         }
     }

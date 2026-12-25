@@ -47,6 +47,7 @@ struct GuestFiber {
     ThreadState state = ThreadState::READY;
     bool isSchedulerFiber = false;      // True for the main scheduler fiber
     bool terminated = false;            // Thread has exited
+    bool interrupted = false;           // Lost its last turn in the middle of its work, not by waiting for something
 };
 
 class GuestFiberManager {
@@ -78,7 +79,8 @@ public:
     
     // Switch to a specific guest thread's fiber (called from OSLoadContext)
     // This saves the current fiber's state and switches to the target
-    static void SwitchToThread(uint32_t guestThreadAddr, CpuContext* cpu);
+    // `interrupted`: the current one still ran and only made way (save states ask).
+    static void SwitchToThread(uint32_t guestThreadAddr, CpuContext* cpu, bool interrupted = false);
     
     // Get the currently running guest thread address (0 if in scheduler)
     static uint32_t GetCurrentGuestThread();
@@ -100,7 +102,7 @@ public:
     static uint64_t GetThreadGeneration(uint32_t guestThreadAddr);
 
     // Save states (hle/save_state.cpp), on the main guest thread. Why the guest's threads cannot be kept or put back at this moment, or
-    // null: each other one has to wait for something.
+    // null: none may have been interrupted in the middle of its work. One that has been woken since it began to wait is fine.
     static const char* SaveStateBusy();
     // Changes when a guest thread is made or ends: a state from before that cannot be put back.
     static uint64_t SaveStateThreads() { return s_threadChanges; }

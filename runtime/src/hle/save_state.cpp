@@ -42,6 +42,7 @@
 #include <mutex>
 #include <new>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -189,6 +190,7 @@ void SaveStateDrop() {
 // Frames a + 1 to b then have to give the same hashes again, and the race its usual result.
 // MKW100_TEST_SAVE_STATE_CHECK=1: also lists the memory that differs some frames after the load from what it was the first time, and the
 // variables of the program that a load did not bring back.
+// MKW100_TEST_SAVE_STATE_HOLD=<frame>[,<frame>...]: stands still for four seconds at these race frames, for pictures to compare.
 struct SaveStateTest {
     uint32_t save = 0, load = 0, times = 1;
     bool check = false;
@@ -206,6 +208,20 @@ const SaveStateTest& SaveStateTesting() {
         return t;
     }();
     return test;
+}
+
+const std::vector<uint32_t>& SaveStateHolds() {
+    static const std::vector<uint32_t> frames = [] {
+        std::vector<uint32_t> list;
+        const char* text = std::getenv("MKW100_TEST_SAVE_STATE_HOLD");
+        while (text != nullptr && *text != 0) {
+            char* end = nullptr;
+            list.push_back(uint32_t(std::strtoul(text, &end, 10)));
+            text = *end == ',' ? end + 1 : nullptr;
+        }
+        return list;
+    }();
+    return frames;
 }
 
 std::vector<uint64_t> g_saveStateHashes;  // by race frame, of the first time
@@ -268,6 +284,7 @@ void SaveStateCheckMemory(const std::vector<SaveStateMemory>& before, uint32_t f
         if (kept == nullptr) kept = zeros;
         if (std::memcmp(page, kept, kSaveStatePage) == 0) return;
         ++pages;
+        if (pages <= 400) std::printf("[save-state] %u frames on: page 0x%08X\n", frames, GuestFlat::GuestAddress(page));
         for (size_t i = 0; i < kSaveStatePage && shown < 200; i += 4) {
             if (std::memcmp(page + i, kept + i, 4) == 0) continue;
             ++shown;
@@ -460,6 +477,11 @@ void SaveState::RaceLeft() {
 
 void SaveState::TestFrame(uint32_t frame, uint64_t trajectory) {
     const SaveStateTest& test = SaveStateTesting();
+    if (std::find(SaveStateHolds().begin(), SaveStateHolds().end(), frame) != SaveStateHolds().end()) {
+        std::printf("[save-state] hold %u, loads so far %u\n", frame, g_saveStateTestLoads);
+        std::fflush(stdout);
+        std::this_thread::sleep_for(std::chrono::seconds(4));
+    }
     if (test.save == 0) return;
     if (frame >= g_saveStateHashes.size()) g_saveStateHashes.resize(size_t(frame) + 3600);
     uint64_t& first = g_saveStateHashes[frame];
