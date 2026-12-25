@@ -21,7 +21,7 @@
 #include "runtime_log.h"
 #include "runtime_product.h"
 
-#include <aurora/gfx.h>
+#include "aurora_extras.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_stdinc.h>

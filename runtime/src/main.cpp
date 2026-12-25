@@ -83,6 +83,7 @@
 #include "recomp_mod_loader.h"
 #include <aurora/aurora.h>
 #include <aurora/gfx.h>
+#include "aurora_extras.h"
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/vi.h>
 

@@ -43,7 +43,7 @@
 #include <limits>
 #include <vector>
 
-#include <aurora/gfx.h>
+#include "aurora_extras.h"
 
 extern "C" uint32_t MKW100_PlayerSlotOffset(uint32_t index);
 

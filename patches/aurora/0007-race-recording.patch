@@ -14,10 +14,12 @@ diff --git a/include/aurora/gfx.h b/include/aurora/gfx.h
 index 45a369d..6f3d5bc 100644
 --- a/include/aurora/gfx.h
 +++ b/include/aurora/gfx.h
-@@ -50,6 +50,25 @@ float aurora_get_frame_buffer_use();
+@@ -50,6 +50,27 @@ float aurora_get_frame_buffer_use();
  float aurora_get_fps();
  void aurora_get_present_timing(AuroraPresentTiming* timing);
  
++// mkw100: the functions that our patches add are there (runtime/include/aurora_extras.h).
++#define AURORA_MKW100 1
 +// mkw100: race recording (lib/gfx/capture.cpp). The finished picture of a frame, without the overlay, in memory:
 +// NV12, BT.709 with the video range (16 to 235).
 +typedef struct {
