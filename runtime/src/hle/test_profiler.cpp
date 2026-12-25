@@ -31,6 +31,8 @@ void GxVertexStats(uint64_t out[12]);
 void GxFifoParserStats();  // gx_vertex.cpp  // gx_vertex.cpp
 
 namespace {
+std::atomic<bool> g_running{false};  // never outside Windows
+int g_profileIntervalUs = 500;
 #ifdef _WIN32
 struct Target {
     const char* name;
@@ -45,9 +47,7 @@ struct ThreadTimes {
 };
 
 constexpr int kMaxDepth = 64;
-std::atomic<bool> g_running{false};
 const char* g_profilePath = nullptr;  // the file the dump goes to
-int g_profileIntervalUs = 500;
 std::thread g_sampler;
 Target g_targets[2] = {{"game"}, {"gx"}};
 std::vector<ThreadTimes> g_threads;
