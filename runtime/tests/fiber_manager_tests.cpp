@@ -4,6 +4,7 @@
 #include "hle/os/os_internal.h"
 #include "hle_stubs.h"
 #include "memory_slow_test_support.h"
+#include "race_recorder.h"
 
 // Count native stack lifetimes while exercising the platform's real handoff.
 #define HostContext FiberTestBackend
@@ -829,6 +830,8 @@ void VI_HLE_IdlePollRetrace(CpuContext*) {}
 void VI_HLE_WaitForNextRetracePoll() { std::abort(); }
 bool VI_HLE_IsAdvancingRetrace() { return false; }
 void Audio_HLE_Poll(CpuContext*) {}
+uint32_t Audio_HLE_BlocksDelivered() { return 0; }
+bool RaceRecorder::SoundFollowsRace() { return false; }
 
 int main()
 {
