@@ -315,10 +315,12 @@ bool Wanted(uint32_t k) {
 
 bool AnyWanted() { return Wanted(0); }
 
+constexpr uint32_t kMostFaces = 255;  // different Miis in one race
+
 uint32_t MaxFaces() {
     static const uint32_t faces = [] {
         const char* value = std::getenv("MKW100_TEST_MII_FACES");
-        return value ? uint32_t(std::clamp(std::atoi(value), 1, 255)) : 255u;
+        return value ? std::clamp(uint32_t(std::max(std::atoi(value), 1)), 1u, kMostFaces) : kMostFaces;
     }();
     return faces;
 }
@@ -556,7 +558,7 @@ void OnInitRace(CpuContext* ctx, uint32_t racedata) {
     std::vector<StoreData> miis = g_pool.miis;
     const bool madeUp = miis.empty();
     if (madeUp)
-        for (uint32_t i = 0; i < PlayerSlots::kMaxPlayers; ++i) miis.push_back(MakeUp(random, i));
+        for (uint32_t i = 0; i < kMostFaces; ++i) miis.push_back(MakeUp(random, i));
     std::shuffle(miis.begin(), miis.end(), random);
     if (miis.size() > MaxFaces()) miis.resize(MaxFaces());
 
