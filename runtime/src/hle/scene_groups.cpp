@@ -70,7 +70,7 @@ constexpr uint32_t kScnRootStockObjects = 768;  // the constants in 0x80562180
 
 extern "C" void ScnMgr_InitImpl_80562180(CpuContext* ctx) {
     gInScnMgrInit = true;
-    gSceneGroups.clear();
+    if (ctx->lr == 0x805B3B20u) gSceneGroups.clear();  // from ScnMgrRace::Init; a scene's other managers come after it
     MKW_GUEST_NEXT(80562180)(ctx);
     gInScnMgrInit = false;
 }
