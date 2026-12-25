@@ -66,6 +66,7 @@ void KartOrdered();
 void EntityManager_OwnResults(int thread, bool on);
 void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std::pair<uint32_t, uint32_t>>& pairs);
 void KartSums_Note(uint32_t phase, uint32_t players, uint32_t count);  // kart_sums.cpp, tests only
+void ScnGroups_Check();                                                 // scene_groups.cpp, tests only
 
 namespace {
 
@@ -647,6 +648,7 @@ bool KartLoops_Update(CpuContext* ctx) {
     if (plans != nullptr && KartLoops_Parallel(1)) KartLoops_RunParallel(ctx, mgr, plans->physics, 0x805900B0u, update2, 1, record);
     else KartLoops_ForEach(ctx, mgr, record, 1, 0x805900B0u, update2);
     KartSums_Note(1, players, count);
+    ScnGroups_Check();
     if (plans != nullptr) KartLoops_Report(*plans, count, planSeconds);
 
     // Kart::Damage::UpdatePOWParams (0x80567594)

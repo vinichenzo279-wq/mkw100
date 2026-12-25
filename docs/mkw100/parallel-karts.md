@@ -33,7 +33,8 @@ on the number of cores, so a kart here waits for exactly the earlier karts that 
    drivers are fences: every CPU driver looks at them.
 2. **`kart_workers.cpp`** hands the karts out in order. A thread that gets a kart waits for the earlier ones in its
    list. The last kart runs on the game thread, after all others.
-3. **Rare shared things** (`kart_gates.cpp`: random numbers, sounds, effects, items, damage) wait for **all** earlier
+3. **Rare shared things** (`kart_gates.cpp`: random numbers, sounds, effects, items, damage; `scene_groups.cpp`: hiding
+   or showing a model, which changes the scene's model lists) wait for **all** earlier
    karts, at the moment they are called.
 4. **Every helper thread has its own** processor state (rounding mode too), guest stack, entity search results,
    object hit lists and copy of the scratch memory. The translator sends 348 loads and stores of scratch memory
@@ -62,6 +63,9 @@ A race that differs shows only a different checksum, up to 600 frames late. Thes
 - `MKW100_TEST_KART_TRACE_PLAN=1` with it checks the plan: it lists only accesses of two karts that neither the plan nor a wait
   keeps in order. **Run it after every change to the kart loops or to native code they call.**
 - The recorder sees guest memory only, not state that native code keeps on the host side.
+- `MKW100_TEST_SCENE_LISTS=1`: checks the scene's model lists every 60 frames. Two karts that hid or showed a model at once broke
+  them (missing karts and drivers on screen); no race checksum shows that. Neither the recorded frames nor the list of functions
+  the loops call had it: Bullet Bills, falls and knockouts are rare, and the lists are reached through objects.
 
 ## Switches (tests)
 
