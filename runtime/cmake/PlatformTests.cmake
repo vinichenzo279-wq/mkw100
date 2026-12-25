@@ -181,11 +181,13 @@ if(TARGET gx_fifo_tests)
 
     add_executable(mkw_gx_texture_binding_tests
         "${MKW_TEST_RUNTIME_DIR}/tests/gx_texture_binding_tests.cpp"
+        "${MKW_TEST_RUNTIME_DIR}/src/kart_workers.cpp"
         "${MKW_AURORA_DIR}/tests/gx_test_stubs.cpp"
         ${_mkw_gx_encoder_sources})
     add_executable(mkw_gx_sync_tests
         "${MKW_TEST_RUNTIME_DIR}/tests/gx_worker_tests.cpp"
         "${MKW_TEST_RUNTIME_DIR}/tests/gx_copy_tests.cpp"
+        "${MKW_TEST_RUNTIME_DIR}/src/kart_workers.cpp"
         "${MKW_AURORA_DIR}/tests/gx_test_stubs.cpp"
         ${_mkw_gx_encoder_sources})
     target_compile_definitions(mkw_gx_sync_tests PRIVATE MKW_GX_COPY_TESTING=1)
