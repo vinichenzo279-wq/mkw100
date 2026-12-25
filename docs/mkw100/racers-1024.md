@@ -812,12 +812,15 @@ of the face animations' textures, and low-detail drivers have no animations.
 - Position counter: every place past 12th is composed at run time (`rank_compose.cpp`) from
   `rank_icons/rank_glyphs.bin` (digits and suffixes as 4x ink masks, 1.5 MB), coloured by its share of
   the field (`PaletteFor`; until 25.12 the places to 255th were `rankNNN.tpl` files in green and blue);
-  a worker thread composes the asked place and the 8 either side (about 0.1 s each), and the counter
-  keeps its icon meanwhile. A picture per place would be 47 KB each. The overlay counter (used when an icon is missing) packed place and count
+  a worker thread composes the asked place and the 8 either side (about 0.05 s each), or the whole field up
+  to 255 racers, and the counter keeps its icon meanwhile. In a race with thousands of racers a frame takes
+  up to seconds and the place is another one each time, so there the game waits for the picture (at most half
+  a frame's time, 0.3 s). `MKW100_TEST_RANK_ICONS=1` logs how often the counter was late. A picture per place
+  would be 47 KB each. The overlay counter (used when an icon is missing) packed place and count
   into 8 + 24 bits: 1021st of 1024 showed as "253/1027"; it now uses 16 bits each and four-digit
   widths (`local_vs.cpp`). With `[local_vs] racer_total` (F10, "Show the racer count under your place",
-  off by default) the icon has the racer count under the place, from 13th place on. The 256 pictures
-  composed last are kept.
+  off by default) the icon has the racer count under the place, from 13th place on. About 256
+  pictures are kept.
 - The sound when your place changes hardly ever stops in a big race. `[local_vs] place_sound = false` (F10, "Play a sound when your
   place changes", on by default) turns it off in any race, at once (`rank_sound_pitch.cpp`).
 - Playing it: `--race-auto` drives racer 0 with the scripted test pad (no controller); a plain
