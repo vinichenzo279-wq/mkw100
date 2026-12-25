@@ -1,10 +1,10 @@
 # MKW100
 
-A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races: up to 255 racers, or up to 10,240 on the experimental [`racers-10k` branch](#more-than-255-racers-racers-10k-branch). It builds from source on your own PC, from your own game files.
+A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races: up to 255 racers, and as an experiment [up to 10,240](#more-than-255-racers-experimental). It builds from source on your own PC, from your own game files.
 
 ## What it does
 
-- **VS race**: 1 to 255 racers. Set the count in the new **Racers** row on the VS rules page, or in F10 → Local VS.
+- **VS race**: 1 to 255 racers. Set the count in the new **Racers** row on the VS rules page, or in F10 → Local VS. F10 also goes [past 255](#more-than-255-racers-experimental).
 - **Team VS**: 2 to 12 teams, chosen by team count, by team size, or with a custom size per colour. Races of more than 12 racers use MKW100's team colours, HUD tinting and team results.
 - **Balloon battle**: past 12 players, with red/blue team sizes and your team picked on the battle team screen.
 - **Grand Prix**: past 12 racers through the award ceremony, with points scaled to the field and a GP rank.
@@ -13,7 +13,7 @@ A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races:
 - **Place change sound**: it plays all the time in a big race. F10 → Local VS → **Play a sound when your place changes** turns it off.
 - **200cc** in place of Mirror (the class button reads 200cc), with Pulsar's brake drifting, fast falling and cannon cap. A 200cc Grand Prix has Very Hard CPUs.
 - **Harder CPUs**: the CPU row on the rules page offers Hard, Very Hard and Impossible. F10 → Local VS has a CPU difficulty slider and the speed boost of Very Hard and Impossible (+40 and +80 by default).
-- Position icons 13th to 255th, a speedometer in the race HUD (Pulsar's, as Retro Rewind shows it), instant item boxes, scoring and item-distribution options for big fields, all characters/vehicles/cups unlocked, and optional 30 FPS rendering.
+- Position icons for every place past 12th, coloured by how far up the field you are, a speedometer in the race HUD (Pulsar's, as Retro Rewind shows it), instant item boxes, scoring and item-distribution options for big fields, all characters/vehicles/cups unlocked, and optional 30 FPS rendering.
 - **Several CPU cores** (F10 → Local VS, on by default): offline races of more than 12 racers update their karts on up to six cores, for a higher frame rate in big races (on an 8-core laptop 17% with 100 racers, 31% with 255; nothing up to 24). The race should come out the same. Not online, in team races, battles or split screen, or in the mods.
 - **Race recording** (off by default): F10 → Graphics → **Record races as video** saves every race as an MP4 file in `UserData/Recordings`. The video is smooth and at normal speed even when the race runs slower than that on your PC. See `docs/mkw100/race-recording.md`.
 - **Low-detail CPU racers** (F10 → Graphics, on by default): in races of more than 12 racers, CPUs use the game's split-screen models, for a higher frame rate. Never online.
@@ -145,17 +145,9 @@ A checkout can also build the base game with **PAL Gecko codes** you already hav
 
 Play with **Play-GeckoCodes.cmd**. It lives in `play-gecko\` with its own `UserData` and starts at 12 racers. The installer says which codes it built in, and why it left any out. Run it again after changing a list. It takes the checkout's one mod slot; `-NoGeckoCodes` turns it off. Which codes work and how to write a list: `docs/mkw100/gecko-codes.md`.
 
-## More than 255 racers (`racers-10k` branch)
+## More than 255 racers (experimental)
 
-Experimental, and separate from the version above: up to **10,240 racers**, plus new race options. It contains everything from the older `racers-1024` branch, so use this one.
-
-**Installing.** The requirements are the same as in [Installing on Windows](#installing-on-windows). Clone the branch into a folder of its own, so your normal MKW100 and its saves stay as they are:
-
-```powershell
-git clone -b racers-10k --recurse-submodules https://github.com/vinichenzo279-wq/mkw100 mkw100-10k
-```
-
-Then run **Install-MKW100.cmd** in `mkw100-10k`, and play with its **Play-MKW100.cmd** or **Start-Race.cmd**. Set the racer count in F10 → Local VS or in the start window. After raising it past what the game was started for, restart the game.
+Offline VS races can have up to **10,240 racers** in the normal version; you no longer need the `racers-10k` branch. Set the count in F10 → Local VS or in the window of **Start-Race.cmd** (the Racers row on the game's own rules page stops at 255). After raising it past what the game was started for, restart the game.
 
 **What to expect**
 
@@ -164,28 +156,32 @@ Then run **Install-MKW100.cmd** in `mkw100-10k`, and play with its **Play-MKW100
 | 1,024 | whole races and a Grand Prix | |
 | 2,048 | two races in a row from the menus | |
 | 4,096 | whole races | 5.3 GB with full graphics memory |
-| 10,240 | one whole 1-lap race (3 h 24 min); all 32 tracks load | about 5 GB with the memory saving |
+| 10,240 | whole 1-lap races (the last one took 59 minutes); all 32 tracks load | about 5 GB with the memory saving |
 
-- **Speed:** past 255 racers, races run in slow motion on most PCs. 1,024 ran at about 8 of 60 steps a second on the laptop used for testing, 10,240 at about one.
+- **Speed:** past 255 racers, races run in slow motion on most PCs. On the laptop used for testing, 1,024 ran at about 8 of 60 steps a second, 10,240 at about two.
 - **Memory:** a PC with 16 GB can run 10,240 with little else open. On PCs with less than 24 GB, the game saves graphics memory by itself past 2,048 racers (F10 → Local VS → Graphics memory).
-- **Not tested past 255:** online, split screen, the mod versions, and macOS and Linux builds.
+- **Crowds:** past 255 racers, karts stuck in a jam pass through each other until they move again.
+- **Not tested past 255:** online, split screen, and macOS and Linux builds. The mod versions stop at 255 racers or lower.
 
-**Only on this branch**
+More: `docs/mkw100/racers-1024.md`.
+
+## Race tools
+
+For offline races of any size:
 
 - **Start-Race.cmd**: a window to pick the track, character, vehicle, racers, laps, start place and driver, then start the race straight away.
-- **Race controls (F9)**: give yourself items during an offline race, look back, let the computer drive, or turn bumping off.
-- **Chaos options (F10 → Chaos)**: engine class up to 9999cc, kart sizes, gravity, handling, item rain, one item only and more, for offline VS, Grand Prix and battle. Extreme mixes can break a race.
-- **Race recording (F10 → Graphics, off by default, Windows only)**: saves each race as an MP4 at normal speed, even when the race itself ran slower.
+- **Race controls (F9)**: give yourself items during a race, look back, let the computer drive, or turn bumping off. **V** switches the camera between you, the leader, the biggest crowd and a TV view.
+- **Chaos options (F10 → Chaos)**: engine class up to 9999cc, kart sizes, gravity, handling, item rain, one item only and more, for VS, Grand Prix and battle. Extreme mixes can break a race.
 - **CPU racer draw distance (F10 → Graphics, off by default)**: leaves far CPU karts undrawn. 20,000 units made 1,024 racers about 8% faster.
-- **Crowds:** past 255 racers, karts stuck in a jam pass through each other until they move again.
 
-More: `docs/mkw100/race-studio.md`, `race-recording.md` and `racers-1024.md` on that branch.
+More: `docs/mkw100/race-studio.md`.
 
 ## Roadmap
 
-- **More than 255 racers in the main version.** 10,240 racers has finished a whole race on the [`racers-10k` branch](#more-than-255-racers-racers-10k-branch). Next are more whole races at big counts. Once stable, it is meant to land in the main version as an opt-in experimental setting.
 - **Real online play.** Online works in tests on one PC and on a local network. Next are races between players on different internet connections, friend room modes, and fixes from those tests.
-- **Frame rate at big counts.** The game thread is the limit. The `racers-10k` branch already skips collision checks between karts far from every camera, whose cost grows fastest with the racer count. Next is a test of spreading the karts over several processor cores.
+- **Frame rate at big counts.** The game thread is the limit. Karts are already updated on several processor cores. Next is spreading the work on their 3D models over the cores too.
+- **Save states.** Save a running offline race and go back to that moment.
+- **Easier installing.** One simple installer for every version, with updates. It will still build on your own PC from your own files.
 
 ## Development
 
