@@ -12,6 +12,7 @@
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
+#include "kart_workers.h"
 
 #include <cstdint>
 
@@ -22,6 +23,7 @@ constexpr uint32_t kRespawnPlayers = 12;  // pairs in the spread table
 } // namespace
 
 extern "C" void JGPT_GetPosition_8051896c(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): in the game's order
     const uint32_t player = ctx->gpr[5] & 0xFF;
     if (player != 0xFF && player >= kRespawnPlayers) {
         ctx->gpr[5] = player % kRespawnPlayers;

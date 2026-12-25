@@ -21,6 +21,7 @@
 //   into that holder each frame, and ControllerHolder::Update (0x80521198) skips the AI's update.
 // Every client does the same with the same states on the same frame, so the race stays identical.
 
+#include "kart_workers.h"
 #include "netplay_protocol.h"
 
 #include "netplay.h"
@@ -2122,6 +2123,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80555578, Netplay_RandomNext_80555578, "Netplay_Ran
 // 12 karts the entry continues the table, (karts - 1) / 2: every game the same.
 extern "C" void Netplay_KillerActivate_8059b7b8(CpuContext* ctx) {
     const uint32_t killer = ctx->gpr[3];
+    KartWorkers::WaitForEarlier();  // the item choice asks every kart for its Bullet Bill
     MKW_GUEST_NEXT(8059B7B8)(ctx);
     if (!g_netplayRequested || !NetplayGuestRam(killer)) return;
     const uint32_t manager = Memory::Read32(0x809C18F8);  // Kart::Manager
@@ -2148,6 +2150,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8059B7B8, Netplay_KillerActivate_8059b7b8, "Netplay
 
 void NetplayVotePick(CpuContext* ctx, uint32_t voters);  // netplay_wfc.cpp
 extern "C" void Netplay_RandomNextLimited_805555cc(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): in the game's order
     const uint32_t self = ctx->gpr[3], limit = ctx->gpr[4], lr = uint32_t(ctx->lr);
     if (NetplayPresentationDraw(lr)) {
         ctx->gpr[3] = limit ? uint32_t((uint64_t(NetplayPresentationRandom()) * limit) >> 32) : 0;

@@ -1753,3 +1753,352 @@
 0x8183FE68  0  index  1  0x818A62FC  0x82D81000  profile=retro-rewind build=bc19e619  # lbzx fallback item flag (sUsedFallbackItem) (6.14.0 0x8183FB00)
 0x8183FE98  0  index  1  0x818A62FC  0x82D81000  profile=retro-rewind build=bc19e619  # stbx fallback item flag (sUsedFallbackItem) (6.14.0 0x8183FB30)
 0x81840700  0  index  1  0x818A62FC  0x82D81000  profile=retro-rewind build=bc19e619  # lbzx fallback item flag (sUsedFallbackItem) (6.14.0 0x81840398)
+# scratch: what the karts' update code keeps at a fixed address between two calls (runtime/src/hle/kart_loops.cpp).
+0x80537D88  0  scratch  0  0x0  # 809C2F44 80537CD4 0x80537cd4
+0x80537E04  0  scratch  0  0x0  # 809C2F44 80537CD4 0x80537cd4
+0x8056E7C4  0  scratch  0  0x0  # 809C3BDC 8056E764 Kart::Collision::ProcessVehicleBodyCollision
+0x8056E808  0  scratch  0  0x0  # 809C3BDC 8056E764 Kart::Collision::ProcessVehicleBodyCollision
+0x8056E898  0  scratch  0  0x0  # 809C3BDC 8056E764 Kart::Collision::ProcessVehicleBodyCollision
+0x8056E98C  0  scratch  0  0x0  # 809C3BDC 8056E930 Kart::Collision::ProcessMovingRoad
+0x8056EA8C  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056EACC  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056EADC  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056EB10  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056EB38  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056EB68  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056EB74  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056EC10  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056ED40  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056EDD0  0  scratch  0  0x0  # 809C3BDC 8056EA04 Kart::Collision::ProcessFloor
+0x8056F1E0  0  scratch  0  0x0  # 809C3BDC 8056F184 after Kart::Collision::ProcessFloor
+0x8056F224  0  scratch  0  0x0  # 809C3BDC 8056F184 after Kart::Collision::ProcessFloor
+0x8056F3A0  0  scratch  0  0x0  # 809C2F44 8056F26C 0x8056f26c
+0x8056F4D4  0  scratch  0  0x0  # 809C3BDC 8056F490 after Kart::Collision::ProcessFloor
+0x8056F564  0  scratch  0  0x0  # 809C3BDC 8056F510 Kart::Collision::ProcessTriggers
+0x8056F618  0  scratch  0  0x0  # 809C3BDC 8056F510 Kart::Collision::ProcessTriggers
+0x8056F66C  0  scratch  0  0x0  # 809C3BDC 8056F510 Kart::Collision::ProcessTriggers
+0x8056F690  0  scratch  0  0x0  # 809C3BDC 8056F510 Kart::Collision::ProcessTriggers
+0x8056F790  0  scratch  0  0x0  # 809C3BDC 8056F73C after Kart::Collision::ProcessTriggers
+0x8057152C  0  scratch  0  0x0  # 809C3BDC 80571484 after Kart::Movement::vf_0x30
+0x80571580  0  scratch  0  0x0  # 809C3BDC 80571570 after Kart::Movement::vf_0x30
+0x805715A4  0  scratch  0  0x0  # 809C3BDC 805715A0 after Kart::Movement::vf_0x30
+0x8057181C  0  scratch  0  0x0  # 809C2F44 80571634 Kart::Collision::CheckTriggersAndOOB
+0x80571AB8  0  scratch  0  0x0  # 809C2F44 805718D4 0x805718d4
+0x80571B2C  0  scratch  0  0x0  # 809C3BDC 805718D4 after Kart::Collision::CheckTriggersAndOOB
+0x80571BB0  0  scratch  0  0x0  # 809C2F44 805718D4 0x805718d4
+0x80571C04  0  scratch  0  0x0  # 809C3BDC 805718D4 after Kart::Collision::CheckTriggersAndOOB
+0x80571CB4  0  scratch  0  0x0  # 809C2F44 80571C5C 0x80571c5c
+0x80571DF4  0  scratch  0  0x0  # 809C3BDC 80571D98 after Kart::Collision::CheckTriggersAndOOB
+0x80571E20  0  scratch  0  0x0  # 809C3BDC 80571D98 after Kart::Collision::CheckTriggersAndOOB
+0x80571EB0  0  scratch  0  0x0  # 809C3BDC 80571D98 after Kart::Collision::CheckTriggersAndOOB
+0x80571F4C  0  scratch  0  0x0  # 809C18D8 80571F10 Kart::Collision::CheckObjectCollision
+0x80572018  0  scratch  0  0x0  # 809C4330 80571F10 Kart::Collision::CheckObjectCollision
+0x805720C8  0  scratch  0  0x0  # 809C4330 80571F10 Kart::Collision::CheckObjectCollision
+0x8057214C  0  scratch  0  0x0  # 809C4330 80571F10 Kart::Collision::CheckObjectCollision
+0x805722D0  0  scratch  0  0x0  # 809C4330 80571F10 Kart::Collision::CheckObjectCollision
+0x805723F0  0  scratch  0  0x0  # 809C4330 80571F10 Kart::Collision::CheckObjectCollision
+0x80583D64  0  scratch  0  0x0  # 809C2F44 80583B88 Kart::Movement::UpdateStickyRoad
+0x80584014  0  scratch  0  0x0  # 809C2F44 80583F2C 0x80583f2c
+0x805840EC  0  scratch  0  0x0  # 809C2F44 80584044 Kart::Movement::SetInitialPhysicsValues
+0x80584494  0  scratch  0  0x0  # 809C2F44 80584334 Kart::Movement::DoRespawn
+0x805844DC  0  scratch  0  0x0  # 809C3BDC 80584334 Kart::Movement::DoRespawn
+0x8058469C  0  scratch  0  0x0  # 809C2F44 80584648 0x80584648
+0x80584704  0  scratch  0  0x0  # 809C3BDC 80584648 after Kart::Movement::DoRespawn
+0x80584890  0  scratch  0  0x0  # 809C2F44 8058492C thunk_0x8058473c
+0x805848E4  0  scratch  0  0x0  # 809C3BDC 8058492C thunk_0x8058473c
+0x8058623C  0  scratch  0  0x0  # 809C2F44 805860BC 0x805860bc
+0x805862BC  0  scratch  0  0x0  # 809C3BDC 805860BC after Kart::Movement::ActivateBullet
+0x80586354  0  scratch  0  0x0  # 809C3BDC 805860BC after Kart::Movement::ActivateBullet
+0x8058B628  0  scratch  0  0x0  # 809C2F44 8058B494 0x8058b494
+0x8059717C  0  scratch  0  0x0  # 809C2F44 80596CFC Kart::Player::ApplyPhysics
+0x8059DA18  0  scratch  0  0x0  # 809C2F44 8059D97C 0x8059d97c
+0x8059DE14  0  scratch  0  0x0  # 809C2F44 8059DCDC 0x8059dcdc
+0x805A5890  0  scratch  0  0x0  # 809C2F44 805A57CC 0x805a57cc
+0x805A5B98  0  scratch  0  0x0  # 809C2F44 805A57CC 0x805a57cc
+0x805A5BB8  0  scratch  0  0x0  # 809C2F44 805A57CC 0x805a57cc
+0x805A5E7C  0  scratch  0  0x0  # 809C2F44 805A5D70 RaceCamera::vf_0x50
+0x805A7918  0  scratch  0  0x0  # 809C2F44 805A7820 0x805a7820
+0x805AADB8  0  scratch  0  0x0  # 809C2F44 805AAD08 0x805aad08
+0x805B688C  0  scratch  0  0x0  # 809C2F44 805B6724 Kart::Collision::UpdateCollisionsInner
+0x805B68C4  0  scratch  0  0x0  # 809C2F44 805B6724 Kart::Collision::UpdateCollisionsInner
+0x805B691C  0  scratch  0  0x0  # 809C3BDC 805B6724 Kart::Collision::UpdateCollisionsInner
+0x805B6FC8  0  scratch  0  0x0  # 809C2F44 805B6F4C Kart::Collision::UpdateWheelCollision
+0x805B700C  0  scratch  0  0x0  # 809C2F44 805B6F4C Kart::Collision::UpdateWheelCollision
+0x805B71E4  0  scratch  0  0x0  # 809C3BDC 805B6F4C Kart::Collision::UpdateWheelCollision
+0x8067FF98  0  scratch  0  0x0  # 809C3BDC 8067FE88 Objects::FlamePole::IsCollidingNoTriangleCheckImpl
+0x80680018  0  scratch  0  0x0  # 809C3BDC 8067FE88 Objects::FlamePole::IsCollidingNoTriangleCheckImpl
+0x80680328  0  scratch  0  0x0  # 809C3BDC 80680218 after Objects::FlamePole::IsCollidingNoTriangleCheckImpl
+0x806803A8  0  scratch  0  0x0  # 809C3BDC 80680218 after Objects::FlamePole::IsCollidingNoTriangleCheckImpl
+0x80687BBC  0  scratch  0  0x0  # 809C3BDC 80687A2C after ObjectKCL::InitCollision
+0x80687C20  0  scratch  0  0x0  # 809C3BDC 80687A2C after ObjectKCL::InitCollision
+0x806AB708  0  scratch  0  0x0  # 809C3BDC 806AB6B0 after Effects::Player::UpdateNiseBoxBiriEffect
+0x806AB790  0  scratch  0  0x0  # 809C3BDC 806AB6B0 after Effects::Player::UpdateNiseBoxBiriEffect
+0x806AB7D4  0  scratch  0  0x0  # 809C3BDC 806AB6B0 after Effects::Player::UpdateNiseBoxBiriEffect
+0x806AB7F8  0  scratch  0  0x0  # 809C3BDC 806AB6B0 after Effects::Player::UpdateNiseBoxBiriEffect
+0x806AB930  0  scratch  0  0x0  # 809C3BDC 806AB8A0 Effects::Player::TriggerPochaEffect
+0x806AB954  0  scratch  0  0x0  # 809C3BDC 806AB8A0 Effects::Player::TriggerPochaEffect
+0x806AB988  0  scratch  0  0x0  # 809C3BDC 806AB8A0 Effects::Player::TriggerPochaEffect
+0x806ABA0C  0  scratch  0  0x0  # 809C3BDC 806AB8A0 Effects::Player::TriggerPochaEffect
+0x806ABA28  0  scratch  0  0x0  # 809C3BDC 806AB8A0 Effects::Player::TriggerPochaEffect
+0x806ABAA8  0  scratch  0  0x0  # 809C3BDC 806AB8A0 Effects::Player::TriggerPochaEffect
+0x806AC4B0  0  scratch  0  0x0  # 809C2F44 806AC400 0x806ac400
+0x806BC8F8  0  scratch  0  0x0  # 809C2F44 806BC87C Objects::CowBase::vf_0xf0
+0x806BCC58  0  scratch  0  0x0  # 809C2F44 806BCBA4 0x806bcba4
+0x806C1F70  0  scratch  0  0x0  # 809C2F44 806C1E90 Objects::FireSnake::vf_0x114
+0x806C2328  0  scratch  0  0x0  # 809C2F44 806C2254 Objects::FireSnake::vf_0x124
+0x806C3310  0  scratch  0  0x0  # 809C2F44 806C31F0 Objects::FireSnake_v::OnCycleStart2
+0x806C34A4  0  scratch  0  0x0  # 809C2F44 806C33C4 Objects::FireSnake_v::vf_0x114
+0x806C7390  0  scratch  0  0x0  # 809C2F44 806C72B8 0x806c72b8
+0x806C7580  0  scratch  0  0x0  # 809C2F44 806C72B8 0x806c72b8
+0x806CF5A8  0  scratch  0  0x0  # 809C2F44 806CF4D0 obj_heyho_move_update
+0x806CF7B4  0  scratch  0  0x0  # 809C2F44 806CF72C obj_heyho_jump_update
+0x806DCBFC  0  scratch  0  0x0  # 809C2F44 806DCB58 0x806dcb58
+0x806E0FC8  0  scratch  0  0x0  # 809C2F44 806E1894 0x806e1894
+0x806E5B18  0  scratch  0  0x0  # 809C2F44 806E5A8C 0x806e5a8c
+0x806E5C44  0  scratch  0  0x0  # 809C3BDC 806E5A8C after Objects::Wanwan::OnItemCollision
+0x806E7788  0  scratch  0  0x0  # 809C2F44 806E7638 0x806e7638
+0x806EA830  0  scratch  0  0x0  # 809C2F44 806EA784 0x806ea784
+0x806EA964  0  scratch  0  0x0  # 809C3BDC 806EA784 after Objects::HwanwanBall::OnItemCollision
+0x806EA9A0  0  scratch  0  0x0  # 809C3BDC 806EA784 after Objects::HwanwanBall::OnItemCollision
+0x806ECD70  0  scratch  0  0x0  # 809C2F44 806ECCC0 Route::FillNormals
+0x806ECEC4  0  scratch  0  0x0  # 809C2F44 806ECE5C Route::FillBLIGHTIndexes
+0x806ECF1C  0  scratch  0  0x0  # 809C3BDC 806ECE5C Route::FillBLIGHTIndexes
+0x806F1748  0  scratch  0  0x0  # 809C2F44 806F16EC 0x806f16ec
+0x806F2AFC  0  scratch  0  0x0  # 809C2F44 806F2A38 0x806f2a38
+0x806F2D50  0  scratch  0  0x0  # 809C3BDC 806F2A38 after RouteHolder::GetRouteById
+0x8071FCD4  0  scratch  0  0x0  # 809C2F44 8071FC80 0x8071fc80
+0x807222EC  0  scratch  0  0x0  # 809C2F44 807221C4 Lakitu::Player::Update
+0x80722358  0  scratch  0  0x0  # 809C3BDC 807221C4 Lakitu::Player::Update
+0x8072333C  0  scratch  0  0x0  # 809C2F44 807232E4 0x807232e4
+0x80723394  0  scratch  0  0x0  # 809C3BDC 807232E4 after Lakitu::Player::MapToWorldSpace
+0x80724558  0  scratch  0  0x0  # 809C2F44 80724430 Lakitu::Player::UpdateRespawn
+0x807245AC  0  scratch  0  0x0  # 809C3BDC 80724430 Lakitu::Player::UpdateRespawn
+0x807477F8  0  scratch  0  0x0  # 809C2F44 80747788 0x80747788
+0x8074A9C8  0  scratch  0  0x0  # 809C2F44 8074A8AC Objects::Poihana::UpdateToppleNoBury
+0x80751CD4  0  scratch  0  0x0  # 809C2F44 80751CAC 0x80751cac
+0x80752B9C  0  scratch  0  0x0  # 809C2F44 80752B74 0x80752b74
+0x80755B64  0  scratch  0  0x0  # 809C2F44 80755AD8 0x80755ad8
+0x8075A624  0  scratch  0  0x0  # 809C2F44 8075A59C 0x8075a59c
+0x8075BE28  0  scratch  0  0x0  # 809C2F44 8075BDB4 0x8075bdb4
+0x8075BE3C  0  scratch  0  0x0  # 809C2F44 8075BDB4 0x8075bdb4
+0x8075C344  0  scratch  0  0x0  # 809C2F44 8075C2BC 0x8075c2bc
+0x8075F05C  0  scratch  0  0x0  # 809C2F44 80763A00 0x80763a00
+0x8075F7F0  0  scratch  0  0x0  # 809C2F44 8075F76C 0x8075f76c
+0x8076A438  0  scratch  0  0x0  # 809C2F44 8076A3B0 0x8076a3b0
+0x8076FAFC  0  scratch  0  0x0  # 809C2F44 8076FA60 0x8076fa60
+0x807716AC  0  scratch  0  0x0  # 809C2F44 80771624 0x80771624
+0x80777714  0  scratch  0  0x0  # 809C2F44 8077763C 0x8077763c
+0x80777D9C  0  scratch  0  0x0  # 809C2F44 80777D10 Objects::Press::UpdateColliding
+0x80778A44  0  scratch  0  0x0  # 809C2F44 807789BC 0x807789bc
+0x80779488  0  scratch  0  0x0  # 809C2F44 80779400 0x80779400
+0x8077A954  0  scratch  0  0x0  # 809C2F44 8077A8B8 0x8077a8b8
+0x8077C874  0  scratch  0  0x0  # 809C2F44 8077C7F0 0x8077c7f0
+0x8077CBFC  0  scratch  0  0x0  # 809C2F44 8077CBB4 0x8077cbb4
+0x8077E864  0  scratch  0  0x0  # 809C2F44 8077E7E0 Objects::Woodbox::UpdateRespawnImpl
+0x8078E008  0  scratch  0  0x0  # 809C2F44 8078DFE8 CourseMgr::CreateInstance
+0x8078E060  0  scratch  0  0x0  # 809C3C10 8078DFE8 CourseMgr::CreateInstance
+0x8078E100  0  scratch  0  0x0  # 809C2F44 8078DFE8 CourseMgr::CreateInstance
+0x8078E138  0  scratch  0  0x0  # 809C2F44 8078E124 CourseMgr::DestroyInstance
+0x8078E198  0  scratch  0  0x0  # 809C2F44 8078E124 CourseMgr::DestroyInstance
+0x8078E398  0  scratch  0  0x0  # 809C3C10 8078E33C after CourseMgr::LoadModels
+0x8078E53C  0  scratch  0  0x0  # 809C3C10 8078E4F0 CourseMgr::UpdateKCL
+0x8078E938  0  scratch  0  0x0  # 809C3C10 8078E8F0 after CourseMgr::UpdateKCL
+0x8078E9AC  0  scratch  0  0x0  # 809C3C10 8078E8F0 after CourseMgr::UpdateKCL
+0x8078EA70  0  scratch  0  0x0  # 809C3C10 8078E8F0 after CourseMgr::UpdateKCL
+0x8078EAC8  0  scratch  0  0x0  # 809C3C10 8078EA98 after CourseMgr::UpdateKCL
+0x8078EB48  0  scratch  0  0x0  # 809C3C10 8078EB00 after CourseMgr::UpdateKCL
+0x8078EBBC  0  scratch  0  0x0  # 809C3C10 8078EB00 after CourseMgr::UpdateKCL
+0x8078EC80  0  scratch  0  0x0  # 809C3C10 8078EB00 after CourseMgr::UpdateKCL
+0x8078ECF0  0  scratch  0  0x0  # 809C3C10 8078ECA8 after CourseMgr::UpdateKCL
+0x8078EDC8  0  scratch  0  0x0  # 809C3C10 8078ECA8 after CourseMgr::UpdateKCL
+0x8078EE08  0  scratch  0  0x0  # 809C3C10 8078ECA8 after CourseMgr::UpdateKCL
+0x8078EECC  0  scratch  0  0x0  # 809C3C10 8078ECA8 after CourseMgr::UpdateKCL
+0x8078EF3C  0  scratch  0  0x0  # 809C3C10 8078EEF4 after CourseMgr::UpdateKCL
+0x8078F014  0  scratch  0  0x0  # 809C3C10 8078EEF4 after CourseMgr::UpdateKCL
+0x8078F054  0  scratch  0  0x0  # 809C3C10 8078EEF4 after CourseMgr::UpdateKCL
+0x8078F118  0  scratch  0  0x0  # 809C3C10 8078EEF4 after CourseMgr::UpdateKCL
+0x8078F198  0  scratch  0  0x0  # 809C3C10 8078F140 CourseMgr::IsCollidingNoTerrainInfoNoTriangleCheck
+0x8078F218  0  scratch  0  0x0  # 809C3C10 8078F140 CourseMgr::IsCollidingNoTerrainInfoNoTriangleCheck
+0x8078F2F0  0  scratch  0  0x0  # 809C3C10 8078F140 CourseMgr::IsCollidingNoTerrainInfoNoTriangleCheck
+0x8078F378  0  scratch  0  0x0  # 809C3C10 8078F320 CourseMgr::IsCollidingAddEntryNoTerrainInfoNoTriangleCheck
+0x8078F3F8  0  scratch  0  0x0  # 809C3C10 8078F320 CourseMgr::IsCollidingAddEntryNoTerrainInfoNoTriangleCheck
+0x8078F4D0  0  scratch  0  0x0  # 809C3C10 8078F320 CourseMgr::IsCollidingAddEntryNoTerrainInfoNoTriangleCheck
+0x8078F558  0  scratch  0  0x0  # 809C3C10 8078F500 CourseMgr::IsColliding
+0x8078F630  0  scratch  0  0x0  # 809C3C10 8078F500 CourseMgr::IsColliding
+0x8078F67C  0  scratch  0  0x0  # 809C3C10 8078F500 CourseMgr::IsColliding
+0x8078F754  0  scratch  0  0x0  # 809C3C10 8078F500 CourseMgr::IsColliding
+0x8078F7DC  0  scratch  0  0x0  # 809C3C10 8078F784 CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078F8B4  0  scratch  0  0x0  # 809C3C10 8078F784 CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078F900  0  scratch  0  0x0  # 809C3C10 8078F784 CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078F9D8  0  scratch  0  0x0  # 809C3C10 8078F784 CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FA50  0  scratch  0  0x0  # 809C3C10 8078FA08 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FAC4  0  scratch  0  0x0  # 809C3C10 8078FA08 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FB88  0  scratch  0  0x0  # 809C3C10 8078FA08 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FBF8  0  scratch  0  0x0  # 809C3C10 8078FBB0 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FC6C  0  scratch  0  0x0  # 809C3C10 8078FBB0 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FD30  0  scratch  0  0x0  # 809C3C10 8078FBB0 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FDA0  0  scratch  0  0x0  # 809C3C10 8078FD58 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FE78  0  scratch  0  0x0  # 809C3C10 8078FD58 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FEB8  0  scratch  0  0x0  # 809C3C10 8078FD58 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FF7C  0  scratch  0  0x0  # 809C3C10 8078FD58 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x8078FFEC  0  scratch  0  0x0  # 809C3C10 8078FFA4 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x807900C4  0  scratch  0  0x0  # 809C3C10 8078FFA4 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x80790104  0  scratch  0  0x0  # 809C3C10 8078FFA4 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x807901C8  0  scratch  0  0x0  # 809C3C10 8078FFA4 after CourseMgr::IsCollidingAddEntryNoTriangleCheck
+0x80790248  0  scratch  0  0x0  # 809C3C10 807901F0 CourseMgr::IsCollidingNoTerrainInfo
+0x807902BC  0  scratch  0  0x0  # 809C3C10 807901F0 CourseMgr::IsCollidingNoTerrainInfo
+0x8079038C  0  scratch  0  0x0  # 809C3C10 807901F0 CourseMgr::IsCollidingNoTerrainInfo
+0x80790414  0  scratch  0  0x0  # 809C3C10 807903BC CourseMgr::IsCollidingAddEntryNoTerrainInfo
+0x80790488  0  scratch  0  0x0  # 809C3C10 807903BC CourseMgr::IsCollidingAddEntryNoTerrainInfo
+0x80790558  0  scratch  0  0x0  # 809C3C10 807903BC CourseMgr::IsCollidingAddEntryNoTerrainInfo
+0x807905E0  0  scratch  0  0x0  # 809C3C10 80790588 after CourseMgr::IsCollidingAddEntryNoTerrainInfo
+0x807906B8  0  scratch  0  0x0  # 809C3C10 80790588 after CourseMgr::IsCollidingAddEntryNoTerrainInfo
+0x807906F8  0  scratch  0  0x0  # 809C3C10 80790588 after CourseMgr::IsCollidingAddEntryNoTerrainInfo
+0x807907C8  0  scratch  0  0x0  # 809C3C10 80790588 after CourseMgr::IsCollidingAddEntryNoTerrainInfo
+0x80790850  0  scratch  0  0x0  # 809C3C10 807907F8 CourseMgr::IsCollidingAddEntry
+0x80790928  0  scratch  0  0x0  # 809C3C10 807907F8 CourseMgr::IsCollidingAddEntry
+0x80790968  0  scratch  0  0x0  # 809C3C10 807907F8 CourseMgr::IsCollidingAddEntry
+0x80790A38  0  scratch  0  0x0  # 809C3C10 807907F8 CourseMgr::IsCollidingAddEntry
+0x80792954  0  scratch  0  0x0  # 809C2F44 80792618 0x80792618
+0x80793C50  0  scratch  0  0x0  # 809C2F44 8079356C Item::PlayerObj::TripleTrailUpdate
+0x8079446C  0  scratch  0  0x0  # 809C2F44 807941F0 Item::PlayerObj::SpinCalc
+0x80795518  0  scratch  0  0x0  # 809C2F44 807954D8 0x807954d8
+0x8079F690  0  scratch  0  0x0  # 809C3BE0 8079EFEC Item::Obj::Update
+0x8079F6C4  0  scratch  0  0x0  # 809C3BDC 8079EFEC Item::Obj::Update
+0x8079F6EC  0  scratch  0  0x0  # 809C3BE0 8079EFEC Item::Obj::Update
+0x8079F720  0  scratch  0  0x0  # 809C3BDC 8079EFEC Item::Obj::Update
+0x807A23D0  0  scratch  0  0x0  # 809C2F44 807A234C 0x807a234c
+0x807A73F4  0  scratch  0  0x0  # 809C2F44 807A7350 0x807a7350
+0x807A7698  0  scratch  0  0x0  # 809C3BDC 807A7350 after Item::Obj::DisappearDueToExcess
+0x807AE0C8  0  scratch  0  0x0  # 809C2F44 807ADFA4 0x807adfa4
+0x807B36D4  0  scratch  0  0x0  # 809C2F44 807B2F54 0x807b2f54
+0x807B3760  0  scratch  0  0x0  # 809C3BDC 807B2F54 after __sinit_ItemObjPow_cpp
+0x807B4384  0  scratch  0  0x0  # 809C2F44 807B43DC 0x807b43dc
+0x807B4EE0  0  scratch  0  0x0  # 809C2F44 807B4D2C 0x807b4d2c
+0x807B4FAC  0  scratch  0  0x0  # 809C3BDC 807B4D2C after Item::ObjKouraTogezo::AcquireTarget
+0x807B5568  0  scratch  0  0x0  # 809C2F44 807B54F4 0x807b54f4
+0x807B5624  0  scratch  0  0x0  # 809C3BDC 807B54F4 after Item::ObjKouraTogezo::AcquireTarget
+0x807B5670  0  scratch  0  0x0  # 809C2F44 807B54F4 0x807b54f4
+0x807B6CC0  0  scratch  0  0x0  # 809C2F44 807B6BFC KouraGreen_07b6bfc_
+0x807B75FC  0  scratch  0  0x0  # 809C2F44 807B7570 0x807b7570
+0x807B78C0  0  scratch  0  0x0  # 809C3BDC 807B7570 after Item::ObjThrowable::SetInitialPositionImpl
+0x807BD974  0  scratch  0  0x0  # 809C38D8 807BD96C KCLTypeHolder::FindClosestCollisionEntry
+0x807BD9F0  0  scratch  0  0x0  # 809C38D8 807BD9E8 after KCLTypeHolder::FindClosestCollisionEntry
+0x807BDA88  0  scratch  0  0x0  # 809C38D8 807BDA7C KCLTypeHolder::Reset
+0x807BDAAC  0  scratch  0  0x0  # 809C3BD8 807BDA9C KCLTypeHolder::ApplyFlagAndRegisterEntry
+0x807BDAC8  0  scratch  0  0x0  # 809C38D8 807BDA9C KCLTypeHolder::ApplyFlagAndRegisterEntry
+0x807BDAE0  0  scratch  0  0x0  # 809C3BD8 807BDA9C KCLTypeHolder::ApplyFlagAndRegisterEntry
+0x807BDAF0  0  scratch  0  0x0  # 809C3BD8 807BDAE8 after KCLTypeHolder::ApplyFlagAndRegisterEntry
+0x807BDB00  0  scratch  0  0x0  # 809C38D8 807BDAE8 after KCLTypeHolder::ApplyFlagAndRegisterEntry
+0x807BDB30  0  scratch  0  0x0  # 809C3BD8 807BDB28 KCLTypeHolder::ReplaceBLIGHTIndex
+0x807BDB38  0  scratch  0  0x0  # 809C38D8 807BDB28 KCLTypeHolder::ReplaceBLIGHTIndex
+0x807BDB64  0  scratch  0  0x0  # 809C3BD8 807BDB5C KCLTypeHolder::ReplaceKCLVariant
+0x807BDB6C  0  scratch  0  0x0  # 809C38D8 807BDB5C KCLTypeHolder::ReplaceKCLVariant
+0x807BDB98  0  scratch  0  0x0  # 809C3BD8 807BDB90 KCLTypeHolder::ReplaceWheelDepth
+0x807BDBA0  0  scratch  0  0x0  # 809C38D8 807BDB90 KCLTypeHolder::ReplaceWheelDepth
+0x807BDBCC  0  scratch  0  0x0  # 809C3BD8 807BDBC4 KCLTypeHolder::ReplaceTrickableBit
+0x807BDBD4  0  scratch  0  0x0  # 809C38D8 807BDBC4 KCLTypeHolder::ReplaceTrickableBit
+0x807BDC00  0  scratch  0  0x0  # 809C3BD8 807BDBF8 KCLTypeHolder::ReplaceRejectBit
+0x807BDC08  0  scratch  0  0x0  # 809C38D8 807BDBF8 KCLTypeHolder::ReplaceRejectBit
+0x807BDC34  0  scratch  0  0x0  # 809C3BD8 807BDC2C KCLTypeHolder::ReplaceSoftBit
+0x807BDC38  0  scratch  0  0x0  # 809C38D8 807BDC2C KCLTypeHolder::ReplaceSoftBit
+0x807C4E0C  0  scratch  0  0x0  # 809C3C10 807C4DC8 ObjectKCLController::Update
+0x807C5110  0  scratch  0  0x0  # 809C3C10 807C506C after ObjectKCLController::Update
+0x807C51F4  0  scratch  0  0x0  # 809C3C10 807C506C after ObjectKCLController::Update
+0x807C52D8  0  scratch  0  0x0  # 809C3C10 807C522C after ObjectKCLController::Update
+0x807C536C  0  scratch  0  0x0  # 809C3C10 807C522C after ObjectKCLController::Update
+0x807C5450  0  scratch  0  0x0  # 809C3C10 807C53A4 after ObjectKCLController::Update
+0x807C54E4  0  scratch  0  0x0  # 809C3C10 807C53A4 after ObjectKCLController::Update
+0x807C55CC  0  scratch  0  0x0  # 809C3C10 807C551C ObjectKCLController::CalcCollisionNoTerrainInfoNoTriangleCheck
+0x807C56B4  0  scratch  0  0x0  # 809C3C10 807C551C ObjectKCLController::CalcCollisionNoTerrainInfoNoTriangleCheck
+0x807C57A8  0  scratch  0  0x0  # 809C3C10 807C56F8 ObjectKCLController::CalcCollisionAddEntryNoTerrainInfoNoTriangleCheck
+0x807C5890  0  scratch  0  0x0  # 809C3C10 807C56F8 ObjectKCLController::CalcCollisionAddEntryNoTerrainInfoNoTriangleCheck
+0x807C598C  0  scratch  0  0x0  # 809C3C10 807C58D4 ObjectKCLController::CalcCollision
+0x807C5A24  0  scratch  0  0x0  # 809C3C10 807C58D4 ObjectKCLController::CalcCollision
+0x807C5B20  0  scratch  0  0x0  # 809C3C10 807C5A68 ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C5BB8  0  scratch  0  0x0  # 809C3C10 807C5A68 ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C5CB8  0  scratch  0  0x0  # 809C3C10 807C5BFC after ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C5D9C  0  scratch  0  0x0  # 809C3C10 807C5BFC after ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C5E90  0  scratch  0  0x0  # 809C3C10 807C5DD4 after ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C5F74  0  scratch  0  0x0  # 809C3C10 807C5DD4 after ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C6070  0  scratch  0  0x0  # 809C3C10 807C5FAC after ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C6104  0  scratch  0  0x0  # 809C3C10 807C5FAC after ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C6200  0  scratch  0  0x0  # 809C3C10 807C613C after ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C6294  0  scratch  0  0x0  # 809C3C10 807C613C after ObjectKCLController::CalcCollisionAddEntryNoTriangleCheck
+0x807C6394  0  scratch  0  0x0  # 809C3C10 807C62CC ObjectKCLController::CalcCollisionNoTerrainInfo
+0x807C647C  0  scratch  0  0x0  # 809C3C10 807C62CC ObjectKCLController::CalcCollisionNoTerrainInfo
+0x807C6588  0  scratch  0  0x0  # 809C3C10 807C64C0 ObjectKCLController::CalcCollisionAddEntryNoTerrainInfo
+0x807C6670  0  scratch  0  0x0  # 809C3C10 807C64C0 ObjectKCLController::CalcCollisionAddEntryNoTerrainInfo
+0x807C6784  0  scratch  0  0x0  # 809C3C10 807C66B4 after ObjectKCLController::CalcCollisionAddEntryNoTerrainInfo
+0x807C681C  0  scratch  0  0x0  # 809C3C10 807C66B4 after ObjectKCLController::CalcCollisionAddEntryNoTerrainInfo
+0x807C6930  0  scratch  0  0x0  # 809C3C10 807C6860 ObjectKCLController::CalcCollisionAddEntry
+0x807C69C8  0  scratch  0  0x0  # 809C3C10 807C6860 ObjectKCLController::CalcCollisionAddEntry
+0x807D71F4  0  scratch  0  0x0  # 809C2F44 807D710C 0x807d710c
+0x807FC450  0  scratch  0  0x0  # 809C3BDC 807FC294 Objects::Belt::vf_0x120
+0x807FC488  0  scratch  0  0x0  # 809C3BDC 807FC294 Objects::Belt::vf_0x120
+0x807FC4BC  0  scratch  0  0x0  # 809C3BDC 807FC294 Objects::Belt::vf_0x120
+0x807FC534  0  scratch  0  0x0  # 809C3BDC 807FC294 Objects::Belt::vf_0x120
+0x807FC544  0  scratch  0  0x0  # 809C3BDC 807FC294 Objects::Belt::vf_0x120
+0x807FE1C0  0  scratch  0  0x0  # 809C3BDC 807FE03C after Objects::Belt::GetScnObjDrawOptionsIdx
+0x807FE22C  0  scratch  0  0x0  # 809C3BDC 807FE03C after Objects::Belt::GetScnObjDrawOptionsIdx
+0x80801404  0  scratch  0  0x0  # 809C3BDC 808011CC after Objects::Crane::__dt
+0x80801478  0  scratch  0  0x0  # 809C3BDC 808011CC after Objects::Crane::__dt
+0x808016E4  0  scratch  0  0x0  # 809C3BDC 808014AC after Objects::Crane::__dt
+0x80801758  0  scratch  0  0x0  # 809C3BDC 808014AC after Objects::Crane::__dt
+0x8080E544  0  scratch  0  0x0  # 809C2F44 8080E0E8 0x8080e0e8
+0x8081342C  0  scratch  0  0x0  # 809C3BDC 808131F8 after obj_quicksand::__ct
+0x8081391C  0  scratch  0  0x0  # 809C3BDC 808136EC after obj_quicksand::__ct
+0x80819C1C  0  scratch  0  0x0  # 809C3BDC 808199A8 Objects::VolcanoPiece::IsCollidingAddEntryNoTriangleCheckImpl
+0x8081A014  0  scratch  0  0x0  # 809C3BDC 80819DA0 Objects::VolcanoPiece::IsCollidingImpl
+0x8081B0CC  0  scratch  0  0x0  # 809C3BDC 8081AFB4 ObjectExternKCL::IsCollidingAddEntryNoTriangleCheckImpl
+0x8081B284  0  scratch  0  0x0  # 809C3BDC 8081B16C ObjectExternKCL::IsCollidingImpl
+0x8081E22C  0  scratch  0  0x0  # 809C4330 8081E170 KartObjectCollision::Update
+0x8081FDA4  0  scratch  0  0x0  # 809C2F44 8081FD10 Object::LoadGraphics
+0x80829324  0  scratch  0  0x0  # 809C2F44 80829280 Objects::S_Itembox::OnStart
+0x8082BBF8  0  scratch  0  0x0  # 809C2F44 8082BAE0 Objects::MiiStatue::OnStart
+0x8082CE4C  0  scratch  0  0x0  # 809C2F44 8082CD60 Objects::Pylon01::OnStart
+0x8082CF00  0  scratch  0  0x0  # 809C3BDC 8082CD60 Objects::Pylon01::OnStart
+0x8082D198  0  scratch  0  0x0  # 809C2F44 8082D044 Objects::Pylon01::Update
+0x8082D2BC  0  scratch  0  0x0  # 809C3BDC 8082D044 Objects::Pylon01::Update
+0x8082D858  0  scratch  0  0x0  # 809C2F44 8082D044 Objects::Pylon01::Update
+0x8082D91C  0  scratch  0  0x0  # 809C3BDC 8082D044 Objects::Pylon01::Update
+0x8082DAD4  0  scratch  0  0x0  # 809C2F44 8082D044 Objects::Pylon01::Update
+0x8082DB90  0  scratch  0  0x0  # 809C3BDC 8082D044 Objects::Pylon01::Update
+0x8082E30C  0  scratch  0  0x0  # 809C2F44 8082E100 0x8082e100
+0x8082E3C4  0  scratch  0  0x0  # 809C3BDC 8082E100 after Objects::Pylon01::OnItemCollision
+0x8082E734  0  scratch  0  0x0  # 809C2F44 8082E6A8 Objects::WLscreenGC::LoadModels
+0x80835AD0  0  scratch  0  0x0  # 809C44F8 80835A8C after ObjectCollision::ProcessCollision
+0x80835BCC  0  scratch  0  0x0  # 809C44F8 80835A8C after ObjectCollision::ProcessCollision
+0x80835DFC  0  scratch  0  0x0  # 809C44F8 80835A8C after ObjectCollision::ProcessCollision
+0x80835E00  0  scratch  0  0x0  # 809C44F8 80835A8C after ObjectCollision::ProcessCollision
+0x8086AFE4  0  scratch  0  0x0  # 809C2F44 8086AF30 0x8086af30
+0x8086B060  0  scratch  0  0x0  # 809C2F44 8086AF30 0x8086af30
+0x8086B534  0  scratch  0  0x0  # 809C3BDC 8086B33C obj_casino_roulette_spinEverythingElse
+0x8086B6D4  0  scratch  0  0x0  # 809C3BDC 8086B33C obj_casino_roulette_spinEverythingElse
+0x8086B904  0  scratch  0  0x0  # 809C3BDC 8086B878 obj_casino_roulette_spinPlayer
+0x8086C510  0  scratch  0  0x0  # 809C3BDC 8086C328 Objects::WLwallGC::IsCollidingAddEntryNoTriangleCheckImpl
+0x8086C550  0  scratch  0  0x0  # 809C3BDC 8086C328 Objects::WLwallGC::IsCollidingAddEntryNoTriangleCheckImpl
+0x8086D90C  0  scratch  0  0x0  # 809C2F44 8086D890 0x8086d890
+0x8086DF3C  0  scratch  0  0x0  # 809C3BDC 8086DEF0 after Objects::WLwallGC::vf_0x11c
+0x80874FB4  0  scratch  0  0x0  # 809C2F44 80874E08 0x80874e08
+0x80875218  0  scratch  0  0x0  # 809C3BDC 80874E08 after Objects::WLwallGC::vf_0x11c
+0x80875290  0  scratch  0  0x0  # 809C3BDC 80874E08 after Objects::WLwallGC::vf_0x11c
+0x808752D8  0  scratch  0  0x0  # 809C3BDC 80874E08 after Objects::WLwallGC::vf_0x11c
+0x80875B60  0  scratch  0  0x0  # 809C2F44 80875AAC 0x80875aac
+0x80875BDC  0  scratch  0  0x0  # 809C2F44 80875AAC 0x80875aac
+0x8087A57C  0  scratch  0  0x0  # 809C2F44 8087A4DC 0x8087a4dc
+0x8088501C  0  scratch  0  0x0  # 809C2F44 80883B98 0x80883b98
+0x80888500  0  scratch  0  0x0  # 809C2F44 80888464 0x80888464
+0x8088938C  0  scratch  0  0x0  # 809C2F44 808892F4 0x808892f4
+0x8088AD38  0  scratch  0  0x0  # 809C2F44 8088AB04 0x8088ab04
+0x8088AD58  0  scratch  0  0x0  # 809C2F44 8088AB04 0x8088ab04
+0x8088AD8C  0  scratch  0  0x0  # 809C2F44 8088AB04 0x8088ab04
+0x8088B5EC  0  scratch  0  0x0  # 809C3BDC 8088AB04 after obj_Twanwan_load
+0x80572548  0  scratch  0  0x0  # 809C4330 80572544 0x80572544
+0x80573488  0  scratch  0  0x0  # 809C4330 80573464 0x80573464
+0x805734AC  0  scratch  0  0x0  # 809C4330 80573464 0x80573464
+0x8071FE04  0  scratch  0  0x0  # 809C4330 8071FC80 0x8071fc80
+0x8071FE4C  0  scratch  0  0x0  # 809C4330 8071FC80 0x8071fc80
+0x807A1FE4  0  scratch  0  0x0  # 809C4330 807A1ED8 0x807a1ed8
+0x8082B450  0  scratch  0  0x0  # 809C4330 8082B42C 0x8082b42c
+0x8082B474  0  scratch  0  0x0  # 809C4330 8082B42C 0x8082b42c

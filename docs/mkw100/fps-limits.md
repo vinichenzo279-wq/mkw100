@@ -13,9 +13,9 @@ rest of the machine stayed near idle (the runner logs other processes' CPU).
   (24-30%) and render worker (11-15%) all have headroom. A faster GPU would not help.
 - **About 40% of the game thread at 255 is per-kart simulation** (physics, wheel physics, course
   collision, kart-kart collision, AI), spread flat over the game's own code: about 50 µs per racer
-  per frame on this CPU, linear in the racer count. That part cannot move to another thread
-  (guest code, shared state) and cannot be skipped without changing races. **That is the hard
-  limit:** on this machine 255 racers can never pass about 65-70 fps even with free rendering and
+  per frame on this CPU, linear in the racer count. That part cannot be skipped
+  without changing races, and it runs on one thread (whether it has to: `parallel-karts.md`). **As long
+  as it does, that is the limit:** on this machine 255 racers cannot pass about 65-70 fps even with free rendering and
   sound, and realistically about 40-45.
 - **What was left on the table was waiting, and per-kart work nobody sees or hears.** Three
   changes, each behind a setting, take 255 racers from 32.6 to 39.6 fps (+21%), 128 from 48.3 to

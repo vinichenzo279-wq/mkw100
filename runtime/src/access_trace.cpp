@@ -68,10 +68,17 @@ uintptr_t ImageSlide() {
 #endif
 }
 
+// Record walks frame pointers, which only Apple's ABI keeps: elsewhere it crashed on the first access, so nothing is watched there.
+#if defined(__APPLE__)
+constexpr bool kWatches = kEnabled;
+#else
+constexpr bool kWatches = false;
+#endif
+
 } // namespace
 
 void SetRange(uint32_t lo, uint32_t hi) {
-    if (!kEnabled) {
+    if (!kWatches) {
         return;
     }
     g_lo[0] = lo;
@@ -81,7 +88,7 @@ void SetRange(uint32_t lo, uint32_t hi) {
 }
 
 void RefreshObjects() {
-    if (!kEnabled) {
+    if (!kWatches) {
         return;
     }
     // Plain host reads of guest globals: Memory::Read32 would re-enter the traced access path.
@@ -116,7 +123,7 @@ void Record(int range, uint32_t address, uint32_t size, bool isWrite) {
 }
 
 void Dump() {
-    if (!kEnabled) {
+    if (!kWatches) {
         return;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
