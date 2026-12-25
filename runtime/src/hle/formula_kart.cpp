@@ -18,6 +18,7 @@
 // in build-logs/fkw_patches.json).
 
 #include "hle/formula_kart.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "boot_race.h"
@@ -197,6 +198,7 @@ extern "C" void FormulaKart_CalcRandom_800ad050(CpuContext* ctx) {
     const uint32_t lr = ctx->lr;
     if (lr >= kPayloadStart && lr < kPayloadEnd && BootRace::Scripted() && ModBuild::IsKnownFormulaKart()) {
         static uint32_t state = 0x464B5731u;  // fixed start
+        MKW_SAVE_STATE_OWN(state);
         state = state * 0x0019660Du + 0x3C6EF35Fu;
         ctx->gpr[3] = state >> 16;
         return;

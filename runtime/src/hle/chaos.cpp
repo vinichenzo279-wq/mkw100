@@ -13,6 +13,7 @@
 //  - Weight and the rest: the kart's stats after Kart::ComputeStats (cc200.cpp).
 
 #include "hle/chaos.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "guest_abi/wide_bytes.h"
@@ -114,6 +115,8 @@ bool g_chaosOn = false;                      // one of them is not normal
 uint32_t g_chaosFrame = 0, g_chaosEffect = 0, g_chaosStrike = 0, g_chaosFirst = 0, g_chaosCount = 0;
 uint32_t g_chaosRandom = 0x2545F491, g_chaosBombs = 0;  // Bob-ombs handed out in this wave
 double g_chaosRainDue = 0, g_chaosShellsDue = 0;
+MKW_SAVE_STATE(g_chaos, g_chaosOn, g_chaosFrame, g_chaosEffect, g_chaosStrike, g_chaosFirst, g_chaosCount, g_chaosRandom, g_chaosBombs,
+               g_chaosRainDue, g_chaosShellsDue);
 
 uint32_t ChaosRandom() {
     g_chaosRandom ^= g_chaosRandom << 13;
@@ -444,6 +447,7 @@ extern "C" void Chaos_CameraMatrix_80214770(CpuContext* ctx) {
     const uint32_t body = Memory::Read32(Memory::Read32(kart) + 8);
     const uint32_t physics = Memory::Read32(Memory::Read32(body + 0x90) + 4) + 0x68;
     static float size = 1.0f;  // to a Bullet Bill of another size and back over some frames, not at once
+    MKW_SAVE_STATE_OWN(size);
     const float now = ChaosSizeNow(Memory::Read32(kart));
     size = stage < 2 || now == ChaosSize(0) && std::abs(size - now) < 0.02f * now ? now : size + (now - size) * 0.15f;
     const float factor = size > 1.0f ? size : std::sqrt(size);

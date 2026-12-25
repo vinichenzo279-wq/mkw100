@@ -635,6 +635,23 @@ uint8_t* HostPointer(uint32_t guestAddress) {
     return nullptr;
 }
 
+std::vector<BackingStore> BackingStores() {
+    std::vector<BackingStore> stores;
+    for (const auto& [key, section] : Sections()) {
+        (void)key;
+        if (section.hostView != nullptr && section.size != 0) stores.push_back({section.hostView, section.size});
+    }
+    return stores;
+}
+
+uint32_t GuestAddress(const uint8_t* host) {
+    for (const auto& region : MappedRegions()) {
+        const uint8_t* const start = region.hostView + region.sectionOffset;
+        if (host >= start && host < start + region.guestSize) return region.guestBase + static_cast<uint32_t>(host - start);
+    }
+    return 0;
+}
+
 void ProtectDeferredRange(uint32_t address, size_t length) {
     if (RequiresCheckedAccess() || !g_initialized || length == 0) return;
     if (length > kGuestSpaceSize - address) return;

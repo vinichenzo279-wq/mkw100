@@ -1,5 +1,8 @@
 #include "host_context.h"
 
+#include <cstddef>
+#include <cstring>
+
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -71,6 +74,97 @@ void Switch(Handle target)
 {
     SwitchToFiber(target);
 }
+
+#if defined(__x86_64__) || defined(_M_X64)
+
+namespace {
+// Where SwitchToFiber keeps what it needs of a fiber that is not running. Not documented, the same in every 64-bit Windows so far; CanCopy
+// tries it out before anything relies on it.
+constexpr std::size_t kFiberStackBase = 0x10, kFiberStackLimit = 0x18, kFiberRegisters = 0x30;
+
+std::uintptr_t FiberWord(Handle context, std::size_t offset)
+{
+    std::uintptr_t value = 0;
+    std::memcpy(&value, static_cast<unsigned char*>(context) + offset, sizeof value);
+    return value;
+}
+
+struct Trial {
+    Handle back = nullptr;
+    int steps = 0;
+};
+
+void CALLBACK RunTrial(void* argument)
+{
+    Trial& trial = *static_cast<Trial*>(argument);
+    volatile int steps = 0;  // on the stack that is copied
+    for (;;) {
+        steps = steps + 1;
+        trial.steps = steps;
+        SwitchToFiber(trial.back);
+    }
+}
+
+// Three steps, then back to after the first: the next one has to be the second again.
+bool TryCopying()
+{
+    PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY shadow{};  // a second stack that cannot be put back
+    if (GetProcessMitigationPolicy(GetCurrentProcess(), ProcessUserShadowStackPolicy, &shadow, sizeof shadow) && shadow.EnableUserShadowStack) {
+        return false;
+    }
+    Trial trial;
+    trial.back = GetCurrentFiber();
+    const Handle fiber = CreateFiber(64 * 1024, RunTrial, &trial);
+    if (!fiber) {
+        return false;
+    }
+    Copied copied;
+    SwitchToFiber(fiber);
+    bool works = trial.steps == 1 && Copy(fiber, nullptr, copied);
+    if (works) {
+        SwitchToFiber(fiber);
+        SwitchToFiber(fiber);
+        works = trial.steps == 3;
+        PutBack(copied);
+        SwitchToFiber(fiber);
+        works = works && trial.steps == 2;
+    }
+    DeleteFiber(fiber);
+    return works;
+}
+}
+
+bool CanCopy()
+{
+    static const bool can = TryCopying();
+    return can;
+}
+
+bool Copy(Handle context, const void* top, Copied& out)
+{
+    const std::uintptr_t base = FiberWord(context, kFiberStackBase), limit = FiberWord(context, kFiberStackLimit);
+    const std::uintptr_t end = top ? reinterpret_cast<std::uintptr_t>(top) : base;
+    out.context = context;
+    out.from = FiberWord(context, kFiberRegisters + offsetof(CONTEXT, Rsp));
+    if (out.from % sizeof(void*) != 0 || out.from < limit || out.from >= end || end > base) {
+        return false;
+    }
+    const auto* const stack = reinterpret_cast<const unsigned char*>(out.from);
+    out.stack.assign(stack, stack + (end - out.from));
+    const auto* const registers = static_cast<const unsigned char*>(context) + kFiberRegisters;
+    out.registers.assign(registers, registers + sizeof(CONTEXT));
+    return true;
+}
+
+// The stack's committed part only ever grows, so the part that was in use is still there.
+void PutBack(const Copied& copied)
+{
+    std::memcpy(reinterpret_cast<void*>(copied.from), copied.stack.data(), copied.stack.size());
+    std::memcpy(static_cast<unsigned char*>(copied.context) + kFiberRegisters, copied.registers.data(), copied.registers.size());
+}
+
+#define MKW_HOST_CONTEXT_COPIES 1
+#endif
 
 #elif defined(__APPLE__) && defined(__aarch64__)
 
@@ -265,6 +359,13 @@ void Switch(Handle target)
     g_current = source;
 }
 
+#endif
+
+#if !defined(MKW_HOST_CONTEXT_COPIES)
+// Not written for this system yet.
+bool CanCopy() { return false; }
+bool Copy(Handle, const void*, Copied&) { return false; }
+void PutBack(const Copied&) {}
 #endif
 
 } // namespace HostContext

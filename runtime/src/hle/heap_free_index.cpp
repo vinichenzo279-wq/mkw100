@@ -17,6 +17,7 @@
 #include "guest_function_imports.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -253,6 +254,7 @@ private:
 
 std::mutex g_mutex;
 std::unordered_map<uint32_t, Index> g_indexes;  // by heap
+MKW_SAVE_STATE_PART("the heaps' index", nullptr, nullptr, [] { g_indexes.clear(); });  // read again from the heaps
 struct Counts { uint64_t searches = 0, freed = 0, read = 0, outOfStep = 0, checks = 0, wrong = 0; } g_counts;
 
 // MKW100_TEST_HEAP_VERIFY=1 (tests): every search against the game's walk, every change against its list.

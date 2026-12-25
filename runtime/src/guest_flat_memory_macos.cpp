@@ -161,6 +161,10 @@ void Initialize(const std::vector<RegionRequest>& regions) {
     }
 }
 
+// Save states are not written for this system yet.
+std::vector<BackingStore> BackingStores() { return {}; }
+uint32_t GuestAddress(const uint8_t*) { return 0; }
+
 uint8_t* HostPointer(uint32_t a) {
     for (const auto& m : g_mappings) {
         if (a >= m.base && uint64_t(a - m.base) < m.size) {

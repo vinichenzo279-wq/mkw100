@@ -25,6 +25,7 @@
 #include "memory.h"
 #include "runtime_product.h"
 #include "runtime_log.h"
+#include "save_state.h"
 #include "start_grid.h"
 
 #include <cstdint>
@@ -55,6 +56,7 @@ uint32_t RaceLaps_Wanted(uint32_t* race = nullptr) {
 
 uint32_t g_raceLapsReading = 0;   // the race scenario while an inline reader runs with the bit set
 uint32_t g_raceLapsOwnFlags = 0;  // its mode flags without the bit
+MKW_SAVE_STATE(g_raceLapsReading, g_raceLapsOwnFlags);
 
 // Runs an inline reader with the competition bit set and the count stored.
 template <typename Next>

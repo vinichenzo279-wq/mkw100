@@ -36,6 +36,7 @@
 #include "hle/rr_skins.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -55,6 +56,7 @@ constexpr uint32_t KartLod_DriverCpuModel = 0xA8;     // DriverController: u8, b
 constexpr uint32_t KartLod_Racers = PlayerSlots::kMaxPlayers;
 
 bool g_lowDetail[KartLod_Racers];  // racers whose archive was loaded at level 2 here
+MKW_SAVE_STATE(g_lowDetail);
 
 int KartLod_ForcedMode() {
     static const int mode = [] {

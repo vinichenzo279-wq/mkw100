@@ -1,4 +1,5 @@
 #include "hle/race_studio.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "boot_race.h"
@@ -85,6 +86,7 @@ constexpr uint32_t kPressFor = 180;     // frames until the game gives up on usi
 // Game thread.
 uint32_t g_pressItem = kNoItem, g_pressLeft = 0;
 uint32_t g_turn = 0, g_lastBomb = 0, g_drove = 0, g_lastFrame = 0;
+MKW_SAVE_STATE(g_pressItem, g_pressLeft, g_turn, g_lastBomb, g_drove, g_lastFrame);
 
 bool StudioRam(uint32_t address) { return Memory::IsObjectRam(address); }
 
@@ -180,6 +182,7 @@ void StudioDo(const std::string& text) {
 struct StudioHelp { int lap; std::string text; };
 std::vector<StudioHelp> g_help;
 size_t g_helpNext = 0;  // the first one still to come in this race
+MKW_SAVE_STATE(g_helpNext);
 void StudioHelpByLap(uint32_t raceinfo, uint32_t frame) {
     if (g_helpNext >= g_help.size()) return;
     const uint32_t players = Memory::Read32(raceinfo + 0xC);

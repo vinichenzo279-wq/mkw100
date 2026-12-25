@@ -27,6 +27,7 @@ std::vector<void*> GuestFiberManager::s_fibersPendingDelete;
 void* GuestFiberManager::s_schedulerFiber = nullptr;
 uint32_t GuestFiberManager::s_currentGuestThread = 0;
 bool GuestFiberManager::s_initialized = false;
+uint64_t GuestFiberManager::s_threadChanges = 0;
 
 namespace {
 void SwitchKeepingAmbientContext(void* target) {
@@ -260,6 +261,7 @@ bool GuestFiberManager::CreateGuestFiber(uint32_t guestThreadAddr, uint32_t entr
     std::lock_guard<std::mutex> lock(s_mutex);
     
     // Check if fiber already exists for this thread - if so, reset it
+    ++s_threadChanges;
     s_threadGenerations.erase(guestThreadAddr);
     auto existingIt = s_fibers.find(guestThreadAddr);
     if (existingIt != s_fibers.end()) {
@@ -345,6 +347,7 @@ void GuestFiberManager::SuspendGuestThread(uint32_t guestThreadAddr) {
 
 void GuestFiberManager::ExitGuestThread(uint32_t guestThreadAddr, ThreadState finalState) {
     std::lock_guard<std::mutex> lock(s_mutex);
+    ++s_threadChanges;
     s_threadGenerations.erase(guestThreadAddr);
     
     auto it = s_fibers.find(guestThreadAddr);
@@ -567,6 +570,95 @@ uint64_t GuestFiberManager::GetThreadGeneration(uint32_t guestThreadAddr) {
         it->second = s_nextThreadGeneration++;
     }
     return it->second;
+}
+
+// --- Save states
+
+namespace {
+struct KeptFiber {
+    uint32_t thread = 0;
+    GuestFiber fiber;
+    HostContext::Copied copied;
+};
+std::vector<KeptFiber> g_keptFibers;
+uint32_t g_keptCurrent = 0;
+uint32_t g_keptPendingRetraces = 0;
+
+void* g_besideFiber = nullptr;
+void* g_besideBack = nullptr;
+void (*g_besideWork)() = nullptr;
+
+#if defined(_WIN32)
+void CALLBACK RunBeside(void*)
+#else
+void RunBeside(void*)
+#endif
+{
+    for (;;) {
+        g_besideWork();
+        HostContext::Switch(g_besideBack);
+    }
+}
+} // namespace
+
+const char* GuestFiberManager::SaveStateBusy() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    const auto main = s_fibers.find(s_currentGuestThread);
+    if (main == s_fibers.end() || !main->second.isSchedulerFiber || !HostContext::IsCurrent(s_schedulerFiber)) {
+        return "the game's main thread does not run";
+    }
+    for (const auto& [thread, fiber] : s_fibers) {
+        if (fiber.terminated || fiber.fiber == nullptr || fiber.isSchedulerFiber) continue;
+        // Ready to run and not held back: it was interrupted in the middle of its work.
+        if (Memory::Read16(thread + kThreadStateOffset) == uint16_t(ThreadState::READY) &&
+            static_cast<int32_t>(Memory::Read32(thread + kThreadSuspendOffset)) < 1) {
+            return "another thread of the game is at work";
+        }
+    }
+    return nullptr;
+}
+
+bool GuestFiberManager::SaveStateBeside(void (*work)()) {
+    if (g_besideFiber == nullptr) g_besideFiber = HostContext::Create(1024 * 1024, RunBeside, nullptr);
+    if (g_besideFiber == nullptr) return false;
+    PurgePendingFibers();
+    g_besideWork = work;
+    g_besideBack = s_schedulerFiber;
+    HostContext::Switch(g_besideFiber);
+    return true;
+}
+
+bool GuestFiberManager::SaveStateTake(const void* mainTop) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    g_keptFibers.clear();
+    for (const auto& [thread, fiber] : s_fibers) {
+        KeptFiber& kept = g_keptFibers.emplace_back();
+        kept.thread = thread;
+        kept.fiber = fiber;
+        if (fiber.fiber == nullptr) continue;
+        if (!HostContext::Copy(fiber.fiber, fiber.isSchedulerFiber ? mainTop : nullptr, kept.copied)) {
+            g_keptFibers.clear();
+            return false;
+        }
+    }
+    g_keptCurrent = s_currentGuestThread;
+    g_keptPendingRetraces = g_viRetracePendingCount;
+    return true;
+}
+
+void GuestFiberManager::SaveStatePut() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    for (const KeptFiber& kept : g_keptFibers) {
+        s_fibers[kept.thread] = kept.fiber;
+        if (kept.copied.context != nullptr) HostContext::PutBack(kept.copied);
+    }
+    s_currentGuestThread = g_keptCurrent;
+    g_viRetracePendingCount = g_keptPendingRetraces;
+}
+
+void GuestFiberManager::SaveStateDrop() {
+    g_keptFibers.clear();
+    g_keptFibers.shrink_to_fit();
 }
 
 bool GuestFiberManager::RegisterMainThreadAsFiber(uint32_t guestThreadAddr, CpuContext* cpu) {

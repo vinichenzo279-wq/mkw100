@@ -25,6 +25,7 @@
 #include "runtime_config.h"
 #include "runtime_product.h"
 #include "runtime_log.h"
+#include "save_state.h"
 #include "rr_ko_modes.h"
 #include <SDL3/SDL_cpuinfo.h>
 #include <imgui.h>
@@ -115,6 +116,7 @@ uint32_t seriesCount = 0;
 struct Entry { uint32_t id, character, place, earned, total; };
 std::mutex standingsMutex;
 std::vector<Entry> standings;
+MKW_SAVE_STATE(seriesCount, standings);
 constexpr std::array<uint32_t,24> weights{{1,0,2,2,0,0,0,1,0,2,1,2,0,0,0,1,1,1,1,2,1,2,2,2}};
 // CPU characters and vehicles of the current menu series (racers 12+, and all CPUs with the varied
 // roster): dealt at random when a series starts and kept for its races, so every series brings a
@@ -229,6 +231,7 @@ constexpr uint32_t kFieldFull = 0xFFFF;
 struct SeriesPoints { uint32_t before = 0, total = 0; };
 std::vector<SeriesPoints> seriesPoints;  // by racer
 std::vector<uint32_t> awardTotals;       // by slot
+MKW_SAVE_STATE(seriesPoints, awardTotals);
 // The kept number counts only while the game's field is full: whatever else sets the field (a new series, a KO round) wins.
 uint32_t WholePoints(uint32_t field, uint32_t kept) { return field == kFieldFull ? std::max(field, kept) : field; }
 uint32_t PointsBefore(uint32_t racer, uint32_t field) {
@@ -808,6 +811,7 @@ void TestItems(CpuContext* ctx, uint32_t info) {
     }
     static const bool enabled=std::getenv("MKW100_TEST_ITEMS")!=nullptr;
     static bool fired=false;
+    MKW_SAVE_STATE_OWN(observedInfo, lastFrame, fired);
     if (!enabled || !BootRace::Scripted() || fired || !local_vs_detail::ExpandedOffline() ||
         Memory::Read32(info+0x28)!=2 || Memory::Read32(info+0x20)<600) return;
     fired=true;
@@ -1099,6 +1103,7 @@ void ScoreVr(CpuContext* ctx, uint32_t menu, uint32_t rd, uint32_t info, std::ve
     (void)ctx; (void)rd;
     static uint64_t scored = 0;
     static std::vector<std::pair<uint32_t, int32_t>> result;  // VR before, change
+    MKW_SAVE_STATE_OWN(scored, result);
     // The room's race number: the scenario's stayed the same between the room's races (wfc15-vr).
     const uint64_t key = (uint64_t(info) << 32) | Netplay::RoomRace();
     if (key != scored || result.size() != rows.size()) {
@@ -1194,6 +1199,7 @@ extern "C" void LocalVs_UpdatePoints_8052e950(CpuContext* ctx) {
     // This function also runs again from the results page (LocalVs_UpdateRows); the score adds, so
     // once per race (Raceinfo instance and race number).
     static uint64_t scoredRace = 0;
+    MKW_SAVE_STATE_OWN(scoredRace);
     const uint64_t raceKey = (uint64_t(info) << 8) | Memory::Read8(rd + 0x20 + 0xB6C);
     if (Memory::Read32(rd + 0x20 + 0xB50) == 0 && raceKey != scoredRace) {
         scoredRace = raceKey;
@@ -1283,6 +1289,8 @@ double rollRows = 0;
 bool rollDone = false;
 bool rollDown = false;           // the own place is at the top already: down to the last one instead
 std::array<uint32_t, 12> rowPlayer{};  // racer shown in each row, for the team tint re-applied each frame
+MKW_SAVE_STATE(page, standingsPage, offset, count, keptSince, heldSince, lastFrame, heldRows, expired, rollFrames, rollTopFrames, rollRows,
+               rollDone, rollDown, rowPlayer);
 
 uint32_t Control(uint32_t pg, uint32_t row) { return Memory::Read32(Memory::Read32(pg + 0x1A0) + 4 * row); }
 
@@ -1690,6 +1698,7 @@ void LocalVsSampleSpeed() {
     static uint32_t lastFrame = 0;
     static float lx = 0, ly = 0, lz = 0;
     static float smooth = 0;
+    MKW_SAVE_STATE_OWN(lastFrame, lx, ly, lz, smooth);
     const uint32_t info = Memory::Read32(MKW_GADDR(809BD730));
     if (info < 0x80000000u) return;
     const uint32_t frame = Memory::Read32(info + 0x20);
@@ -1844,6 +1853,7 @@ uint32_t g_framerateScene = 0;    // GameScene::SetFramerate's `this` for the ru
 bool g_framerateHalf = false;     // as last set
 bool g_framerateAdapting = false; // AdaptiveFramerate's own call
 bool g_framerateForced = false;   // LocalVs::ForceHalfRate holds half rate
+MKW_SAVE_STATE(g_framerateScene, g_framerateHalf, g_framerateAdapting, g_framerateForced);
 
 void SetSceneHalfRate(CpuContext* ctx, bool half) {
     const CpuContext saved = *ctx;

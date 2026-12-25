@@ -24,6 +24,7 @@
 #include "memory.h"
 #include "recomp_mod_loader.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,6 +68,7 @@ bool KeepsStockLimit(uint32_t id) { return IsFieldItem(id) || (id == 14 && ItemF
 // race's state on, and their races parted at the first field item.
 constexpr uint32_t kFieldRollSeed = 0x9E3779B9u;
 uint32_t gFieldRollState = kFieldRollSeed;
+MKW_SAVE_STATE(gFieldRollState);
 
 uint32_t ItemPlayerCount() {
     const uint32_t racedata = Memory::Read32(kItemRacedata);

@@ -34,6 +34,7 @@
 #include "guest_function_imports.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -55,6 +56,7 @@ constexpr uint32_t kKumoRacedata = 0x809BD728;
 constexpr uint32_t kKumoTeamOffset = 0xCC;          // RacedataPlayer team: 0 red, 1 blue, 2 none
 
 uint32_t g_kumoFrame = 0;
+MKW_SAVE_STATE(g_kumoFrame);
 
 bool KumoLogAll() {
     static const bool on = std::getenv("MKW100_TEST_KUMO_LOG") != nullptr;
@@ -144,6 +146,7 @@ void RaceFrame(CpuContext* ctx, uint32_t raceinfo) {
     const uint32_t racers = Memory::Read8(manager + 0x10);
     static size_t step = 0;
     static uint32_t given = 0, tries = 0;
+    MKW_SAVE_STATE_OWN(step, given, tries);
     if (chain.size() > 1 && step + 1 >= chain.size()) return;
     for (const uint32_t racer : chain) {
         if (racer >= racers) {

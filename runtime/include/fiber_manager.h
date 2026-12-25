@@ -99,6 +99,19 @@ public:
     // May be captured before the default thread is registered as a fiber.
     static uint64_t GetThreadGeneration(uint32_t guestThreadAddr);
 
+    // Save states (hle/save_state.cpp), on the main guest thread. Why the guest's threads cannot be kept or put back at this moment, or
+    // null: each other one has to wait for something.
+    static const char* SaveStateBusy();
+    // Changes when a guest thread is made or ends: a state from before that cannot be put back.
+    static uint64_t SaveStateThreads() { return s_threadChanges; }
+    // Runs `work` on a stack of its own, so that it can copy this one and put it back. After a load the call that kept the state returns
+    // once more.
+    static bool SaveStateBeside(void (*work)());
+    // Within that work. `mainTop`: the main thread's stack is kept up to there; what lies above belongs to the host's main().
+    static bool SaveStateTake(const void* mainTop);
+    static void SaveStatePut();
+    static void SaveStateDrop();
+
 private:
     // The fiber entry point wrapper
 #if defined(_WIN32)
@@ -120,6 +133,7 @@ private:
     static void* s_schedulerFiber;
     static uint32_t s_currentGuestThread;
     static bool s_initialized;
+    static uint64_t s_threadChanges;
     static void PurgePendingFibers();
 };
 

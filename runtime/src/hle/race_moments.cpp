@@ -1,6 +1,7 @@
 // mkw100: see race_moments.h. Everything is read from the race once a step; nothing here changes it.
 
 #include "hle/race_moments.h"
+#include "save_state.h"
 
 #include "guest_abi/wide_bytes.h"
 #include "hle/knockout.h"
@@ -44,6 +45,7 @@ Moments g_moments;
 std::mutex g_momentsMutex;
 std::vector<std::string> g_momentsAdded;
 bool g_momentsStrike = false;
+MKW_SAVE_STATE(g_moments, g_momentsStrike);
 
 std::string MomentPlace(uint32_t place) {
     const uint32_t tens = place % 100, ones = place % 10;

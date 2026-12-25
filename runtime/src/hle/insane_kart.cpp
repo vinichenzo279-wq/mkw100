@@ -12,6 +12,7 @@
 #include "guest_function_imports.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 #include "recomp_mod_loader.h"
 
 #include <cstdint>
@@ -52,6 +53,7 @@ void ReadyRacerTables() {
 void InsaneKart::RaceFrame(uint32_t raceinfo) {
     if (!ModBuild::IsKnownInsaneKart()) return;
     static uint32_t lastRaceinfo = 0, lastFrame = 0;
+    MKW_SAVE_STATE_OWN(lastRaceinfo, lastFrame);
     const uint32_t frame = Memory::Read32(raceinfo + 0x20);
     if (raceinfo != lastRaceinfo || frame < lastFrame) {
         ReadyRacerTables();

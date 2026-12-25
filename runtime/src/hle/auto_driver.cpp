@@ -15,6 +15,7 @@
 // midpoints cut across bends (on DS Yoshi Falls the kart fell off there and needed twice the CPUs' time).
 
 #include "auto_driver.h"
+#include "save_state.h"
 
 #include "boot_race.h"
 #include "memory.h"
@@ -53,6 +54,7 @@ uint32_t g_frame = 0;
 uint32_t g_lastProgressFrame = 0;
 float g_stuckX = 0, g_stuckZ = 0;
 uint32_t g_reverseUntil = 0;
+MKW_SAVE_STATE(g_frame, g_lastProgressFrame, g_stuckX, g_stuckZ, g_reverseUntil);
 std::chrono::steady_clock::time_point g_finishedAt{};  // of this race; none before the finish
 
 bool InGuestRam(uint32_t address) {
@@ -177,6 +179,7 @@ float SteerSign() {
 // The race runs and is not paused: its frame count goes on.
 bool StudioRaceRuns() {
     static uint32_t last = 0, still = 0;
+    MKW_SAVE_STATE_OWN(last, still);
     const uint32_t raceinfo = Memory::Read32(kRaceinfoGlobal);
     if (!InGuestRam(raceinfo) || Memory::Read32(raceinfo + kRaceinfoStage) != 2) return false;
     const uint32_t frames = Memory::Read32(raceinfo + 0x20);
@@ -260,6 +263,7 @@ void AutoDriver::FillPad(PADStatus& status, uint32_t player) {
     // menu's first entry, which goes on.
     static const uint32_t pauseAt = [] { const char* t = std::getenv("MKW100_TEST_PAUSE"); return t ? uint32_t(std::strtoul(t, nullptr, 0)) : 0u; }();
     static uint32_t pausedAt = 0;
+    MKW_SAVE_STATE_OWN(pausedAt);
     if (pauseAt != 0 && Memory::Read32(raceinfo + 0x20) >= pauseAt) {
         if (pausedAt == 0) pausedAt = g_frame;
         const uint32_t paused = g_frame - pausedAt;

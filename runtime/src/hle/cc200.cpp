@@ -44,6 +44,7 @@
 #include "guest_function_imports.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +77,7 @@ constexpr uint32_t kCcFadeEffects = 0x806A1B68;     // Effects::Player::FollowFa
 
 // Brake drifting per kart Status this frame (UpdateKartSpeed), for the sparks and the sound.
 std::unordered_map<uint32_t, bool> g_brakeDrifting;
+MKW_SAVE_STATE(g_brakeDrifting);
 std::mutex g_brakeDriftingLock;  // karts may run on several threads (kart_loops.cpp)
 bool BrakeDriftingNow(uint32_t status) {
     const std::lock_guard<std::mutex> lock(g_brakeDriftingLock);
@@ -104,6 +106,7 @@ bool g_ccis200 = false;
 float g_ccStat = 1.0f;          // the kart stats' factor in this race
 float g_ccCannon = kCcCannonExit;
 float g_ccGlobals = 1.0f;       // the speed globals' factor as last written
+MKW_SAVE_STATE(g_ccis200, g_ccStat, g_ccCannon, g_ccGlobals);
 
 void Cc200ApplyGlobals(float f) {
     for (const Cc200SpeedGlobal& g : kCcSpeedGlobals) Memory::WriteFloat32(g.addr, g.vanilla * f);

@@ -13,6 +13,7 @@
 #include "start_route.h"
 #include "knockout.h"
 #include "start_grid.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "kart_workers.h"
@@ -46,6 +47,7 @@ std::vector<Point> g_points;
 std::vector<Racer> g_racers;
 float g_lap = 0;
 uint32_t g_raceinfo = 0, g_looked = 0, g_behindWall = 0, g_given = 0;
+MKW_SAVE_STATE(g_points, g_racers, g_lap, g_raceinfo, g_looked, g_behindWall, g_given);
 
 bool Ram(uint32_t a) { return Memory::IsObjectRam(a); }
 float Flat(const StartGrid::Place& a, const StartGrid::Place& b) { return std::hypot(a.x - b.x, a.z - b.z); }

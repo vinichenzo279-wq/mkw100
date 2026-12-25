@@ -13,6 +13,7 @@
 #include "guest_function_imports.h"
 #include "hle/mod_build.h"
 #include "memory.h"
+#include "save_state.h"
 
 #include <cstdint>
 
@@ -23,6 +24,7 @@ void ReseedScripted(uint32_t random) {
     // Fixed start, advanced per seeded Random. (No digit separators in this file: the translator's
     // native-source scanner reads a ' as a character literal and would miss the registrations.)
     static uint64_t state = 0x6D6B773130303031ull;
+    MKW_SAVE_STATE_OWN(state);
     state += 0x9E3779B97F4A7C15ull;                  // splitmix64
     uint64_t z = state;
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;

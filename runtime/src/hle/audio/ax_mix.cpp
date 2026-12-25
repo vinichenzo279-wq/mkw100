@@ -11,6 +11,7 @@
 #include "ppc_runtime.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <array>
@@ -128,6 +129,31 @@ public:
             m_mixIdle.wait(lock, [this] { return !m_mixPending && !m_mixBusy; });
         }
         PublishAuxOutputs();
+    }
+
+    // Save states: what a mix leaves for the next one, and the mails. The rest is set up with the sound system.
+    void KeepState() {
+        JoinMix();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_kept = {m_mailState, m_toDspBusy, m_cmdListSize, m_cmdList, m_cpuMails, m_lastCpuMail, m_compressorPos, m_deferredResumeCallbacks,
+                  m_bus, m_wmBus, m_lastMainVolume, m_lastAuxVolumes};
+    }
+
+    void PutStateBack() {
+        JoinMix();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_mailState = m_kept.mailState;
+        m_toDspBusy = m_kept.toDspBusy;
+        m_cmdListSize = m_kept.cmdListSize;
+        m_cmdList = m_kept.cmdList;
+        m_cpuMails = m_kept.cpuMails;
+        m_lastCpuMail = m_kept.lastCpuMail;
+        m_compressorPos = m_kept.compressorPos;
+        m_deferredResumeCallbacks = m_kept.deferredResumeCallbacks;
+        m_bus = m_kept.bus;
+        m_wmBus = m_kept.wmBus;
+        m_lastMainVolume = m_kept.lastMainVolume;
+        m_lastAuxVolumes = m_kept.lastAuxVolumes;
     }
 
     void ShutdownMixWorker() {
@@ -1426,6 +1452,19 @@ private:
     uint16_t m_lastMainVolume = 0x8000;
     std::array<uint16_t, 3> m_lastAuxVolumes{};
 
+    struct Kept {
+        MailState mailState = MailState::WaitingForCmdListSize;
+        bool toDspBusy = false;
+        uint32_t cmdListSize = 0;
+        std::array<uint16_t, 512> cmdList{};
+        std::deque<uint32_t> cpuMails;
+        uint32_t lastCpuMail = 0, compressorPos = 0, deferredResumeCallbacks = 0;
+        std::array<std::array<int, kAxSamplesPerFrame>, kAxRegularBusCount> bus{};
+        std::array<std::array<int, kAxWiimoteSamplesPerFrame>, kAxWiimoteBusCount> wmBus{};
+        uint16_t lastMainVolume = 0;
+        std::array<uint16_t, 3> lastAuxVolumes{};
+    } m_kept;
+
     // Mix worker handshake.
     std::thread m_mixThread;
     mutable std::mutex m_mixMutex;
@@ -1455,6 +1494,8 @@ AXWii& Instance() {
     static AXWii ax;
     return ax;
 }
+
+MKW_SAVE_STATE_PART("sound mixer", nullptr, [] { Instance().KeepState(); }, [] { Instance().PutStateBack(); });
 
 } // namespace
 

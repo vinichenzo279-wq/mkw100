@@ -18,6 +18,7 @@
 #include "kart_workers.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -33,6 +34,7 @@ constexpr uint32_t kScnRacedata = 0x809BD728;    // Racedata*, u8 player count a
 
 bool gInCreateScnGroup = false;  // game thread only
 std::vector<uint32_t> gSceneGroups;  // the scene's ScnGroups, for ScnGroups_Check
+MKW_SAVE_STATE(gSceneGroups);
 
 uint32_t ScnPlayerCount() {
     const uint32_t racedata = Memory::Read32(kScnRacedata);

@@ -38,6 +38,7 @@
 #include "guest_abi/wide_bytes.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 #include "kart_workers.h"
 
 #include <algorithm>
@@ -93,6 +94,7 @@ struct Manager {
     bool overLogged = false;
 };
 Manager g_mgr;
+MKW_SAVE_STATE(g_mgr);
 
 // What a helper thread's last search found. Null: this thread is the game's, whose results live in the guest object.
 struct Found {

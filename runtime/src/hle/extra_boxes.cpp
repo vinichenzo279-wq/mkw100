@@ -11,6 +11,7 @@
 // over the road around the player, falls down to it, and goes back to the stock once somebody has taken it or after 12 seconds.
 
 #include "hle/extra_boxes.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
@@ -35,6 +36,7 @@ constexpr uint32_t kBoxesId = 0x65;              // itembox
 constexpr uint32_t kBoxesAcross = 5;
 
 uint32_t g_boxesAdded = 0;
+MKW_SAVE_STATE(g_boxesAdded);
 constexpr uint32_t kBoxesRaceinfo = 0x809BD730;  // Raceinfo*: race frames +0x20, stage +0x28 (2: from GO on)
 constexpr uint32_t kBoxesKarts = 0x809C18F8;     // Kart::Manager*: array of karts +0x20
 constexpr uint32_t kRainStays = 12 * 60, kRainMost = 160;
@@ -48,6 +50,7 @@ uint32_t g_rainEntries = 0;  // their raw entries, one after another
 uint32_t g_rainFrame = 0, g_rainNext = 0, g_rainSent = 0, g_rainTaken = 0;
 double g_rainDue = 0;
 std::minstd_rand g_rainRandom;
+MKW_SAVE_STATE(g_rain, g_rainEntries, g_rainFrame, g_rainNext, g_rainSent, g_rainTaken, g_rainDue, g_rainRandom);
 
 void RainReset() {
     std::fill(g_rain.begin(), g_rain.end(), RainBox{});
@@ -57,6 +60,7 @@ void RainReset() {
 }
 
 uint32_t g_boxesArray = 0;  // the array made last: the course file stays when a race is started again
+MKW_SAVE_STATE(g_boxesArray);
 
 uint32_t BoxesNew(CpuContext* ctx, uint32_t function, uint32_t bytes) {
     const CpuContext saved = *ctx;

@@ -15,6 +15,7 @@
 // ends it by the game's own rules: with enough laps the knockout decides.
 
 #include "hle/knockout.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "guest_abi/player_slots.h"
@@ -65,6 +66,7 @@ KnockoutRace g_knockout;
 std::array<uint32_t, PlayerSlots::kMaxPlayers> g_knockoutOrder{};  // 0: still in, else the how-manieth to go out
 std::array<uint8_t, PlayerSlots::kMaxPlayers> g_knockoutGone{};
 bool g_knockoutAny = false, g_knockoutAnyGone = false;
+MKW_SAVE_STATE(g_knockout, g_knockoutOrder, g_knockoutGone, g_knockoutAny, g_knockoutAnyGone);
 
 // For the text on the screen.
 uint32_t g_knockoutLeft = 0;     // racers still in, 0: no text
@@ -72,6 +74,7 @@ uint32_t g_knockoutNext = 0;     // of them go next
 bool g_knockoutDanger = false;   // the player is one of them
 std::mutex g_knockoutTextMutex;
 VideoCaption::Text g_knockoutText;  // read by the thread that draws
+MKW_SAVE_STATE(g_knockoutLeft, g_knockoutNext, g_knockoutDanger, g_knockoutText);
 std::atomic<uint32_t> g_knockoutShown{0};    // counts up while the race runs
 
 void KnockoutShow(const VideoCaption::Text& text);
@@ -101,6 +104,7 @@ void KnockoutShow(const VideoCaption::Text& text) {
 }
 
 std::string g_knockoutBanner, g_knockoutBelow;
+MKW_SAVE_STATE(g_knockoutBanner, g_knockoutBelow);
 
 uint32_t KnockoutKart(uint32_t racer) {  // its Kart::Pointers
     const uint32_t manager = Memory::Read32(kKnockoutKarts);

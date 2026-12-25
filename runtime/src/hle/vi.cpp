@@ -10,6 +10,7 @@
 #include "runtime_log.h"
 #include "perf_stats.h"
 #include "race_recorder.h"
+#include "save_state.h"
 
 #include <dolphin/vi.h>
 
@@ -144,6 +145,20 @@ struct ViState {
 std::mutex g_viMutex;
 ViState g_vi;
 
+// Save states: the next retrace comes a whole interval after the load.
+ViState g_viKept;
+void KeepViState() {
+    std::lock_guard<std::mutex> lock(g_viMutex);
+    g_viKept = g_vi;
+}
+void PutViStateBack() {
+    std::lock_guard<std::mutex> lock(g_viMutex);
+    g_vi = g_viKept;
+    g_vi.lastRetrace = Clock::now();
+}
+MKW_SAVE_STATE(s_lockstepCredits);
+MKW_SAVE_STATE_PART("video timing", nullptr, KeepViState, PutViStateBack);
+
 
 // Guest-side state addresses used by the SDK's VI globals.
 const uint32_t kViInitializedFlagAddr   = MKW_GADDR(80386b38);
@@ -276,6 +291,9 @@ static std::atomic<bool> s_inAdvanceRetrace{false};
 // hasValidXfb/g_auroraFrameActive flags; a retrace-context present fired from them would
 // end the freshly pre-warmed empty frame and show it as a black frame group.
 static std::atomic<bool> s_presentSequenceActive{false};
+
+// A guest thread may wait inside of both, see SwitchToThread.
+MKW_SAVE_STATE(s_inAdvanceRetrace, s_presentSequenceActive);
 
 void AdvanceRetrace(CpuContext* ctx, Clock::time_point retraceStamp, bool serviceAurora) {
     // Prevent re-entry - this can happen if OSWakeupThread triggers SelectThread
@@ -554,6 +572,7 @@ namespace {
 // against the VI timeline, not a second clock: it only answers "did a retrace
 // already elapse while this frame was being produced?". Producer-thread only.
 uint32_t s_lastPacedRetraceCount = ~0u;
+MKW_SAVE_STATE(s_lastPacedRetraceCount);
 
 // Last presentation anchor handed to Aurora, in nanoseconds on the VI retrace
 // grid. Guarantees consecutive sealed frames never share an anchor (see the

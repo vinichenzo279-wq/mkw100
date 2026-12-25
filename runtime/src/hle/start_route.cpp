@@ -24,6 +24,7 @@
 
 #include "start_route.h"
 #include "start_grid.h"
+#include "save_state.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
@@ -55,6 +56,7 @@ struct InitArgs { uint32_t r4; double f1; };
 std::unordered_map<uint32_t, InitArgs> g_initArgs;  // tracker -> ENPTController::Init arguments
 uint32_t g_setFor = 0;                              // Raceinfo the points were last set for
 bool g_logged = false;
+MKW_SAVE_STATE(g_trackers, g_watched, g_initArgs, g_setFor, g_logged);
 
 // MKW100_TEST_NO_START_ROUTE (tests): leave the game's start points alone.
 bool Off() {
@@ -148,6 +150,7 @@ uint32_t PointAhead(const Route& route, float x, float y, float z) {
 
 Route g_route;
 std::vector<uint16_t> g_chosen;  // per racer: the point, +0x100 with its lane's offset, +0x200 with a goal of its own; 0xFFFF not chosen yet
+MKW_SAVE_STATE(g_route, g_chosen);
 
 } // namespace start_route
 
@@ -233,6 +236,7 @@ void RaceFrame(CpuContext* ctx, uint32_t raceinfo) {
         }
     }
     static uint32_t s_reports = 0, s_stage = 0xFFFFFFFF;
+    MKW_SAVE_STATE_OWN(s_reports, s_stage);
     if ((moved || badTracker || noPosition || stage != s_stage) && s_reports < 16) {
         ++s_reports;
         s_stage = stage;
@@ -260,6 +264,7 @@ std::vector<std::array<float, 3>> g_last, g_first;
 std::vector<std::array<float, 4>> g_road;  // where each racer last was on the ground, and the frame
 std::vector<uint32_t> g_jumped;  // frame of the racer's last respawn, 0 for none
 bool g_placesLogged = false;
+MKW_SAVE_STATE(g_raceinfo, g_lastFrame, g_count, g_logged, g_done, g_last, g_first, g_road, g_jumped, g_placesLogged);
 
 // MKW100_TEST_START_WATCH="x y z radius": every racer on that stretch of road, every 4 frames.
 bool Watched(float x, float y, float z) {
@@ -305,6 +310,7 @@ void Trace(uint32_t racers, uint32_t stage, uint32_t frame) {
         return list;
     }();
     static uint32_t s_updates = 0;
+    MKW_SAVE_STATE_OWN(s_updates);
     if (traced.empty() || ++s_updates % 10 != 0) return;
     for (const uint32_t r : traced) {
         float x, y, z;
@@ -316,6 +322,7 @@ void Trace(uint32_t racers, uint32_t stage, uint32_t frame) {
 // The pan over the grid and the countdown (stages 0 and 1). g_placed: where each kart was put.
 bool g_waiting = false;
 std::vector<std::array<float, 3>> g_placed;
+MKW_SAVE_STATE(g_waiting, g_placed);
 
 // A kart put down on a banked stretch of the road can get a push from the slope, and until GO a kart falls at only 1.3 units a
 // frame: on DS Yoshi Falls four light bikes of 512 floated off the inner edge of a bend at 15 units a frame and dropped at GO

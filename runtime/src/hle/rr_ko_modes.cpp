@@ -37,6 +37,7 @@
 // Addresses of the known Retro Rewind build only (hle/mod_build.h).
 
 #include "rr_ko_modes.h"
+#include "save_state.h"
 
 #include "hle/mod_build.h"
 #include "abi_bridge.h"
@@ -169,6 +170,7 @@ struct State {
     bool resolvePending = false;  // a new round began with racers already past its line
 };
 State s;
+MKW_SAVE_STATE(s);
 
 // Retro Rewind's LapKO::Mgr::BuildPlan for 12 racers: the plan its race length comes from.
 std::vector<uint32_t> Plan12(uint32_t koPerRace, uint32_t usual) {
@@ -452,6 +454,7 @@ enum : uint8_t { kNormal = 0, kTie = 1, kKod = 2 };
 std::array<uint8_t, PlayerSlots::kMaxPlayers> status{};
 // Set by every race frame of a KO race, cleared when its standings are scored.
 bool raceToScore = false;
+MKW_SAVE_STATE(status, raceToScore);
 
 void SetStatus(uint32_t mgr, uint32_t id, uint8_t value) {
     status[id] = value;
@@ -551,6 +554,7 @@ struct State {
     std::vector<uint8_t> stealLock;     // [gaining * n + losing]: frames a mushroom steal is locked
 };
 State r;
+MKW_SAVE_STATE(r);
 
 bool Eligible(CpuContext* ctx) {
     return lapko::s.on && lapko::Eligible() && CallGuest(ctx, kShouldApply) != 0;

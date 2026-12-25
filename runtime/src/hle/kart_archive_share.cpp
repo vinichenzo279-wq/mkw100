@@ -46,6 +46,7 @@
 #include "kart_workers.h"
 #include "memory.h"
 #include "runtime_log.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -89,6 +90,7 @@ std::map<std::pair<std::string, uint32_t>, uint32_t> g_loaded;  // (path, heap) 
 std::unordered_map<uint32_t, std::vector<uint32_t>> g_users;    // archive -> the files mounting it
 uint32_t g_shared = 0;
 uint64_t g_savedBytes = 0;
+MKW_SAVE_STATE(g_loaded, g_users, g_shared, g_savedBytes);
 
 // Paint.
 constexpr uint32_t kPaintColour = 0x14;                // StarAnmMgr: RGBA
@@ -121,6 +123,7 @@ std::unordered_map<uint32_t, std::deque<uint32_t>> g_paintFree;  // size -> copi
 uint32_t g_paintUsed = 0;    // of the pool, handed out at least once
 uint32_t g_paintLogAt = 1;   // models with a copy at once worth a log line, doubled each time
 uint32_t g_paintMissed = 0;
+MKW_SAVE_STATE(g_paint, g_paintFree, g_paintUsed, g_paintLogAt, g_paintMissed);
 
 std::string GuestPath(uint32_t address) {
     std::string path;

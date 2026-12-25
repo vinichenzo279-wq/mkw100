@@ -15,12 +15,14 @@
 #include "ppc_runtime.h"
 #include "runtime_log.h"
 #include "os_internal.h"
+#include "save_state.h"
 
 extern "C" uint32_t SetInterruptMask_801a66e0(uint32_t mask, uint32_t enable);
 
 namespace OsHleInternal {
 std::atomic<bool> g_interrupts_enabled{true};
 std::atomic<uint32_t> g_interrupt_mask{0};
+MKW_SAVE_STATE(g_interrupts_enabled, g_interrupt_mask);
 } // namespace OsHleInternal
 
 namespace {

@@ -16,6 +16,7 @@
 #include "guest_function_imports.h"
 #include "guest_abi/wide_bytes.h"
 #include "memory.h"
+#include "save_state.h"
 
 #include <cstdint>
 #include <array>
@@ -28,6 +29,7 @@ namespace {
 constexpr uint32_t kItemPlayerCount = 0x809C38B8;  // u8, Item::Manager's player count source
 constexpr uint8_t kPowHitSlots = 12;
 std::array<uint8_t, PlayerSlots::kMaxPlayers> expandedHits{};
+MKW_SAVE_STATE(expandedHits);
 bool ExpandedSolo() {  // GP (0) or VS (1), offline, no teams
     const uint32_t rd=Memory::Read32(MKW_GADDR(809BD728));
     return rd && WideBytes::Read(rd+0x24)>12 && WideBytes::Read(rd+0x24)<=expandedHits.size() &&
