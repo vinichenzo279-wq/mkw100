@@ -25,6 +25,7 @@ std::unordered_map<uint32_t, uint64_t> GuestFiberManager::s_threadGenerations;
 uint64_t GuestFiberManager::s_nextThreadGeneration = 1;
 std::vector<void*> GuestFiberManager::s_fibersPendingDelete;
 void* GuestFiberManager::s_schedulerFiber = nullptr;
+void* GuestFiberManager::s_besideFiber = nullptr;
 uint32_t GuestFiberManager::s_currentGuestThread = 0;
 bool GuestFiberManager::s_initialized = false;
 uint64_t GuestFiberManager::s_threadChanges = 0;
@@ -238,6 +239,11 @@ void GuestFiberManager::Shutdown() {
     }
     s_fibers.clear();
     s_threadGenerations.clear();
+
+    if (s_besideFiber) {
+        HostContext::Destroy(s_besideFiber);
+        s_besideFiber = nullptr;
+    }
 
     if (s_schedulerFiber) {
         HostContext::ShutdownScheduler(s_schedulerFiber);
@@ -584,7 +590,6 @@ std::vector<KeptFiber> g_keptFibers;
 uint32_t g_keptCurrent = 0;
 uint32_t g_keptPendingRetraces = 0;
 
-void* g_besideFiber = nullptr;
 void* g_besideBack = nullptr;
 void (*g_besideWork)() = nullptr;
 
@@ -619,12 +624,12 @@ const char* GuestFiberManager::SaveStateBusy() {
 }
 
 bool GuestFiberManager::SaveStateBeside(void (*work)()) {
-    if (g_besideFiber == nullptr) g_besideFiber = HostContext::Create(1024 * 1024, RunBeside, nullptr);
-    if (g_besideFiber == nullptr) return false;
+    if (s_besideFiber == nullptr) s_besideFiber = HostContext::Create(1024 * 1024, RunBeside, nullptr);
+    if (s_besideFiber == nullptr) return false;
     PurgePendingFibers();
     g_besideWork = work;
     g_besideBack = s_schedulerFiber;
-    HostContext::Switch(g_besideFiber);
+    HostContext::Switch(s_besideFiber);
     return true;
 }
 

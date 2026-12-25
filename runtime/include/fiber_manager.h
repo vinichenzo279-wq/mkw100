@@ -131,6 +131,7 @@ private:
     // The scheduler's own host context. Its opaque handle is supplied by the
     // active HostContext backend, so one field serves every supported host.
     static void* s_schedulerFiber;
+    static void* s_besideFiber;  // SaveStateBeside's
     static uint32_t s_currentGuestThread;
     static bool s_initialized;
     static uint64_t s_threadChanges;

@@ -108,8 +108,12 @@ void CALLBACK RunTrial(void* argument)
 // Three steps, then back to after the first: the next one has to be the second again.
 bool TryCopying()
 {
-    PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY shadow{};  // a second stack that cannot be put back
-    if (GetProcessMitigationPolicy(GetCurrentProcess(), ProcessUserShadowStackPolicy, &shadow, sizeof shadow) && shadow.EnableUserShadowStack) {
+    // With a shadow stack there is a second one that cannot be put back. The headers have this function from Windows 8 on only.
+    using GetPolicy = BOOL(WINAPI*)(HANDLE, PROCESS_MITIGATION_POLICY, PVOID, SIZE_T);
+    const auto getPolicy = reinterpret_cast<GetPolicy>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetProcessMitigationPolicy")));
+    PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY shadow{};
+    if (getPolicy && getPolicy(GetCurrentProcess(), ProcessUserShadowStackPolicy, &shadow, sizeof shadow) && shadow.EnableUserShadowStack) {
         return false;
     }
     Trial trial;
