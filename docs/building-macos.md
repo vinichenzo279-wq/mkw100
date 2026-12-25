@@ -216,6 +216,9 @@ translator emit-build-shards \
 
 ## 6. Step 4: Configure and Compile with CMake & Ninja
 
+> [!TIP]
+> `scripts/mkw100/build.sh [build-dir] [jobs]` does steps 2 to 4 for the base game. It also applies `patches/aurora/*.patch` to a private copy of Aurora (`aurora-mkw100/`). The commands below build Aurora without these patches, so its frame buffers are too small for big races.
+
 Configure the native C++ build targeting Apple Silicon:
 
 ```bash
@@ -244,6 +247,8 @@ During the build, CMake automatically copies the required runtime assets into `b
 - `build-macos/dsp_coef.bin`
 - `build-macos/initial_pipeline_cache.db`
 - `build-macos/wii_bootstrap/`
+- `build-macos/rank_icons/`
+- `build-macos/mkw100_assets/`
 
 ---
 

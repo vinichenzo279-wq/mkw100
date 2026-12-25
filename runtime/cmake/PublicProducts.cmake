@@ -283,6 +283,12 @@ function(mkw_configure_product target)
         "${MKW_RUNTIME_SOURCE_DIR}/assets/rank_icons"
         "$<TARGET_FILE_DIR:${target}>/rank_icons" VERBATIM)
 
+    # mkw100 runtime assets, mounted over the disc (hud_speedometer.cpp). Without the folder the game
+    # stops at startup with "ARCInitHandle: bad archive format". Install-MKW100.ps1 copies it to play\.
+    add_custom_command(TARGET ${target} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${MKW_RUNTIME_SOURCE_DIR}/assets/mkw100/MKW100"
+        "$<TARGET_FILE_DIR:${target}>/mkw100_assets/MKW100" VERBATIM)
+
     # Non-Windows TLS (runtime/src/hle/net/network_ssl.cpp's mbed TLS path) needs a trusted root
     # CA bundle to verify server certificates against - Windows gets this for free from the OS via
     # Schannel, mbed TLS does not ship one itself. Not SHA256-pinned like the DSP ROM above: unlike
