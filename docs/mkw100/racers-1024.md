@@ -49,6 +49,8 @@ values are kept beside the game's bytes:
     ids the 300-, 512- and 1024-racer traces saw cut;
   - `wclear`: a halfword or word store over kept bytes forgets them;
   - byte-extract `scale` and `sbyte` sites are wide-aware.
+  - `wbyte`, `wtrunc` and `wclear` are left out when a pack is translated (`IsBaseGameOnly`): packs stay at 255 racers or
+    fewer, and Item Fever has branches of its own at two `wbyte` addresses.
 - **Runtime natives** read and write those fields through `WideBytes::Read`/`Write`.
 - All of it is off unless a race of more than 255 racers is asked for (`WideBytes::Enable`: the
   `--race-players` option, the local VS count, or a player-slot count past 255). Up to 255 every

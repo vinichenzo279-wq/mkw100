@@ -45,6 +45,14 @@ public sealed class ArrayOverflowSites
 
     public enum SiteKind { Scale, Step, Index, ObjAdd, CmpImm, SByte, LoadHook, IndexB, IndexAdd, WByte, WTrunc, WClear, Scratch }
 
+    /// <summary>
+    /// Kinds only the base game uses, left out when translate-mod runs a pack: races past 255 racers
+    /// (WByte, WTrunc, WClear) and karts on several threads (Scratch). A pack may have its own
+    /// instruction at such an address: Item Fever branches at 0x805725F8 and 0x80573280.
+    /// </summary>
+    public static bool IsBaseGameOnly(SiteKind kind) =>
+        kind is SiteKind.WByte or SiteKind.WTrunc or SiteKind.WClear or SiteKind.Scratch;
+
     /// <param name="Offset">scale/step: byte offset from the instance. index: the table's address.</param>
     /// <param name="Shadow">index only: where elements 12.. of the table live.</param>
     /// <param name="Profile">null for the base game; else the translate-mod profile the site is for.</param>
