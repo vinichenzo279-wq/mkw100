@@ -22,8 +22,8 @@
 //    show more often with more karts. Online the loops stay on one thread, always.
 // MKW100_TEST_KART_PHASES=1/2/3: only the first loop / the second / both (default) in parallel.
 //
-// Off by default until the long test races are done. With [local_vs] several_cores = true (F10) it runs where KartLoops_MayShare says
-// so: offline GP and VS races of more than 12 in the base game. Everywhere else the game's own function runs.
+// On by default ([local_vs] several_cores, F10). It runs where KartLoops_MayShare says so: offline GP and VS races of more than 12 in
+// the base game. Everywhere else the game's own function runs.
 // Tests: MKW100_TEST_KART_THREADS=<n> sets the number of threads, 1 for none; MKW100_TEST_KART_LOOPS=1 runs the native loops on one
 // thread (the race must come out the same); an MKW100_ACCESS_TRACE build always uses them, and records race frames as
 // MKW100_TEST_KART_TRACE says.
@@ -78,7 +78,7 @@ constexpr uint32_t KartLoops_PowActive = 0x809C1898;   // u8
 constexpr uint32_t KartLoops_CameraMgr = 0x809C19B8;   // RaceCameraMgr*
 constexpr uint32_t KartLoops_Raceinfo = 0x809BD730;    // Raceinfo*: race frames at +0x20
 
-std::atomic<bool> g_kartAllowed{false};
+std::atomic<bool> g_kartAllowed{true};
 
 // How many threads run karts. More than six gained nothing (docs/mkw100/parallel-karts.md), and the graphics thread and the sound need
 // a core too: of the real cores, taken as half of the threads the PC has, one stays free. The trace build notes who touches what in

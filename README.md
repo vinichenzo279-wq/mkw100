@@ -13,7 +13,7 @@ A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races:
 - **200cc** in place of Mirror (the class button reads 200cc), with Pulsar's brake drifting, fast falling and cannon cap. A 200cc Grand Prix has Very Hard CPUs.
 - **Harder CPUs**: the CPU row on the rules page offers Hard, Very Hard and Impossible. F10 → Local VS has a CPU difficulty slider and the speed boost of Very Hard and Impossible (+40 and +80 by default).
 - Position icons 13th to 255th, a speedometer in the race HUD (Pulsar's, as Retro Rewind shows it), instant item boxes, scoring and item-distribution options for big fields, all characters/vehicles/cups unlocked, and optional 30 FPS rendering.
-- **Several CPU cores** (F10 → Local VS, being tested, off by default): offline races of more than 12 racers update their karts on up to six cores, for a higher frame rate in big races. The race should come out the same. Not online, in team races, battles or split screen, or in the mods.
+- **Several CPU cores** (F10 → Local VS, on by default): offline races of more than 12 racers update their karts on up to six cores, for a higher frame rate in big races. The race should come out the same. Not online, in team races, battles or split screen, or in the mods.
 - **Low-detail CPU racers** (F10 → Graphics, on by default): in races of more than 12 racers, CPUs use the game's split-screen models, for a higher frame rate. Never online.
 - **Debug item cycler**: a port of _Ro's code. In a race, hold Y and press D-pad left/right to pick an item. It is off by default.
 - **F10** opens the settings overlay. The Local VS tab holds the options above. They are saved to `UserData/Config.toml` in the play folder.
