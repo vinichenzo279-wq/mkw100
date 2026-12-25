@@ -1,17 +1,12 @@
-// mkw100: position icons drawn at run time from digit glyphs, for places without a rankNNN.tpl.
+// mkw100: position icons for 13th and up, drawn at run time from digit glyphs.
 //
-// runtime/assets/rank_icons/generate.py renders each place's icon (180x128, the game's size) at 4x:
-// the number and its suffix as ink masks, an outline grown round both, a dark 3D edge under it, a
-// light rim, a vertical gradient fill, then one premultiplied Lanczos downsample. Past the files
-// (256th and up) a picture per place would be 47 KB each (190 MB for 4096 places), but the inputs
-// are just ten digits and four suffixes: `generate.py --glyphs` writes their 4x ink masks
-// (rank_glyphs.bin, "MKRG" v1), and this file lays them out and runs the same steps in floats:
+// The inputs are ten digits and four suffixes as 4x ink masks (rank_glyphs.bin, "MKRG" v1; see
+// runtime/assets/rank_icons/README.md). This file lays them out at 4x the game's 180x128:
 //   - digits on one baseline at their advances, the suffix after a gap, both narrowed to fit
-//     (or widened up to 1.3x), the way render() fits them (Pillow's bicubic resampling);
-//   - outline = 27x27 max filter, rim = 9x9; the edge = the outline shifted three times, blurred;
-//   - straight-alpha "over" composites; premultiplied Lanczos-3 down to 1x; RGB5A3 TPL.
-// Pillow's own rounding between steps and its box-approximated Gaussian blur are not copied, so
-// pixels differ by a few levels from generate.py's; the shapes are the same.
+//     (or widened up to 1.3x);
+//   - outline = 27x27 max filter, rim = 9x9; a dark 3D edge = the outline shifted three times, blurred;
+//   - a vertical gradient fill whose colours depend on the place and the racer count (PaletteFor);
+//   - straight-alpha "over" composites; one premultiplied Lanczos-3 down to 1x; RGB5A3 TPL.
 
 #include "rank_compose.h"
 
@@ -27,14 +22,29 @@ constexpr int kW = 180, kH = 128, kS = 4;
 constexpr int kCw = kW * kS, kCh = kH * kS;
 constexpr int kDigitH = 104 * kS, kSuffixH = 40 * kS, kBaseline = 113 * kS;
 constexpr int kGap = 2 * kS, kAvail = 158 * kS;
-constexpr uint32_t kGreenUntil = 24;
 // With the racer count under the place: both rows' heights and baselines.
 constexpr int kPlaceH = 74 * kS, kPlaceBaseline = 79 * kS, kTotalH = 27 * kS, kTotalBaseline = 117 * kS;
 
 struct Rgb { float r, g, b; };
 struct Palette { Rgb top, mid, bottom, edge, rim; };
+constexpr Palette kGold{{255, 252, 208}, {255, 212, 48}, {234, 128, 14}, {40, 20, 4}, {255, 246, 196}};
+constexpr Palette kSilver{{255, 255, 255}, {204, 212, 222}, {112, 124, 142}, {18, 22, 30}, {250, 252, 255}};
+constexpr Palette kBronze{{255, 230, 200}, {214, 134, 74}, {124, 60, 24}, {32, 14, 6}, {255, 224, 192}};
 constexpr Palette kBlue{{229, 255, 252}, {69, 218, 226}, {44, 115, 204}, {6, 14, 38}, {210, 246, 255}};
 constexpr Palette kGreen{{236, 255, 214}, {112, 232, 92}, {36, 150, 52}, {8, 30, 10}, {220, 255, 200}};
+constexpr Palette kRed{{255, 222, 214}, {248, 72, 62}, {160, 12, 30}, {38, 4, 8}, {255, 208, 202}};
+
+// The first tenth of the field is gold (as the game's own 4th to 12th), the second silver, the third
+// bronze; then green to the middle, blue to 80 percent and red to the end.
+const Palette& PaletteFor(uint32_t place, uint32_t racers) {
+    const uint64_t tenths = uint64_t(place) * 10, n = racers;
+    if (tenths <= n) return kGold;
+    if (tenths <= 2 * n) return kSilver;
+    if (tenths <= 3 * n) return kBronze;
+    if (tenths <= 5 * n) return kGreen;
+    if (tenths <= 8 * n) return kBlue;
+    return kRed;
+}
 
 struct Mask {
     int w = 0, h = 0;
@@ -210,7 +220,7 @@ struct Canvas {
     void Solid(const Rgb& c, const Mask& m, float scale = 1.0f) {
         for (size_t i = 0; i < m.v.size(); ++i) Over(i, c.r, c.g, c.b, std::round(m.v[i] * scale));
     }
-    // generate.py gradient(): top to mid over the first half of y0..y1, mid to bottom over the rest.
+    // Top to mid over the first half of y0..y1, mid to bottom over the rest.
     void Gradient(const Palette& p, const Mask& m, int y0, int y1) {
         for (int y = 0; y < h; ++y) {
             const double t = std::clamp(double(y - y0) / std::max(1, y1 - y0), 0.0, 1.0);
@@ -235,7 +245,7 @@ const char* Ordinal(uint32_t n) {
     }
 }
 
-// The number's ink mask, cropped (generate.py text_mask(str(n), ...)).
+// The number's ink mask, cropped.
 Mask NumberMask(uint32_t place) {
     const std::string text = std::to_string(place);
     double pen = 0;
@@ -284,7 +294,7 @@ Canvas Paint(const Palette& p, const std::vector<Ink>& inks);
 
 // The place in a smaller row, with "/<total>" under it.
 Canvas RenderWithTotal(uint32_t place, uint32_t total) {
-    const Palette& p = place <= kGreenUntil ? kGreen : kBlue;
+    const Palette& p = PaletteFor(place, total);
     const auto scaled = [](const Mask& m, double sx, double sy) {
         return ResizeWidth(ResizeHeight(m, std::max(1, int(std::lround(m.h * sy)))), std::max(1, int(std::lround(m.w * sx))));
     };
@@ -312,9 +322,9 @@ Canvas RenderWithTotal(uint32_t place, uint32_t total) {
                      {mtot, kTotalBaseline - kTotalH, kTotalBaseline}});
 }
 
-// generate.py render(n, palette) at 1x, straight alpha.
-Canvas Render(uint32_t place) {
-    const Palette& p = place <= kGreenUntil ? kGreen : kBlue;
+// The place alone, at 1x, straight alpha.
+Canvas Render(uint32_t place, uint32_t racers) {
+    const Palette& p = PaletteFor(place, racers);
     Mask num = NumberMask(place);
     Mask suf = Suffix(place).ink;
     int width = num.w + kGap + suf.w;
@@ -436,10 +446,10 @@ bool LoadGlyphs(const std::vector<uint8_t>& file) {
 
 bool Loaded() { return rank_compose::g_loaded; }
 
-std::vector<uint8_t> Rgba(uint32_t place, uint32_t total) {
+std::vector<uint8_t> Rgba(uint32_t place, uint32_t racers, bool showRacers) {
     namespace rc = rank_compose;
     if (!rc::g_loaded || place == 0) return {};
-    const rc::Canvas c = total != 0 ? rc::RenderWithTotal(place, total) : rc::Render(place);
+    const rc::Canvas c = showRacers ? rc::RenderWithTotal(place, racers) : rc::Render(place, racers);
     std::vector<uint8_t> out(size_t(rc::kW) * rc::kH * 4);
     for (size_t i = 0; i < c.a.size(); ++i) {
         out[4 * i] = uint8_t(std::lround(c.r[i]));
@@ -450,11 +460,11 @@ std::vector<uint8_t> Rgba(uint32_t place, uint32_t total) {
     return out;
 }
 
-std::vector<uint8_t> Tpl(uint32_t place, uint32_t total) {
+std::vector<uint8_t> Tpl(uint32_t place, uint32_t racers, bool showRacers) {
     namespace rc = rank_compose;
-    const std::vector<uint8_t> px = Rgba(place, total);
+    const std::vector<uint8_t> px = Rgba(place, racers, showRacers);
     if (px.empty()) return {};
-    // generate.py tpl_rgb5a3: the game's header layout, image data at 0x40 in 4x4 blocks.
+    // The game's header layout, image data at 0x40 in 4x4 blocks.
     std::vector<uint8_t> tpl(0x40 + size_t(rc::kW) * rc::kH * 2, 0);
     rc::Put32(tpl, 0x00, 0x0020AF30);
     rc::Put32(tpl, 0x04, 1);
@@ -485,9 +495,10 @@ std::vector<uint8_t> Tpl(uint32_t place, uint32_t total) {
 } // namespace RankCompose
 
 #ifdef RANK_COMPOSE_TEST
-// Standalone check: rank_compose_test <rank_glyphs.bin> <out dir> <place>[/<total>]... writes rankNNN.rgba
-// and .tpl (with a total: rankNNNof<total>).
+// Standalone check: rank_compose_test <rank_glyphs.bin> <out dir> <place>-<racers> | <place>/<racers> ...
+// writes rank<place>of<racers>.rgba and .tpl; with "/" the racer count is drawn under the place (rank...n).
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 int main(int argc, char** argv) {
@@ -496,17 +507,16 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     if (!RankCompose::LoadGlyphs(bytes)) { std::puts("bad glyph file"); return 1; }
     for (int i = 3; i < argc; ++i) {
-        const uint32_t place = uint32_t(std::atoi(argv[i]));
-        const char* slash = std::strchr(argv[i], '/');
-        const uint32_t total = slash ? uint32_t(std::atoi(slash + 1)) : 0;
-        const std::string of = total ? "of" + std::to_string(total) : "";
-        char name[512];
-        std::snprintf(name, sizeof name, "%s/rank%03u%s.rgba", argv[2], place, of.c_str());
-        const auto rgba = RankCompose::Rgba(place, total);
-        std::ofstream(name, std::ios::binary).write(reinterpret_cast<const char*>(rgba.data()), std::streamsize(rgba.size()));
-        std::snprintf(name, sizeof name, "%s/rank%03u%s.tpl", argv[2], place, of.c_str());
-        const auto tpl = RankCompose::Tpl(place, total);
-        std::ofstream(name, std::ios::binary).write(reinterpret_cast<const char*>(tpl.data()), std::streamsize(tpl.size()));
+        char* end = nullptr;
+        const uint32_t place = uint32_t(std::strtoul(argv[i], &end, 10));
+        if (*end != '-' && *end != '/') return 2;
+        const bool show = *end == '/';
+        const uint32_t racers = uint32_t(std::strtoul(end + 1, nullptr, 10));
+        const std::string name = std::string(argv[2]) + "/rank" + std::to_string(place) + "of" + std::to_string(racers) + (show ? "n" : "");
+        const auto rgba = RankCompose::Rgba(place, racers, show);
+        std::ofstream(name + ".rgba", std::ios::binary).write(reinterpret_cast<const char*>(rgba.data()), std::streamsize(rgba.size()));
+        const auto tpl = RankCompose::Tpl(place, racers, show);
+        std::ofstream(name + ".tpl", std::ios::binary).write(reinterpret_cast<const char*>(tpl.data()), std::streamsize(tpl.size()));
     }
     std::puts("ok");
     return 0;

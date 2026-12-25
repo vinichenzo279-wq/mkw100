@@ -1777,7 +1777,7 @@ extern "C" void LocalVs_Rank_807f4a08(CpuContext* ctx) {
     const uint32_t rank=WideBytes::Read(player+0x20);
     if (!rank || rank>local_vs_detail::RaceCount()) return;
     const uint32_t count=local_vs_detail::RaceCount();
-    const bool icon=RankIcons::Show(ctx,self,rank,count>0xFF && local_vs_detail::racerTotal.load() ? count : 0);
+    const bool icon=RankIcons::Show(ctx,self,rank,count,count>0xFF && local_vs_detail::racerTotal.load());
     // No icon: Show hid the counter, and the overlay draws player 1's number.
     if (id!=local_vs_detail::OwnRacer()) return;  // other local players: the icon, or no counter
     local_vs_detail::hudIcons=icon;

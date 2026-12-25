@@ -809,11 +809,11 @@ of the face animations' textures, and low-detail drivers have no animations.
   a byte; trunc traces of 1-lap races show it (0x100).
 - At 512 racers the effect pools (doubled, 300 effects) fill up and some effects are not created
   (cosmetic, logged once).
-- Position counter (21.12): places past the `rank_icons/rank013.tpl`..`rank255.tpl` files are
-  composed at run time (`rank_compose.cpp`) from `rank_glyphs.bin` (digits and suffixes as 4x ink
-  masks, 1.5 MB), with `generate.py`'s steps; a worker thread composes the asked place and the 8
-  either side (about 0.1 s each), and the counter keeps its icon meanwhile. A file per place would
-  be 47 KB each (37 MB for 256th-1024th, 190 MB for 4096). The overlay counter (used when an icon is missing) packed place and count
+- Position counter: every place past 12th is composed at run time (`rank_compose.cpp`) from
+  `rank_icons/rank_glyphs.bin` (digits and suffixes as 4x ink masks, 1.5 MB), coloured by its share of
+  the field (`PaletteFor`; until 25.12 the places to 255th were `rankNNN.tpl` files in green and blue);
+  a worker thread composes the asked place and the 8 either side (about 0.1 s each), and the counter
+  keeps its icon meanwhile. A picture per place would be 47 KB each. The overlay counter (used when an icon is missing) packed place and count
   into 8 + 24 bits: 1021st of 1024 showed as "253/1027"; it now uses 16 bits each and four-digit
   widths (`local_vs.cpp`). With `[local_vs] racer_total` (F10, "Show the racer count under your place",
   off by default) the icon has the racer count under the place, from 13th place on. The 256 pictures
