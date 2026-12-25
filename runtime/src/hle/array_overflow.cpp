@@ -141,6 +141,7 @@ extern "C" uint32_t MKW100_ObjectArrayAdd(uint32_t object, uint32_t scaled, uint
     if (stride == 0 || scaled < kInlineSlots * stride || scaled >= kMaxPlayers * stride) {
         return object + scaled;
     }
+    if (shadow == kFlagSink) return shadow + scaled - offset;  // also from several threads at once
     // One shadow table per object, up to 8 per shadow base (0x1000 apart, 0x4000 in kObjectShadowBase), given out in turn per
     // base; objects are rebuilt each race, often at the same address, which then keeps its table.
     // A base used by one static table (Item Fever) always gives slot 0, the layout its `index`

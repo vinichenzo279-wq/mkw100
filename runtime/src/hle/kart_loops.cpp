@@ -15,7 +15,7 @@
 //  - A helper thread has its own CPU context, guest stack, search results and copy of the scratch memory (kart_scratch.h).
 //  - Sounds, effects, items and random numbers wait for the karts before (kart_gates.cpp).
 //  - A CPU driver at a route point asks where on the road all others are heading (0x8073C394): KartLoops_RoutePlace answers from notes.
-//  - Karts past 48 share scene lights (light_pool.cpp); the last kart's choice counts, so they are set after the loop.
+//  - Karts can share scene lights (light_pool.cpp) and changing one's models calls the game, so lights are set after the loop.
 //  - The last kart runs on the game's thread after all others, so shared scratch memory ends up as the game leaves it.
 //  - Two karts that both touch a third one keep their order too (KartLoops_Neighbours): float sums in another order differ.
 //  - The search for shared memory (kart_access_trace.cpp) covered parts of one race with 255 karts. A gap it did not meet would
@@ -32,6 +32,7 @@
 #include "guest_abi/wide_bytes.h"
 #include "guest_function_imports.h"
 #include "kart_workers.h"
+#include "light_pool.h"
 #include "memory.h"
 #include "netplay.h"
 #include "runtime_log.h"
@@ -342,6 +343,7 @@ void KartLoops_SetLights() {
         if (l.link == 0) continue;
         const uint32_t pointers = Memory::Read32(l.link);
         for (const uint32_t light : {0x44u, 0x48u}) Memory::Write8(Memory::Read32(pointers + light) + 0x21, l.index);
+        LightPool::Show(g_kartGameCtx, Memory::Read32(pointers + 0x44), l.index);
         l.link = 0;
     }
 }
@@ -661,6 +663,18 @@ REGISTER_NATIVE_WRAPPER_AS(0x8073C394, KartLoops_RoutePlace_8073c394, "KartLoops
 
 // Kart::Link::SetLightObjIdx(this, index)
 extern "C" void KartLoops_SetLight_8059197c(CpuContext* ctx) {
-    if (!KartLoops_KeepLight(ctx)) MKW_GUEST_NEXT(8059197C)(ctx);
+    if (KartLoops_KeepLight(ctx)) return;
+    const uint32_t link = ctx->gpr[3], number = ctx->gpr[4] & 0xFF;
+    MKW_GUEST_NEXT(8059197C)(ctx);
+    LightPool::Show(ctx, Memory::Read32(Memory::Read32(link) + 0x44), number);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8059197C, KartLoops_SetLight_8059197c, "KartLoops_SetLight_8059197c");
+
+// Kart::Link::InitLights(this, index): the same without the soft change, as after a fall.
+extern "C" void KartLoops_InitLights_80591924(CpuContext* ctx) {
+    const uint32_t link = ctx->gpr[3], number = ctx->gpr[4] & 0xFF;
+    const bool later = KartLoops_KeepLight(ctx);
+    MKW_GUEST_NEXT(80591924)(ctx);
+    if (!later) LightPool::Show(ctx, Memory::Read32(Memory::Read32(link) + 0x44), number);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80591924, KartLoops_InitLights_80591924, "KartLoops_InitLights_80591924");

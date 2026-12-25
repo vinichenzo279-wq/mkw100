@@ -137,6 +137,17 @@
 0x807F1758  0  objadd  12  0x20  0x81A00000  # add r16, r30, r0: Update stores positions[i]
 0x807F1AD8  0  objadd  12  0x20  0x81A00000  # add r4, r30, r0: positions[shown]
 0x807F1DA8  0  objadd  12  0x20  0x81A00000  # add r3, r3, r0: &positions[i]
+# Objects::HighwayCar (Moonview Highway): u8 touched[12] at +0x1B1, set by whoever touches the car (OnCollision), right before the
+# car's own values. Unchecked: racer 12 marked it as hit (+0x1BD), 89 wrote into its flight time (+0x208), 111 marked it as landed
+# (+0x220), which together made the angle endless (a 10,240-racer race stopped for good); later racers wrote over the next
+# objects. Racers 12+ write to one table for all cars (kFlagSink). The one reader (0x806D50F0) only restarts a timer per racer
+# with it (HighwayManager +0x120, sized by the racer count) and is left as it is: past 12 it reads what lies there.
+0x806D74B0  0  wtrunc  0  0x0  # touched[id] in Objects::HighwayCar::OnCollision
+0x806D7598  0  wtrunc  0  0x0  # touched[id]
+0x806D766C  0  wtrunc  0  0x0  # touched[id]
+0x806D74B8  0  objadd  1  0x1B1  0x81F00000  # add r4, r26, r0
+0x806D759C  0  objadd  1  0x1B1  0x81F00000  # add r3, r26, r0
+0x806D7670  0  objadd  1  0x1B1  0x81F00000  # add r3, r26, r0
 
 # Item Fever, all racers (profile item-fever): the struct at 0x818A2D30 also holds float[12] at
 # +0x10 and u8[12] at +0x40, read and written in 0x81817094 behind `racer < 12` guards. Racers

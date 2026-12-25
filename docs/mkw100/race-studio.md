@@ -67,7 +67,7 @@ finish. The same thing again within a few seconds is not told twice.
 What it passes to the game: `--race-studio` (a race to play or watch, not a test: it goes on to the results and the menus), `--race=<track>`,
 `--race-players=`, `--race-laps=`, `--race-roster=`, `--race-player=0:<character>:<vehicle>`, `--race-start=<place>`, `--race-cpu` (the
 game's own computer driver drives your racer; the camera and the display stay yours), `--race-record` (records this run without turning the setting on), `--race-results=scroll` (the results roll by themselves from your place up to the winner; F10 VS settings has it as a setting; a video goes on until they are there), `--race-camera=you|leader|crowd|tv`, `--race-skins=off|rr|cx`, `--race-rivals=<character>:<vehicle>:<share>,...` (the game's numbers or `any`, and `together`), `--chaos=<name>:<number>,...` and
-`--race-help=<lap>:<item or repeat=...>,...` (the items for you; the words are in `race_studio.cpp`).
+`--race-help=<lap>:<item or repeat=...>,...` (the items for you; `use=0` before them leaves them in your slot instead of using them at once, so `--race-help=0:use=0,0:mushroom` starts you with a mushroom; the words are in `race_studio.cpp`).
 
 ## Race controls (F9)
 
@@ -126,8 +126,8 @@ in `[chaos]`. With everything at its normal value the game is not touched: the t
 | `random_hits` | 0, 1 | 0 | every hit does something else |
 | `go` | 0, 1 | 0 | you never stop accelerating |
 
-**Knockout.** The first one is so many seconds after GO. Those in the last places go out: their karts shrink and are gone, and the game stops calculating them, so a big race runs faster with
-each round. A line at the top of the screen says how many are left, how many go next and when; it is red while you are one of them. If you go out, the camera follows the leader (V changes
+**Knockout.** The first one is so many seconds after GO. Those in the last places go out: they are thrown into the air as by a Bob-omb, their karts shrink and are gone, and the game stops calculating them, so a big race runs faster with
+each round. A line at the top of the screen says how many are left, how many go next and when, and for three seconds after a round how many went; it is red for the last five seconds and while you are one of them. It is on recorded videos too (`video_caption.cpp`). If you go out, the camera follows the leader (V changes
 that) until the race is over. The last knockout ends the race: whoever is ahead then has won. Places at the end: the later out, the better. Somebody who drives all
 laps before that ends the race as usual, so set enough laps; the start window says about how many. With 1024 racers and `knockout:30,knockout_racers:100` there are 11 rounds in 5:30.
 For Grand Prix and VS, offline.
@@ -154,9 +154,6 @@ a single chosen item goes up (`item_limits.cpp`), or most boxes would give a mus
 Lightning: `Item::ObjThunder::ApplyToPlayers` (0x807B7C20), what the item itself calls; how long it lasts: `Kart::Movement::ApplyShockEffect` (0x80580778). Items for everybody: `Item::Player::DecideItem` (0x80798C38), what an item box calls. Knockout: `knockout.cpp`, with the way karts of racers who leave an online race vanish.
 Item boxes: `extra_boxes.cpp` adds entries to the track's list of objects before the game makes them. The camera: `tv_camera.cpp`. The list of moments: `race_moments.cpp`. The other racers: `rivals.cpp`, dealt in `boot_race.cpp` for a race started here and with the
 series' racers in `local_vs.cpp` for one from the menus.
-
-**Not built or tried yet (24.12.):** `my_weight`, `lightning`, `explosions`, `blue_shells`, `extra_boxes`, the three knockout options, "Give me", the start grid for other sizes, the camera, choosing the other racers, custom looks
-from the start window and past 255 racers, the list of moments. The start window itself is tried: its command lines, setups and picture.
 
 `MKW100_TEST_STUDIO=<race frame>:<command>,...` works the panel in tests (commands in `race_studio.cpp`). `MKW100_TEST_SHOW=panel` or `=chaos` starts with the
 panel or the Chaos page open, for pictures of them.

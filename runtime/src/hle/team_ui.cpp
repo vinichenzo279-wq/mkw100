@@ -13,6 +13,7 @@
 // PlayAnimationAtFrameAndDisable only deactivates the group, as RR does at those call sites.
 
 #include "teams.h"
+#include "hle/knockout.h"
 
 #include "abi_bridge.h"
 #include "custom_messages.h"
@@ -59,6 +60,7 @@ constexpr uint32_t kRaceScenarioPlayers = 0x28;                          // Race
 constexpr uint32_t kPlayerType = 0x10;                                   // 0 = real local
 
 constexpr uint32_t kMapPlayer = 0x1B4;              // CtrlRace2DMapCharacter: u8 player id
+constexpr uint32_t kMarkerHidden = 0x80;            // u8: the marker is not drawn
 constexpr uint32_t kMapChara = 0x1B8;               // charaPane, charaShadow0Pane, charaShadow1Pane
 
 uint32_t TeamUiCall(CpuContext* ctx, const CpuContext& saved, uint32_t fn, uint32_t r3, uint32_t r4 = 0, uint32_t r5 = 0) {
@@ -312,6 +314,10 @@ void TeamUiMapTrace(uint32_t marker) {
 // CtrlRace2DMapCharacter::OnUpdate(this)
 extern "C" void TeamUi_MapCharacterUpdate_807eb250(CpuContext* ctx) {
     const uint32_t marker = ctx->gpr[3];
+    if (Knockout::Gone(WideBytes::Read(marker + kMapPlayer))) {  // knocked out: off the map too
+        Memory::Write8(marker + kMarkerHidden, 1);
+        return;
+    }
     MKW_GUEST_NEXT(807EB250)(ctx);
     TeamUiMapTrace(marker);
     if (!Teams::Active()) return;

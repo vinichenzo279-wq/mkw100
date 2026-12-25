@@ -63,7 +63,10 @@ inline constexpr uint32_t kObjectShadowSize = 0x600000;
 static_assert(kMaxPlayers < 0x4000);
 inline constexpr uint32_t kObjectTableSpacing = ((kMaxPlayers - kInlineSlots) * 12 + 0xFFF) / 0x1000 * 0x1000 > 0x4000
     ? ((kMaxPlayers - kInlineSlots) * 12 + 0xFFF) / 0x1000 * 0x1000 : 0x4000;
-static_assert(8 * kObjectTableSpacing <= kObjectShadowSize);  // MKW100_ObjectArrayAdd: 8 tables a base
+// Flags per racer in objects of which there are many, not needed past racer 12: one table for all takes the writes.
+inline constexpr uint32_t kFlagSink = 0x81F00000, kFlagSinkSize = 0x10000;
+static_assert(kMaxPlayers <= kFlagSinkSize && kObjectShadowBase + kObjectShadowSize >= kFlagSink + kFlagSinkSize);
+static_assert(kObjectShadowBase + 8 * kObjectTableSpacing <= kFlagSink);  // MKW100_ObjectArrayAdd: 8 tables a base
 
 inline constexpr uint32_t kNoArray = 0xFFFFFFFF;
 // ArrayClass::member for a static object: instanceGlobal is the object itself, not a pointer to it.

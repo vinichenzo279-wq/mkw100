@@ -1,5 +1,7 @@
 #pragma once
 
+#include "video_caption.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -39,6 +41,8 @@ bool Recording();
 // A line for the list of moments, a text file with the name of the video next to it: the time in the video and this
 // (hle/race_moments.cpp).
 void Moment(std::string_view text);
+// What is written on the video from now on; empty texts: nothing.
+void Caption(const VideoCaption::Text& text);
 // The game leaves the race for another part of the game.
 void RaceLeft();
 // A frame ends now; gamePicture: with a new picture of the game in it.

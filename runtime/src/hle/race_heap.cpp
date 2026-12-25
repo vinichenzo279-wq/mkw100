@@ -56,6 +56,7 @@
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "heap_free_index.h"
+#include "hle/light_pool.h"
 #include "hle/mod_build.h"
 #include "guest_abi/wide_bytes.h"
 #include "memory.h"
@@ -1055,6 +1056,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80050570, RaceHeap_TevColorCopyTo_80050570, "RaceHe
 // (MKW100_HEAP_TRAP), the model being processed is named in a trap report.
 extern "C" void RaceHeap_ScnMdlG3dProc_80074770(CpuContext* ctx) {
     static const bool trapping = std::getenv("MKW100_HEAP_TRAP") != nullptr;
+    const LightPool::Drawing drawing(ctx->gpr[3], ctx->gpr[4]);
     if (!trapping) {
         MKW_GUEST_NEXT(80074770)(ctx);
         return;

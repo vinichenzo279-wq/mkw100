@@ -93,6 +93,7 @@ struct Video {
     std::condition_variable room;  // for the render thread
     std::deque<Picture> pictures;
     std::vector<std::vector<uint8_t>> spare;
+    std::deque<std::pair<uint64_t, VideoCaption::Text>> captions;  // from that step on
     std::vector<int16_t> sound;    // at kGameSoundRate, left before right
     uint64_t requested = 0;        // pictures asked for
     uint64_t returned = 0;         // and handed over since
@@ -229,6 +230,14 @@ private:
             RT_LOGF("recorder", "%ux%u, encoder: %s\n", picture.width, picture.height, file_.Encoder().c_str());
             picture.step = 0;  // the video starts with it
         }
+        {
+            std::lock_guard lock(video_.mutex);
+            while (!video_.captions.empty() && video_.captions.front().first <= picture.step) {
+                caption_ = std::move(video_.captions.front().second);
+                video_.captions.pop_front();
+            }
+        }
+        VideoCaption::Draw(picture.data.data(), picture.width, picture.height, caption_);
         if (current_) {
             if (picture.step <= current_->step) return;
             WriteCurrent(picture.step);
@@ -302,6 +311,7 @@ private:
     RaceVideoFile file_;
     SDL_AudioStream* resampler_ = nullptr;
     std::optional<Picture> current_;
+    VideoCaption::Text caption_;
     uint64_t sound_ = 0;  // samples written, at RaceVideoFile::kSoundRate
     uint32_t pictures_ = 0;
     Clock::time_point looked_;
@@ -531,6 +541,17 @@ void Moment(std::string_view text) {
     else std::snprintf(time, sizeof time, "%u:%02u", uint32_t(seconds / 60), uint32_t(seconds % 60));
     std::ofstream list(std::filesystem::path(video->path).replace_extension(".txt"), std::ios::app);
     list << time << ' ' << text << '\n';
+}
+
+void Caption(const VideoCaption::Text& text) {
+    static VideoCaption::Text last;
+    static const Video* of = nullptr;
+    Video* const video = g_video;
+    if (video == nullptr || (video == of && text == last)) return;
+    of = video;
+    last = text;
+    std::lock_guard lock(video->mutex);
+    video->captions.emplace_back(g_step, text);
 }
 
 void RaceLeft() {

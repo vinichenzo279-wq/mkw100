@@ -221,8 +221,8 @@ structs, so porting them before the engine layout settles means doing it twice.
   AI::Manager +0x98 is a `% 12` round robin; 0x8073C394 clamps AI ranks
   to 0..11. Effect draw loops may still walk 12 groups (not checked). When
   the race's scene light pool runs out (2 per kart; 48 karts fit, 64 did not)
-  karts share lights round robin (`runtime/src/hle/light_pool.cpp`), so a
-  shared light follows whichever owner updates it last. Respawn points spread
+  the first 12 karts keep real lights and the others use one
+  of eight, one per light number of the road (`runtime/src/hle/light_pool.cpp`). Respawn points spread
   karts by a 12-entry table (0x8088FA08); players past 12 take entry
   id % 12 (`runtime/src/hle/respawn_point.cpp`), so with 100 up to 9 share a
   spot.

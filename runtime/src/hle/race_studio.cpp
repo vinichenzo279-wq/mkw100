@@ -138,7 +138,7 @@ bool StudioItemWord(std::string_view word) {
 bool StudioRepeatWord(std::string_view word) { return std::find(kRepeatWords.begin(), kRepeatWords.end(), word) != kRepeatWords.end(); }
 
 // One command: an item (star, mega, bullet, bomb, ...), repeat=<star|mega|bullet|starmega|turns|starbombs|off>, look=<0|1|often>,
-// drive=<0|1>, bumps=<0|1>, camera=<you|leader|crowd|tv>, end.
+// use=<0|1> (the items given after it are used at once), drive=<0|1>, bumps=<0|1>, camera=<you|leader|crowd|tv>, end.
 void StudioDo(const std::string& text) {
     const size_t is = text.find('=');
     const std::string name = text.substr(0, is), value = is == std::string::npos ? "" : text.substr(is + 1);
@@ -147,6 +147,8 @@ void StudioDo(const std::string& text) {
     } else if (name == "look") {
         g_lookOn = value == "1";
         g_lookOften = value == "often";
+    } else if (name == "use") {
+        g_useAtOnce = value == "1";
     } else if (name == "drive") {
         g_drives = value == "1";
     } else if (name == "bumps") {
@@ -217,11 +219,12 @@ bool RaceStudio::ParseArgument(std::string_view arg) {
         constexpr std::string_view kAgain = "repeat=";
         int lap = 0;
         const auto [end, ec] = std::from_chars(number.data(), number.data() + number.size(), lap);
-        const bool known = text.starts_with(kAgain) ? StudioRepeatWord(text.substr(kAgain.size())) : StudioItemWord(text);
+        const bool known = text.starts_with(kAgain) ? StudioRepeatWord(text.substr(kAgain.size())) : text == "use=0" || text == "use=1" || StudioItemWord(text);
         if (number.empty() || ec != std::errc{} || end != number.data() + number.size() || lap < 0 || lap > 99 || !known) {
             std::string words;
             for (const StudioChoice& c : kChoices) words += std::string(c.word) + ", ";
             for (const char* word : kRepeatWords) words += std::string(" repeat=") + word;
+            words += " use=0 (the items after it wait in your slot) use=1";
             throw std::invalid_argument("--race-help expects <lap 0 to 99>:<what>,... with one of " + words);
         }
         g_help.push_back({lap, std::string(text)});
