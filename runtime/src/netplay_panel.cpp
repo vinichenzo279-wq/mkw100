@@ -81,7 +81,7 @@ void LoadChoices() {
             if (kCourseNames[i].id == *config.netplayCourse) g_courseIndex = int(i);
         }
     }
-    if (config.netplayRacers) g_racers = int(std::clamp<uint32_t>(*config.netplayRacers, 1, uint32_t(LocalVs::MaxRacers())));
+    if (config.netplayRacers) g_racers = int(std::clamp<uint32_t>(*config.netplayRacers, 1, uint32_t(LocalVs::MaxOnlineRacers())));
     if (config.netplayDelay) g_delay = int(std::clamp<uint32_t>(*config.netplayDelay, 1, 10));
     if (config.netplaySlowPercent) g_slowPercent = int(std::min<uint32_t>(*config.netplaySlowPercent, 90));
     if (config.netplaySlowSeconds) g_slowSeconds = int(std::clamp<uint32_t>(*config.netplaySlowSeconds, 10, 120));
@@ -235,7 +235,7 @@ void DrawRoom(const Netplay::PanelState& state) {
             ImGui::EndCombo();
         }
         const int humans = std::max(1, int(state.members.size()));
-        const int most = LocalVs::MaxRacers();
+        const int most = LocalVs::MaxOnlineRacers();
         g_racers = std::clamp(g_racers, humans, most);
         ImGui::SetNextItemWidth(260);
         ImGui::SliderInt("Racers (players and CPUs)", &g_racers, humans, most, "%d", ImGuiSliderFlags_AlwaysClamp);

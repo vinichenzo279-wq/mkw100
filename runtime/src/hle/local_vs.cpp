@@ -177,6 +177,7 @@ void Initialize() {
     local_vs_detail::diversity = c.localVsDiversity.value_or(true);
     local_vs_detail::thirtyFps = c.localVsThirtyFps.value_or(false);
     local_vs_detail::adaptiveFps = c.localVsAdaptiveFps.value_or(true);
+    KartWorkers::SetAllowed(c.localVsSeveralCores.value_or(true));
     local_vs_detail::instantBoxes = c.localVsInstantBoxes.value_or(true);
     local_vs_detail::laps = std::clamp(int(c.localVsLaps.value_or(0)), 0, 99);
     local_vs_detail::startPosition = std::clamp(int(c.localVsStartPosition.value_or(0)), 0, local_vs_detail::kRandomStart);
@@ -284,7 +285,8 @@ constexpr int kSplitScreen8MaxRacers = 255;
 constexpr int kInsaneKartMaxRacers = 255;
 // A pack build MKW100's pack fixes were not measured on (mod_build.h) keeps the game's 12.
 constexpr int kUnknownModMaxRacers = 12;
-// A start is made for a multiple of this many racers (local_vs.h).
+// A start is made for up to 255 racers, or for a multiple of 2048 (local_vs.h).
+constexpr uint32_t kSmallStart = 255;
 constexpr uint32_t kStartStep = 2048;
 static uint32_t startRacers = kStartStep;
 // [local_vs] graphics_memory.
@@ -294,10 +296,11 @@ static bool SaveGraphicsMemory() {
     return mode != "full" && startRacers > kStartStep && SDL_GetSystemRAM() < 24 * 1024;
 }
 uint32_t PlanStart(uint32_t bootPlayers) {
+    startRacers = kSmallStart;  // the packs stay there: MaxRacers
     if (!RuntimeProduct::IsRetroRewind()) {
         const uint32_t wanted = std::clamp(std::max(bootPlayers, RuntimeConfigFile::Get().localVsPlayers.value_or(100)),
                                            1u, PlayerSlots::kMaxPlayers);
-        startRacers = std::min((wanted + kStartStep - 1) / kStartStep * kStartStep, PlayerSlots::kMaxPlayers);
+        if (wanted > kSmallStart) startRacers = std::min((wanted + kStartStep - 1) / kStartStep * kStartStep, PlayerSlots::kMaxPlayers);
     }
     PlayerSlots::g_capacity = std::max(PlayerSlots::g_capacity, startRacers);
     return startRacers;
@@ -309,6 +312,7 @@ FrameBuffers StartFrameBuffers() {
     // fewer karts, and patches/aurora/0006 leaves out what does not fit.
     const uint64_t k = startRacers / kStartStep, mib = 1u << 20;
     FrameBuffers b{0, 0, 0, 0, SaveGraphicsMemory() ? 2u : 5u};
+    if (k == 0) b = {48 * mib, 96 * mib, 24 * mib, 48 * mib, b.staging};  // up to 255 racers; every staging buffer holds all four
     if (k >= 2) {
         b.vertex = std::max<uint64_t>(128, 40 * k) * mib;
         b.uniform = std::max<uint64_t>(192, 40 * k) * mib;
@@ -371,13 +375,14 @@ void ResetBootOptions() {
     local_vs_detail::bootLaps = 0;
     local_vs_detail::bootTier = 0;
 }
+int MaxOnlineRacers() { return std::min(MaxRacers(), 0xFF); }
 int DesiredCount() { return std::min(local_vs_detail::desiredCount.load(), MaxRacers()); }
 // What the setting may hold: past MaxRacers it applies from the next start.
 static int MaxSetting() { return RuntimeProduct::IsRetroRewind() ? MaxRacers() : int(PlayerSlots::kMaxPlayers); }
 void SetDesiredCount(int count) {
     count = std::clamp(count, 1, MaxSetting());
     local_vs_detail::desiredCount = count;
-    if (count > 0xFF) WideBytes::Enable(true);
+    if (DesiredCount() > 0xFF) WideBytes::Enable(true);
     RuntimeConfigFile::WriteSetting("local_vs", "players", std::to_string(count));
 }
 void KoKeep(const std::vector<uint32_t>& kept) {
@@ -525,6 +530,11 @@ void DrawSettings() {
     if (ImGui::Checkbox("Adaptive 30 FPS rendering when a big race slows down", &adaptive)) {
         adaptiveFps = adaptive;
         RuntimeConfigFile::WriteSetting("local_vs", "adaptive_30fps", adaptive ? "true" : "false");
+    }
+    bool cores = KartWorkers::Allowed();
+    if (ImGui::Checkbox("Use several CPU cores for the karts (offline, more than 12 racers)", &cores)) {
+        KartWorkers::SetAllowed(cores);
+        RuntimeConfigFile::WriteSetting("local_vs", "several_cores", cores ? "true" : "false");
     }
     if (ImGui::Button("Finish race / battle now (debug)")) finishRaceNow = true;
     ImGui::SameLine();

@@ -3428,7 +3428,7 @@ void Netplay::PanelStartRace(const PanelRace& race) {
         if (!g_room.open || !g_room.menu || !g_netplayHosting || !g_room.welcomed) return;
         if (g_room.roomRace == g_room.playedRace) throw std::runtime_error("the last race is still ending for someone");
         const uint32_t humans = std::max<uint32_t>(g_room.members, 1);
-        const uint32_t most = uint32_t(LocalVs::MaxRacers());
+        const uint32_t most = uint32_t(LocalVs::MaxOnlineRacers());
         if (humans > most) throw std::runtime_error("more players than this build's " + std::to_string(most) + " racers");
         const uint32_t racers = std::clamp<uint32_t>(std::max(race.racers, humans), 1, most);
         BootRace::ResetSetup();

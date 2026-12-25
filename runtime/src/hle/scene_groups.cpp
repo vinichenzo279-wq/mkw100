@@ -19,8 +19,11 @@
 #include "memory.h"
 #include "runtime_log.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -29,6 +32,7 @@ constexpr uint32_t kScnStockChildren = 768;      // the constant in 0x80562444
 constexpr uint32_t kScnRacedata = 0x809BD728;    // Racedata*, u8 player count at +0x24
 
 bool gInCreateScnGroup = false;  // game thread only
+std::vector<uint32_t> gSceneGroups;  // the scene's ScnGroups, for ScnGroups_Check
 
 uint32_t ScnPlayerCount() {
     const uint32_t racedata = Memory::Read32(kScnRacedata);
@@ -62,6 +66,7 @@ extern "C" void ScnGroup_Construct_8006e390(CpuContext* ctx) {
         ctx->gpr[5] = 2 * kScnStockChildren * players / kScnStockPlayers;
     }
     MKW_GUEST_NEXT(8006E390)(ctx);
+    if (gInCreateScnGroup && ctx->gpr[3] != 0) gSceneGroups.push_back(ctx->gpr[3]);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8006E390, ScnGroup_Construct_8006e390, "ScnGroup_Construct_8006e390");
 
@@ -78,6 +83,7 @@ constexpr uint32_t kScnRootStockObjects = 768;  // the constants in 0x80562180
 } // namespace
 
 extern "C" void ScnMgr_InitImpl_80562180(CpuContext* ctx) {
+    if (ctx->lr == 0x805B3B20u) gSceneGroups.clear();  // from ScnMgrRace::Init; a scene's other managers come after it
     gInScnMgrInit = ScaledScnMgr(ctx->gpr[3]);
     MKW_GUEST_NEXT(80562180)(ctx);
     gInScnMgrInit = false;
@@ -162,3 +168,29 @@ extern "C" void ScnGroups_ToggleVisible_8055c9f0(CpuContext* ctx) {
     MKW_GUEST_NEXT(8055C9F0)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8055C9F0, ScnGroups_ToggleVisible_8055c9f0, "ScnGroups_ToggleVisible_8055c9f0");
+
+// MKW100_TEST_SCENE_LISTS=1 (tests, from kart_loops.cpp): every 60 frames, whether a model is in a group twice or is listed in a group
+// that is no longer its parent. Race results do not show that; the models only go missing on screen.
+void ScnGroups_Check() {
+    static const bool on = std::getenv("MKW100_TEST_SCENE_LISTS") != nullptr;
+    static uint32_t frames = 0, checks = 0, wrong = 0;
+    if (!on || ++frames % 60 != 0) return;
+    static std::vector<uint32_t> models;
+    uint32_t listed = 0;
+    for (const uint32_t group : gSceneGroups) {
+        const uint32_t list = Memory::Read32(group + 0xDC), count = Memory::Read32(group + 0xE4);
+        models.clear();
+        uint32_t strangers = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            models.push_back(Memory::Read32(list + 4 * i));
+            strangers += Memory::Read32(models.back() + 4) != group;
+        }
+        std::sort(models.begin(), models.end());
+        const uint32_t twice = count - uint32_t(std::unique(models.begin(), models.end()) - models.begin());
+        listed += count;
+        if ((twice != 0 || strangers != 0) && wrong++ < 20) {
+            RT_LOGF("scene", "WRONG model list %08X: %u models, %u in it twice, %u of another group\n", group, count, twice, strangers);
+        }
+    }
+    if (++checks % 10 == 0) RT_LOGF("scene", "model lists checked %u times, %u wrong; now %u groups, %u models\n", checks, wrong, uint32_t(gSceneGroups.size()), listed);
+}

@@ -35,8 +35,10 @@ int LapKoPerLap();  // --race-very-hard / --race-impossible, for this run only
 int DesiredCount();
 // The most racers this start of this product runs.
 int MaxRacers();
-// What this start of the game is made for: the racers setting (or --race-players) rounded up to a
-// multiple of 2048. The renderer's frame buffers and the second extra RAM (guest_abi/memory.h) are
+// The same online, where nobody has tried more than 255.
+int MaxOnlineRacers();
+// What this start of the game is made for: up to 255 racers, or the racers setting (or --race-players)
+// rounded up to a multiple of 2048. The renderer's frame buffers and the second extra RAM (guest_abi/memory.h) are
 // made once, so MaxRacers stays there until the next start. Called once, before the guest memory and
 // the renderer are made; without it MaxRacers stays at 2048.
 uint32_t PlanStart(uint32_t bootPlayers);

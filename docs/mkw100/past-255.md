@@ -137,7 +137,7 @@ a constant chosen for 255:
 | RaceBalloons shadow: 0x1000 per object | `MKW100_ObjectArrayAdd` | Vec3 × (N-12) = 0xB64 at 255 | 0x1770: grow to 0x2000 | 0x2E50: 0x4000 |
 | Effect group tables | `effect_groups.cpp`: `kMaxPlayers + kKartGroupBase` slots in the native-tables span | span is 1 MiB | constant | constant |
 | Place strings "13th".."255th" | `custom_messages.cpp`: message index `0x7E00 + place` must stay below 0x7FFE; text at `kMenuText + 0x10000` | **509** | move the index base | move the index base, 16 KB of text |
-| Position icons | `runtime/assets/rank_icons` rank013..rank255 | 255 | generate 256..512 (`generate.py`) | 256..1000 |
+| Position icons | `runtime/assets/rank_icons/rank_glyphs.bin`, digits put together while the race runs (`rank_compose.cpp`) | none | done | done |
 | Position sort | `race_positions.cpp` `kPositionsMaxRacers` | 255 | constant, plus wide writes of the rank byte | same |
 | DriverMgr longer allocation | `driver_manager.cpp`: `0x161 + kMaxPlayers` | 255 | constant | constant |
 | AI rank, POW hits, KO modes | `ai_rank.cpp`, `pow_manager.cpp`, `rr_ko_modes.cpp`: `std::array<…, kMaxPlayers>` | 255 | constant | constant |

@@ -161,7 +161,7 @@ void FarCpu::SetDrawDistance(uint32_t units) {
 // Kart::Manager::Update (0x8058FFE8), once a frame before the karts: which CPU racers keep their
 // sound logic, and the far distance of their clipping.
 void FarPairs_Frame(uint32_t mgr);  // far_pairs.cpp
-bool KartLoops_Update(CpuContext* ctx);  // kart_loops.cpp: the loops run natively (test switch)
+bool KartLoops_Update(CpuContext* ctx);  // kart_loops.cpp: the karts on several threads
 
 extern "C" void FarCpu_KartManagerUpdate_8058ffe8(CpuContext* ctx) {
     const FarCpuConfig& c = FarCpu_Settings();

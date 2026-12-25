@@ -57,6 +57,10 @@ uint32_t CurrentKart();
 
 Stats TakeStats();
 
+// The setting ([local_vs] several_cores, F10): on unless switched off. How many threads that gives is up to the PC (kart_loops.cpp).
+bool Allowed();
+void SetAllowed(bool on);
+
 }  // namespace KartWorkers
 
 // kart_loops.cpp. Keeps what the game's collision code remembers between two calls and puts it back at the end of its life: for

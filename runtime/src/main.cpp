@@ -1521,7 +1521,7 @@ int RuntimeMain(int argc, char** argv) {
         // aurora_initialize does.
         Wiimote::ConfigureSdlHints(RuntimeConfigFile::WiiRemotesEnabled());
 
-        // mkw100: more than 2048 racers need larger frame buffers, made once here.
+        // mkw100: how large they are depends on the number of racers; made once, here.
         const LocalVs::FrameBuffers frameBuffers = LocalVs::StartFrameBuffers();
         aurora_set_frame_buffers(frameBuffers.vertex, frameBuffers.uniform, frameBuffers.index, frameBuffers.storage,
                                  frameBuffers.staging);

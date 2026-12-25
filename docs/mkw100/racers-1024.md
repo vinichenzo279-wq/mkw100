@@ -302,8 +302,9 @@ are best raised to 10240 once, then tested at 5120, 8192 and 10240 with short ru
 What the study above asked for, in one change.
 
 - **Limit:** `PlayerSlots::kMaxPlayers` is 10240, `WideBytes::kLimit` 0x4000. A start of the game is made for
-  the racers setting (or `--race-players`) rounded up to a multiple of 2048 (`LocalVs::PlanStart`);
-  F10 offers up to that many until the next start. Loops that set up every slot stop at
+  up to 255 racers, with the frame buffers the 255-racer version always had, or for the racers setting (or
+  `--race-players`) rounded up to a multiple of 2048 (`LocalVs::PlanStart`); the menu offers up to that many,
+  F10 also more, from the next start. Online stays at 255 (`LocalVs::MaxOnlineRacers`). Loops that set up every slot stop at
   `PlayerSlots::Capacity()`, so small races do not pay for 10240.
 - **Memory map:** slots at 0xE1000000 (90 MiB, 9 KiB windows), native tables at 0xE8000000 (7 parts of
   4 MiB). A start for more than 4096 racers gets a second extra RAM of 512 MiB at 0xA0000000 (physical

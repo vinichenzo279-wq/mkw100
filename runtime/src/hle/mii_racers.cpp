@@ -325,7 +325,7 @@ uint32_t MaxFaces() {
 
 // --- the race ---------------------------------------------------------------------------------
 
-bool GuestRamAt(uint32_t address) { return address >= 0x80000000u && address < 0x98000000u; }
+bool GuestRamAt(uint32_t address) { return Memory::IsObjectRam(address); }
 
 uint32_t Racedata() {
     const uint32_t racedata = Memory::Read32(PlayerSlots::kRacedataGlobal);

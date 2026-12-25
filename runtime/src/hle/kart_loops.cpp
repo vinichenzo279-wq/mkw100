@@ -1,14 +1,14 @@
-// mkw100: Kart::Manager::Update (0x8058FFE8) as native loops, behind a test switch.
+// mkw100: Kart::Manager::Update (0x8058FFE8) as native loops, the karts on several threads.
 //
 // The game updates its karts in three loops: a reset, Kart::Player::UpdateKartSub (0x8058EEB4: input, AI,
 // movement) for every kart, then Kart::Player::Update2 (0x8058EEBC: physics, course and kart collision) for
-// every kart. The last two are half of the game thread at 1024 racers (docs/mkw100/parallel-karts.md). Here
+// every kart. The last two are half of the game thread in the biggest races (docs/mkw100/parallel-karts.md). Here
 // they run from native code in the same order with the same calls, so that
 //  - an MKW100_ACCESS_TRACE build knows which kart every guest access belongs to and can list what karts
 //    touch of each other (kart_access_trace.cpp);
 //  - karts that do not touch each other can run on several threads.
 //
-// MKW100_TEST_KART_THREADS=<n>: the loops run on n threads (kart_workers.h keeps every kart's view that of the game's order).
+// How the loops run on several threads (kart_workers.h keeps every kart's view that of the game's order):
 //  - Which karts wait for which: EntityManager_KartPairs. A kart moves another one only after the search, or through an item or a
 //    course object both are at. In the first loop CPU drivers also look at karts elsewhere: KartLoops_DriverPairs.
 //  - UpdateSlipStream (0x80586FA8) looks at every kart, but only for the kart that Raceinfo +0x38 names: that one runs alone.
@@ -19,12 +19,14 @@
 //  - The last kart runs on the game's thread after all others, so shared scratch memory ends up as the game leaves it.
 //  - Two karts that both touch a third one keep their order too (KartLoops_Neighbours): float sums in another order differ.
 //  - The search for shared memory (kart_access_trace.cpp) covered parts of one race with 255 karts. A gap it did not meet would
-//    show more often with more karts, so with 1024 to 10240 a race is known to repeat only as far as the runs in
-//    docs/mkw100/parallel-karts.md went. Online the loops stay on one thread, always.
+//    show more often with more karts. Online the loops stay on one thread, always.
 // MKW100_TEST_KART_PHASES=1/2/3: only the first loop / the second / both (default) in parallel.
 //
-// Off by default. MKW100_TEST_KART_LOOPS=1 turns it on in a normal build (the race must come out the same);
-// an MKW100_ACCESS_TRACE build always uses it, and records race frames as MKW100_TEST_KART_TRACE says.
+// On by default ([local_vs] several_cores, F10). It runs where KartLoops_MayShare says so: offline GP and VS races of more than 12 in
+// the base game. Everywhere else the game's own function runs.
+// Tests: MKW100_TEST_KART_THREADS=<n> sets the number of threads, 1 for none; MKW100_TEST_KART_LOOPS=1 runs the native loops on one
+// thread (the race must come out the same); an MKW100_ACCESS_TRACE build always uses them, and records race frames as
+// MKW100_TEST_KART_TRACE says.
 
 #include "abi_bridge.h"
 #include "guest_abi/access_trace.h"
@@ -34,11 +36,13 @@
 #include "kart_workers.h"
 #include "light_pool.h"
 #include "memory.h"
+#include "mod_build.h"
 #include "netplay.h"
 #include "runtime_log.h"
 #include "teams.h"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -48,6 +52,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -63,6 +68,7 @@ void KartOrdered();
 void EntityManager_OwnResults(int thread, bool on);
 void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std::pair<uint32_t, uint32_t>>& pairs);
 void KartSums_Note(uint32_t phase, uint32_t players, uint32_t count);  // kart_sums.cpp, tests only
+void ScnGroups_Check();                                                 // scene_groups.cpp, tests only
 
 namespace {
 
@@ -74,13 +80,18 @@ constexpr uint32_t KartLoops_PowActive = 0x809C1898;   // u8
 constexpr uint32_t KartLoops_CameraMgr = 0x809C19B8;   // RaceCameraMgr*
 constexpr uint32_t KartLoops_Raceinfo = 0x809BD730;    // Raceinfo*: race frames at +0x20
 
-// MKW100_TEST_KART_THREADS; the trace build notes who touches what in the game's order, so it stays on one thread.
+std::atomic<bool> g_kartAllowed{true};
+
+// How many threads run karts. More than six gained nothing (docs/mkw100/parallel-karts.md), and the graphics thread and the sound need
+// a core too: of the real cores, taken as half of the threads the PC has, one stays free. The trace build notes who touches what in
+// the game's order, so it stays on one thread.
 int KartLoops_Threads() {
-    static const int threads = [] {
+    static const int forced = [] {
         const char* v = std::getenv("MKW100_TEST_KART_THREADS");
-        return AccessTrace::kEnabled || v == nullptr ? 1 : std::clamp(std::atoi(v), 1, 16);
+        return AccessTrace::kEnabled ? 1 : v == nullptr ? 0 : std::clamp(std::atoi(v), 1, 16);
     }();
-    return threads;
+    static const int own = std::clamp(int(std::thread::hardware_concurrency()) / 2 - 1, 1, 6);
+    return forced != 0 ? forced : g_kartAllowed.load() ? own : 1;
 }
 // MKW100_TEST_KART_TRACE_PLAN=1 in the recorder build: the loops as a helper thread runs them, but on this one, in order; recorded
 // are only accesses of two karts that neither the plan nor a wait keeps in order. Each is a possible difference between runs.
@@ -96,12 +107,10 @@ bool KartLoops_Parallel(int phase) {
     return (KartLoops_Threads() > 1 || KartLoops_CheckPlan()) && (phases >> phase & 1) != 0;
 }
 
-bool KartLoops_On() {
+bool KartLoops_Forced() {
     static const bool on = [] {
         const char* v = std::getenv("MKW100_TEST_KART_LOOPS");
-        const bool on = AccessTrace::kEnabled || (v != nullptr && std::atoi(v) > 0) || KartLoops_Threads() > 1;
-        if (on) RT_LOGF("kart-loops", "Kart::Manager::Update runs its loops natively\n");
-        return on;
+        return AccessTrace::kEnabled || (v != nullptr && std::atoi(v) > 0);
     }();
     return on;
 }
@@ -592,6 +601,16 @@ void KartLoops_Report(const KartLoops_Plans& plans, uint32_t count, double planS
     RT_LOGF("kart-loops", "waited for all karts before: %s\n", who.c_str());
 }
 
+// Which races may use several threads: offline GP and VS races of more than 12 in the base game. Not online (never tried there), not with
+// teams (teams.cpp sets a global flag round every hit), not with a mod's or Gecko codes' own kart code, which may share memory that
+// nobody has looked for, not in battles or with several people at one PC, which no test has covered.
+bool KartLoops_MayShare(uint32_t count) {
+    if (count <= 12 || (KartLoops_Threads() <= 1 && !KartLoops_CheckPlan())) return false;
+    if (Netplay::Active() || Teams::Active() || ModBuild::Current() != ModBuild::Kind::None) return false;
+    const uint32_t race = Memory::Read32(0x809BD728);  // Racedata: local players +0x26, the race's mode +0xB70 (0 GP, 1 VS)
+    return Memory::Read8(race + 0x26) <= 1 && Memory::Read32(race + 0xB70) <= 1;
+}
+
 }  // namespace
 
 namespace {
@@ -628,10 +647,24 @@ KartScratch::Kept::~Kept() {
     KartLoops_PutScratchBack(g_keptScratch);
 }
 
+bool KartWorkers::Allowed() { return g_kartAllowed; }
+void KartWorkers::SetAllowed(bool on) { g_kartAllowed = on; }
+
 // From far_cpu.cpp's wrapper. False: the caller runs the game's own function.
 bool KartLoops_Update(CpuContext* ctx) {
-    if (!KartLoops_On()) return false;
+    // MKW100_TEST_KART_SWITCH=<n>: every n frames as if someone clicked the F10 checkbox.
+    static const uint32_t switchEvery = [] {
+        const char* v = std::getenv("MKW100_TEST_KART_SWITCH");
+        return v != nullptr ? uint32_t(std::max(std::atoi(v), 0)) : 0u;
+    }();
+    if (static uint32_t frames = 0; switchEvery != 0 && ++frames % switchEvery == 0) KartWorkers::SetAllowed(!KartWorkers::Allowed());
     const uint32_t mgr = ctx->gpr[3];
+    const bool parallel = KartLoops_MayShare(WideBytes::Read(mgr + KartLoops_Count));
+    if (static int told = 0; parallel && told != KartLoops_Threads()) {
+        told = KartLoops_Threads();
+        RT_LOGF("kart-loops", "karts run on %d threads\n", told);
+    }
+    if (!parallel && !KartLoops_Forced()) return false;
     const uint32_t callerLr = ctx->lr;
     const bool record = KartLoops_RecordFrame();
 
@@ -653,8 +686,6 @@ bool KartLoops_Update(CpuContext* ctx) {
     // Through the dispatch, so that a native wrapper at either address runs (knockout.cpp skips karts that are out).
     const auto sub = [](CpuContext* c) { InvokeIndirectCpu(MKW_GADDR(8058EEB4), c); };
     const auto update2 = [](CpuContext* c) { InvokeIndirectCpu(MKW_GADDR(8058EEBC), c); };
-    // Not online (never tried there) and not with teams (teams.cpp sets a global flag round every hit).
-    const bool parallel = count > 12 && (KartLoops_Threads() > 1 || KartLoops_CheckPlan()) && !Netplay::Active() && !Teams::Active();
     const auto from = std::chrono::steady_clock::now();
     const KartLoops_Plans* plans = parallel ? &KartLoops_MakePlans(players, count) : nullptr;
     const bool drive = plans != nullptr && KartLoops_Parallel(0) && KartLoops_NoteRoutes(count);
@@ -669,6 +700,7 @@ bool KartLoops_Update(CpuContext* ctx) {
     if (plans != nullptr && KartLoops_Parallel(1)) KartLoops_RunParallel(ctx, mgr, plans->physics, 0x805900B0u, update2, 1, record);
     else KartLoops_ForEach(ctx, mgr, record, 1, 0x805900B0u, update2);
     KartSums_Note(1, players, count);
+    ScnGroups_Check();
     if (plans != nullptr) KartLoops_Report(*plans, count, planSeconds);
 
     // Kart::Damage::UpdatePOWParams (0x80567594)
