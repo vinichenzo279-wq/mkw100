@@ -24,8 +24,8 @@ public:
     RaceVideoFile(const RaceVideoFile&) = delete;
     RaceVideoFile& operator=(const RaceVideoFile&) = delete;
 
-    // Both sides even.
-    bool Open(const std::filesystem::path& path, uint32_t width, uint32_t height);
+    // Both sides even. high: about four times the data, for videos that are cut and encoded again.
+    bool Open(const std::filesystem::path& path, uint32_t width, uint32_t height, bool high = false);
     // NV12, BT.709 with the video range: height rows of luma, then height / 2 rows of chroma pairs. Waits while the
     // encoder is behind.
     bool Picture(const uint8_t* nv12, uint32_t stride, int64_t time, int64_t duration);

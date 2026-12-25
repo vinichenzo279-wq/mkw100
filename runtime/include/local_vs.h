@@ -47,6 +47,8 @@ struct FrameBuffers { uint64_t vertex, uniform, index, storage; uint32_t staging
 FrameBuffers StartFrameBuffers();
 // Local players in the menu scenario (slots 0-3 of type 0), for split screen.
 uint32_t LocalPlayers();
+// Local players the menus were entered with (1P-4P): the section's own count, 0 without a section.
+uint32_t SectionLocalPlayers();
 // [local_vs] speedometer (F10): the race HUD speedometer (hud_speedometer.cpp; ImGui in mod products).
 bool SpeedometerEnabled();
 void SetDesiredCount(int count);

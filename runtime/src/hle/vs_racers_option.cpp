@@ -321,14 +321,8 @@ constexpr uint32_t kRaceMirrorBmg = 1420;
 // tables for Very Hard and Impossible). Labels 3421-3424 Easy, Normal, Hard, Off; help 3425-3428.
 //   2-4P (4 options): Normal, Hard, Very Hard, Impossible (each stock label one along).
 //   1P (3 buttons; Off exists with 2+ local players only): Hard, Very Hard, Impossible.
-// The section's local player count: SectionMgr (0x809C1E38) +0x98 -> +0x124, low byte.
 constexpr uint32_t kCpuEasyBmg = 3421, kCpuHardBmg = 3423, kCpuOffBmg = 3424;
 constexpr uint32_t kCpuEasyHelpBmg = 3425, kCpuHardHelpBmg = 3427, kCpuOffHelpBmg = 3428;
-uint32_t SectionLocalPlayers() {
-    const uint32_t mgr = Memory::Read32(0x809C1E38);
-    const uint32_t section = mgr ? Memory::Read32(mgr + 0x98) : 0;
-    return section ? Memory::Read8(section + 0x124 + 3) : 0;
-}
 
 extern "C" void BmgHolder_GetMsgId_805f8c88(CpuContext* ctx) {
     const uint32_t id = ctx->gpr[4];
@@ -336,7 +330,7 @@ extern "C" void BmgHolder_GetMsgId_805f8c88(CpuContext* ctx) {
     if ((id >= kCpuEasyBmg && id <= kCpuOffBmg) || help) {
         // shown: 0 Normal, 1 Hard, 2 Very Hard, 3 Impossible
         const uint32_t option = id - (help ? kCpuEasyHelpBmg : kCpuEasyBmg);
-        const uint32_t shown = SectionLocalPlayers() <= 1 ? option + 1 : option;
+        const uint32_t shown = LocalVs::SectionLocalPlayers() <= 1 ? option + 1 : option;
         if (shown == 3) {
             ctx->gpr[4] = CustomMessages::LabelBmg(help ? 24 : 23, help ? "CPU players are much faster." : "Impossible", id);
         } else if (shown == 2) {

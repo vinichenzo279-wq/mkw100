@@ -72,7 +72,7 @@ changes (new files, the switch) apply from the next start.
 
 ## What doesn't work
 
-- **Code mods.** Gecko codes, Kamek and Pulsar code (`.pul`, `.bin` code), cheats and Riivolution
+- **Code mods.** Gecko codes ([they have their own way in](gecko-codes.md)), Kamek and Pulsar code (`.pul`, `.bin` code), cheats and Riivolution
   memory patches aren't file swaps. A file of that name in My Stuff replaces the file, but code the
   build compiled into the executable doesn't change: MKW100 translates mod code ahead of time.
 - **Tracks that need other code or another slot.** A custom track replaces an existing course file

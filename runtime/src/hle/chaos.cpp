@@ -64,6 +64,7 @@ const std::array<Chaos::Entry, Chaos::kOptions> Chaos::kEntries{{
     {"bombs_every", 0, 600, 0, "Bob-ombs for other racers every, seconds", "For some of those with empty hands, others each time. 0: only from item boxes."},
     {"bombs_racers", 1, 100, 10, "... for how many of them %", ""},
     {"extra_boxes", 0, 20, 0, "Extra rows of item boxes a lap", "Five boxes across the road each."},
+    {"box_rain", 0, 10, 0, "Item box rain, boxes a second", "They fall around you and stay on the road for 12 seconds."},
     {"knockout", 0, 600, 0, "Knockout every, seconds", "The racers at the back go out until one is left. Set enough laps: whoever finishes them ends the race. 0: no knockout."},
     {"knockout_racers", 0, 5000, 0, "Racers out at a time", "0: a tenth of the field, which makes ten rounds."},
     {"knockout_me", 0, 1, 1, "You can be knocked out", "Off: you stay in until the last knockout, which ends the race."},
@@ -362,7 +363,7 @@ void Chaos::RacerFrame(CpuContext* ctx, uint32_t player) {
             }
         }
     }
-    if (!ChaosIs(kEveryone) || g_chaosEffect != g_chaosFrame) return;
+    if (!ChaosIs(kEveryone) || g_chaosEffect != g_chaosFrame || Knockout::Out(racer)) return;
     const CpuContext saved = *ctx;
     ChaosCall(ctx, g_chaos[kEveryone] == 1 ? kChaosStar : g_chaos[kEveryone] == 2 ? kChaosMega : kChaosBullet, player);
     *ctx = saved;
@@ -435,7 +436,7 @@ extern "C" void Chaos_CameraMatrix_80214770(CpuContext* ctx) {
     const uint32_t cameras = manager != 0 && raceinfo != 0 ? Memory::Read32(manager + 0x14) : 0;
     const uint32_t stage = cameras != 0 ? Memory::Read32(raceinfo + 0x28) : 0;
     const uint32_t karts = Memory::Read32(kChaosKartManager);
-    if (cameras == 0 || stage > 2 || Memory::Read32(cameras) != camera || !Memory::IsObjectRam(karts)) {
+    if (cameras == 0 || Memory::Read32(cameras) != camera || !Memory::IsObjectRam(karts)) {
         MKW_GUEST_NEXT(80214770)(ctx);
         return;
     }

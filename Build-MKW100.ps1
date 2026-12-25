@@ -28,13 +28,17 @@ param(
     [string]$SplitScreen8,
     # An Insane Kart Wii pack folder (IKWv3, holding Binaries\Code.pul and Binaries\boot.thfs, IKW's
     # Riivolution XML under another name): builds the mod product from it, like -ItemFever.
-    [string]$InsaneKart
+    [string]$InsaneKart,
+    # Your own PAL Gecko codes (docs/mkw100/gecko-codes.md): a .txt, .ini or .gct code list, or a folder
+    # of them. Builds the mod product as the base game with those codes (scripts/mkw100/gecko_to_kamek.py,
+    # needs python on PATH). A code MKW100 can't run is left out, with the reason in the log.
+    [string]$GeckoCodes
 )
 # Standalone, isolated Windows fork build. Never calls LocalBuild.ps1, never
 # modifies original Install\Base or the older R13/R23 build cache.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-if (@($RetroRewind, $ItemFever, $FormulaKart, $SplitScreen8, $InsaneKart | Where-Object { $_ }).Count -gt 1) { throw 'Pass only one of -RetroRewind, -ItemFever, -FormulaKart, -SplitScreen8, -InsaneKart.' }
+if (@($RetroRewind, $ItemFever, $FormulaKart, $SplitScreen8, $InsaneKart, $GeckoCodes | Where-Object { $_ }).Count -gt 1) { throw 'Pass only one of -RetroRewind, -ItemFever, -FormulaKart, -SplitScreen8, -InsaneKart, -GeckoCodes.' }
 if ($ItemFeverItems -and -not $RetroRewind) { throw '-ItemFeverItems goes with -RetroRewind.' }
 # The mod product's pack, its recomp.yml profile, where that profile reads Code.pul, and its output.
 $ModPack = $null
@@ -54,6 +58,10 @@ if ($RetroRewind) {
 } elseif ($InsaneKart) {
     $ModPack = $InsaneKart; $ModProfile = 'insane-kart'; $ModName = 'Insane Kart Wii'
     $ModStagedPul = 'PulsarPacks\completed\InsaneKart\IKWv3\Binaries'; $ModOut = 'build\mods\insane_kart_full_cpp'
+} elseif ($GeckoCodes) {
+    # The pack is only the module made from the code lists.
+    $ModPack = 'PulsarPacks\completed\GeckoCodes\GeckoCodes'; $ModProfile = 'gecko-codes'; $ModName = 'Gecko codes'
+    $ModStagedPul = 'PulsarPacks\completed\GeckoCodes\GeckoCodes\Binaries'; $ModOut = 'build\mods\gecko_codes_full_cpp'
 }
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = $Here
@@ -224,7 +232,7 @@ try {
     MakeJunction (Join-Path $OriginalWorkspace 'Dependencies') (Join-Path $Repo 'Dependencies')
     Record 'Clean PAL inputs validated; shared Dependencies are a junction (not copied).'
     if ($ModPack) {
-        if ($SplitScreen8) { $ModPack = Join-Path $Repo $ModPack }
+        if ($SplitScreen8 -or $GeckoCodes) { $ModPack = Join-Path $Repo $ModPack }
         $ModPack = [IO.Path]::GetFullPath($ModPack)
         # The project's profile reads the pul from this workspace path, and the base
         # leg blocks leaf inlining at every address it patches, so it must be staged first.
@@ -252,6 +260,19 @@ try {
             & $python.Source -I (Join-Path $Repo 'scripts\mkw100\ss8_stage_pack.py') --release ([IO.Path]::GetFullPath($SplitScreen8)) `
                 --disc-ui $discUi --out $ModPack | ForEach-Object { Record $_ }
             if ($LASTEXITCODE -ne 0) { throw 'ss8_stage_pack.py failed' }
+            $retroPul = [IO.Path]::GetFullPath($stagedPul)
+        } elseif ($GeckoCodes) {
+            Require $GeckoCodes 'Gecko code list (a .txt, .ini or .gct file, or a folder of them)'
+            $python = Get-Command python.exe -ErrorAction SilentlyContinue
+            if (-not $python) { throw 'python.exe is needed on PATH to convert Gecko codes (scripts/mkw100/gecko_to_kamek.py).' }
+            $sites = Join-Path $Repo 'projects\mkwii\mkw100'
+            & $python.Source -I (Join-Path $Repo 'scripts\mkw100\gecko_to_kamek.py') --codes ([IO.Path]::GetFullPath($GeckoCodes)) `
+                --dol $dol --rel $rel --map (Join-Path $Repo 'projects\mkwii\MAP.txt') --natives (Join-Path $Repo 'runtime\src') `
+                --sites (Join-Path $sites 'array-sites.txt') --sites (Join-Path $sites 'player-slot-sites.txt') `
+                --out $stagedPul --report (Join-Path $Logs 'gecko_codes.json') |
+                ForEach-Object { Record $_ }
+            if ($LASTEXITCODE -eq 2) { throw 'None of the Gecko codes can be used; the reasons are above.' }
+            if ($LASTEXITCODE -ne 0) { throw 'gecko_to_kamek.py failed' }
             $retroPul = [IO.Path]::GetFullPath($stagedPul)
         } else {
             $retroPul = Join-Path $ModPack 'Binaries\Code.pul'

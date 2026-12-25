@@ -10,6 +10,11 @@ namespace StartRoute {
 void RaceFrame(CpuContext* ctx, uint32_t raceinfo);
 } // namespace StartRoute
 
+// Past 255 racers: CPUs that stand at a wall because their route point is behind it get one they can reach (cpu_way.cpp).
+namespace CpuWay {
+void RaceFrame(CpuContext* ctx, uint32_t raceinfo);
+} // namespace CpuWay
+
 // start_route.cpp: past 12 racers, karts that respawn in a race's first 20 seconds are logged
 // ([start-check]), with their grid position.
 namespace StartCheck {

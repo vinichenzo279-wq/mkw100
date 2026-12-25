@@ -1,6 +1,6 @@
 # MKW100
 
-A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races: up to 255 racers. It builds from source on your own PC, from your own game files.
+A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races: up to 255 racers, or up to 10,240 on the experimental [`racers-10k` branch](#more-than-255-racers-racers-10k-branch). It builds from source on your own PC, from your own game files.
 
 ## What it does
 
@@ -14,6 +14,7 @@ A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races:
 - **Harder CPUs**: the CPU row on the rules page offers Hard, Very Hard and Impossible. F10 → Local VS has a CPU difficulty slider and the speed boost of Very Hard and Impossible (+40 and +80 by default).
 - Position icons 13th to 255th, a speedometer in the race HUD (Pulsar's, as Retro Rewind shows it), instant item boxes, scoring and item-distribution options for big fields, all characters/vehicles/cups unlocked, and optional 30 FPS rendering.
 - **Race recording** (off by default): F10 → Graphics → **Record races as video** saves every race as an MP4 file in `UserData/Recordings`. The video is smooth and at normal speed even when the race runs slower than that on your PC. See `docs/mkw100/race-recording.md`.
+- **Low-detail CPU racers** (F10 → Graphics, on by default): in races of more than 12 racers, CPUs use the game's split-screen models, for a higher frame rate. Never online.
 - **Debug item cycler**: a port of _Ro's code. In a race, hold Y and press D-pad left/right to pick an item. It is off by default.
 - **F10** opens the settings overlay. The Local VS tab holds the options above. They are saved to `UserData/Config.toml` in the play folder.
 
@@ -21,7 +22,7 @@ A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races:
 
 ### Retro Rewind
 
-The same checkout can also build a Retro Rewind version from your Retro Rewind 6 pack (offline, no Retro WFC). It runs up to **160 racers**. CPUs get varied skins up to racer 100; past that they keep the stock look, because every skin loads a large kart archive and 128 of them don't fit in memory. Retro Rewind's Knockout, Lap Knockout and Royale modes work past 12 racers; Lap Knockout takes a fixed number of knockouts per lap (1 to 25, F10 → Local VS) over up to 50 laps.
+The same checkout can also build a Retro Rewind version from your Retro Rewind 6 pack (offline, no Retro WFC). It runs up to **160 racers**. CPUs get varied skins up to racer 100; past that they keep the stock look, because every skin loads a large kart archive and 128 of them don't fit in memory. CPUs with the stock look use the low-detail models. Retro Rewind's Knockout, Lap Knockout and Royale modes work past 12 racers; Lap Knockout takes a fixed number of knockouts per lap (1 to 25, F10 → Local VS) over up to 50 laps.
 
 Character skin packs that install into the Retro Rewind folder, such as **Character Expansion** (YouthfulAngelF), need no installer option: install them into your `RetroRewind6` folder as their readme says, then run the installer with that folder. The game log lists how many skins it found per character. The racer fixes are measured on the WheelWizard RetroRewind6 `Code.pul`; with another build they switch themselves off (and the build warns).
 
@@ -65,13 +66,14 @@ The first build takes a while: it translates the game, builds aurora (the graphi
 | `play-fkw\` | `FormulaKartWii.exe` built from Formula Kart Wii, with its own `UserData`, `fkw\` (links to your download) and `riivolution\fkw.xml` |
 | `play-ss8\` | `SplitScreen8.exe` built from MKWii 8P Splitscreen, with its own `UserData` and `SplitScreen8\` (links to the pack the build made in the checkout) |
 | `play-ikw\` | `InsaneKartWii.exe` built from Insane Kart Wii, with its own `UserData` and `IKWv3\` (links to your download, its `save\` copied) |
+| `play-gecko\` | `GeckoCodes.exe`: the base game with your own Gecko codes built in, with its own `UserData` |
 | `install-options.json` | Your WiiCompiled folder and mod choice, reused on the next run |
 
 Your WiiCompiled installation is only read from: the game data and the clean DOL/REL stay there, so keep it where it is. Nothing in it is changed, and your original WiiCompiled saves are not copied.
 
 ### My Stuff (replacement files)
 
-Each stage reads a `MyStuff\` folder next to its executable (`play\MyStuff\`, `play-rr\MyStuff\`, `play-if\MyStuff\`, ...), like Riivolution's My Stuff on a Wii. Drop custom tracks (`.szs` named after the course file they replace), texture and UI archives, music (`.brstm`) and character or kart archives there; the game loads them instead of the disc's or the mod's files, so My Stuff wins over the mod. A file is matched by name anywhere in the game, or by path when you mirror the disc's folders (`MyStuff\Race\Course\castle_course.szs`). The folder is read at start; each file it uses is logged as a `[my-stuff]` line. Switch it off in F10 → VS settings or with `[local_vs] my_stuff = false`. Code mods (Gecko, Kamek, Pulsar code), tracks that need new slots, and Dolphin PNG texture packs aren't file swaps and don't work this way. Details: `docs/mkw100/my-stuff.md`.
+Each stage reads a `MyStuff\` folder next to its executable (`play\MyStuff\`, `play-rr\MyStuff\`, `play-if\MyStuff\`, ...), like Riivolution's My Stuff on a Wii. Drop custom tracks (`.szs` named after the course file they replace), texture and UI archives, music (`.brstm`) and character or kart archives there; the game loads them instead of the disc's or the mod's files, so My Stuff wins over the mod. A file is matched by name anywhere in the game, or by path when you mirror the disc's folders (`MyStuff\Race\Course\castle_course.szs`). The folder is read at start; each file it uses is logged as a `[my-stuff]` line. Switch it off in F10 → VS settings or with `[local_vs] my_stuff = false`. Code mods (Kamek, Pulsar code), tracks that need new slots, and Dolphin PNG texture packs aren't file swaps and don't work this way; Gecko codes have [their own way in](#your-own-gecko-codes). Details: `docs/mkw100/my-stuff.md`.
 
 ### Updating
 
@@ -131,11 +133,57 @@ A checkout can also build **Insane Kart Wii 3.4.1** (offline, PAL): its tracks, 
 
 Play with **Play-InsaneKart.cmd**. It lives in `play-ikw\` with its own `UserData`; `IKWv3\` there links to your download, except `IKWv3\save\` (IKW's own save), which is a copy. It takes the checkout's one mod slot; `-NoInsaneKart` turns it off. The first start asks you to create a licence, as IKW does on a Wii (its save is `UserData\NAND\...\rksys.ikw`). MKW100 is measured on 3.4.1's code; another IKW version needs its addresses measured again (`docs/mkw100/insane-kart.md`) and won't start until then. IKW switches game code on and off while running (its menus, settings and modes); the build compiles every switch it can find in IKW's code with both states, and logs any it couldn't (`insane-kart` lines in `UserData\Logs`). Insane Kart Wii is all rights reserved: build it from your own download, and don't share a built copy. Details: `docs/mkw100/insane-kart.md`.
 
+### Your own Gecko codes
+
+A checkout can also build the base game with **PAL Gecko codes** you already have (offline, needs **python** on PATH). Pass a `.txt`, `.ini` or `.gct` code list, or a folder of them:
+
+```powershell
+./Install-MKW100.ps1 -InstallRoot 'D:\Games\WiiCompiled' -GeckoCodes 'D:\Mods\my-codes.txt'
+```
+
+Play with **Play-GeckoCodes.cmd**. It lives in `play-gecko\` with its own `UserData` and starts at 12 racers. The installer says which codes it built in, and why it left any out. Run it again after changing a list. It takes the checkout's one mod slot; `-NoGeckoCodes` turns it off. Which codes work and how to write a list: `docs/mkw100/gecko-codes.md`.
+
+## More than 255 racers (`racers-10k` branch)
+
+Experimental, and separate from the version above: up to **10,240 racers**, plus new race options. It contains everything from the older `racers-1024` branch, so use this one.
+
+**Installing.** The requirements are the same as in [Installing on Windows](#installing-on-windows). Clone the branch into a folder of its own, so your normal MKW100 and its saves stay as they are:
+
+```powershell
+git clone -b racers-10k --recurse-submodules https://github.com/vinichenzo279-wq/mkw100 mkw100-10k
+```
+
+Then run **Install-MKW100.cmd** in `mkw100-10k`, and play with its **Play-MKW100.cmd** or **Start-Race.cmd**. Set the racer count in F10 → Local VS or in the start window. After raising it past what the game was started for, restart the game.
+
+**What to expect**
+
+| Racers | Tested | Memory the game used |
+|---|---|---|
+| 1,024 | whole races and a Grand Prix | |
+| 2,048 | two races in a row from the menus | |
+| 4,096 | whole races | 5.3 GB with full graphics memory |
+| 10,240 | one whole 1-lap race (3 h 24 min); all 32 tracks load | about 5 GB with the memory saving |
+
+- **Speed:** past 255 racers, races run in slow motion on most PCs. 1,024 ran at about 8 of 60 steps a second on the laptop used for testing, 10,240 at about one.
+- **Memory:** a PC with 16 GB can run 10,240 with little else open. On PCs with less than 24 GB, the game saves graphics memory by itself past 2,048 racers (F10 → Local VS → Graphics memory).
+- **Not tested past 255:** online, split screen, the mod versions, and macOS and Linux builds.
+
+**Only on this branch**
+
+- **Start-Race.cmd**: a window to pick the track, character, vehicle, racers, laps, start place and driver, then start the race straight away.
+- **Race controls (F9)**: give yourself items during an offline race, look back, let the computer drive, or turn bumping off.
+- **Chaos options (F10 → Chaos)**: engine class up to 9999cc, kart sizes, gravity, handling, item rain, one item only and more, for offline VS, Grand Prix and battle. Extreme mixes can break a race.
+- **Race recording (F10 → Graphics, off by default, Windows only)**: saves each race as an MP4 at normal speed, even when the race itself ran slower.
+- **CPU racer draw distance (F10 → Graphics, off by default)**: leaves far CPU karts undrawn. 20,000 units made 1,024 racers about 8% faster.
+- **Crowds:** past 255 racers, karts stuck in a jam pass through each other until they move again.
+
+More: `docs/mkw100/race-studio.md`, `race-recording.md` and `racers-1024.md` on that branch.
+
 ## Roadmap
 
-- **More racers: 1024, then 2048, 4096 and 10,000.** Work past 255 is on the `racers-1024` branch, in a separate build that doesn't touch the 255 version. Counts, places and racer ids that the game keeps in one byte move to wider storage, and the per-racer tables and memory areas grow. 512 racers runs a Grand Prix from the menus, and 1024 races, but not yet reliably past the first race. 4096 needs smaller per-racer memory, such as capped item pools and Bullet Bill models loaded on demand. 10,000 needs memory beyond the game's own address space. Once stable, past 255 is meant to land in the main build as an opt-in experimental setting.
+- **More than 255 racers in the main version.** 10,240 racers has finished a whole race on the [`racers-10k` branch](#more-than-255-racers-racers-10k-branch). Next are more whole races at big counts. Once stable, it is meant to land in the main version as an opt-in experimental setting.
 - **Real online play.** Online works in tests on one PC and on a local network. Next are races between players on different internet connections, friend room modes, and fixes from those tests.
-- **Frame rate at big counts.** The game thread is the limit, at about 50–70 µs per racer per frame. Planned: skipping collision checks between karts far from every camera, whose cost grows fastest with the racer count, and an optional "ghost" mode where far-away CPUs follow the course route without full physics. Both are being tested and are not in a release yet.
+- **Frame rate at big counts.** The game thread is the limit. The `racers-10k` branch already skips collision checks between karts far from every camera, whose cost grows fastest with the racer count. Next is a test of spreading the karts over several processor cores.
 
 ## Development
 

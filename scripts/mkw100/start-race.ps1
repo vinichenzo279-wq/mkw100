@@ -59,7 +59,7 @@ $options = @(
     @('everyone_again', 0, 120, 0, '... again every, seconds'), @('items_every', 0, 600, 0, 'Items for all, seconds'), @('item_rain', 0, 60, 0, 'Item rain, a second'), @('lightning', 0, 600, 0, 'Lightning every, seconds'), @('lightning_length', 10, 2000, 100, 'Lightning lasts %'),
     @('explosions', 10, 2000, 100, 'Size of explosions %'), @('blue_shells', 0, 300, 0, 'Blue shells a minute'),
     @('bombs_every', 0, 600, 0, 'Bob-ombs for others, seconds'), @('bombs_racers', 1, 100, 10, '... for how many %'),
-    @('extra_boxes', 0, 20, 0, 'Extra rows of item boxes'), @('knockout', 0, 600, 0, 'Knockout every, seconds'),
+    @('extra_boxes', 0, 20, 0, 'Extra rows of item boxes'), @('box_rain', 0, 10, 0, 'Item box rain, a second'), @('knockout', 0, 600, 0, 'Knockout every, seconds'),
     @('knockout_racers', 0, 5000, 0, '... racers out (0: a tenth)'), @('knockout_me', 0, 1, 1, '... it can be you'),
     @('random_hits', 0, 1, 0, 'Every hit does something else'), @('go', 0, 1, 0, 'You never stop accelerating'))
 
@@ -75,7 +75,7 @@ $looksOf = @(@('usual', 'As usual'), @('cx', 'Character Expansion (lower FPS)'),
 # What "Surprise me" picks from: plays well, nothing extreme.
 $fun = @{ cc = 100, 200, 300, 400; size = 30, 50, 70, 150, 200, 300; my_size = 30, 200, 400; size_mix = 1; size_wave = 5, 10, 20; bullet_size = 30, 300; gravity = 30, 50, 200
     my_weight = 30, 300; handling = 60, 200; acceleration = 300; grip = 40, 150; off_road = 0; item = -2, 0, 4, 6, 9, 10, 11, 15; everyone = 1, 2, 3
-    item_rain = 3, 8, 15; lightning = 20, 30, 60; explosions = 200, 300, 500; blue_shells = 10, 30; extra_boxes = 5, 10; random_hits = 1 }
+    item_rain = 3, 8, 15; lightning = 20, 30, 60; explosions = 200, 300, 500; blue_shells = 10, 30; extra_boxes = 5, 10; box_rain = 2, 5; random_hits = 1 }
 
 # The one entry that is meant: the exact name, else the only one holding the text.
 function Find-Entry([string[]]$names, [string]$text, [string]$what) {

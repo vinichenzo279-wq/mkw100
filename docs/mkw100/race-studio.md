@@ -77,13 +77,13 @@ In an offline race, while the panel is open or after a start from the window:
 |---|---|
 | 1 to 9 | gives you a star, mega, Bullet Bill, Bob-omb, golden mushroom, Spiny Shell, lightning, triple red shells, POW block |
 | 0 | keeps an item going: off, star, mega, Bullet Bill, star and mega in turn, the three in turn, star with Bob-ombs |
-| B (hold) | looks back |
+| B | looks back, and ahead again with the next press; held down: looks back until you let go |
 | N | looks back now and then: 2.5 seconds of every 12 |
 | V | the camera: behind you, behind the leader, the biggest crowd, TV |
 | C | a simple driver drives for you, or stops (in a race you started as the driver; it is no match for the game's own) |
 
 The panel has the other items too, "Use it at once" (off: the item waits in your slot), and "Karts bump into each other". They use the game's own item
-code: a Bullet Bill waits until you are on the ground, nothing is given while you fall. A race with this help is not a clean result.
+code: a Bullet Bill waits until the road is under you, nothing is given while you fall. A race with this help is not a clean result.
 
 **The camera** shows somebody else while the race goes on as it was: the place, the items and the map on the screen stay yours. TV changes every eight seconds: behind the
 leader, over the biggest crowd, in front of the leader, behind you. It does not look out for walls, so a hill or a tunnel can get in the way for a
@@ -121,6 +121,7 @@ in `[chaos]`. With everything at its normal value the game is not touched: the t
 | `bombs_every` | 0 to 600 s | 0 | Bob-ombs for some of the other racers every so many seconds, straight into their hands. Nothing for those who hold an item; others get them each time |
 | `bombs_racers` | 1 to 100 % | 10 | how many of the others get one |
 | `extra_boxes` | 0 to 20 | 0 | more rows of item boxes a lap, up to five boxes across the road each, away from the track's own |
+| `box_rain` | 0 to 10 | 0 | item boxes a second that fall onto the road around you; each stays there for 12 seconds, or until somebody takes it when item boxes do not come back at once |
 | `knockout` | 0 to 600 s | 0 | every so many seconds the racers at the back go out, see below |
 | `knockout_racers` | 0 to 5000 | 0 | how many at a time; 0 is a tenth of the field, which makes ten rounds |
 | `knockout_me` | 0, 1 | 1 | 0: you cannot be sent out before the last knockout |

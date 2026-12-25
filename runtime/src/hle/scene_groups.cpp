@@ -15,6 +15,7 @@
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "guest_abi/wide_bytes.h"
+#include "kart_workers.h"
 #include "memory.h"
 #include "runtime_log.h"
 
@@ -147,3 +148,17 @@ extern "C" void ScnGroup_Remove_8006ecf0(CpuContext* ctx) {
     ctx->gpr[3] = model;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8006ECF0, ScnGroup_Remove_8006ecf0, "ScnGroup_Remove_8006ecf0");
+
+// ModelDirector::ToggleVisible(this, on) takes a model out of its two scene groups (one per screen buffer, drawn in turn) or puts
+// it back at the end. All karts share those lists. With karts on several threads (kart_loops.cpp) two at once left models in twice
+// and others not at all: after a knockout hid 1000 of 10000 karts, others lost their kart or driver every second frame
+// (25.12.2026). So a kart about to change the lists waits for the karts before it; the lists then are in the game's own order too.
+extern "C" void ScnGroups_ToggleVisible_8055c9f0(CpuContext* ctx) {
+    if (KartWorkers::CurrentThread() >= 0) {
+        const uint32_t flags = Memory::Read32(ctx->gpr[3] + 4), on = ctx->gpr[4];
+        const bool visible = (flags & 0x00200000) != 0, isOut = (flags & 0x01000000) != 0;
+        if (on != uint32_t(visible) && (on != 0) == isOut) KartWorkers::WaitForEarlier();
+    }
+    MKW_GUEST_NEXT(8055C9F0)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8055C9F0, ScnGroups_ToggleVisible_8055c9f0, "ScnGroups_ToggleVisible_8055c9f0");

@@ -9,6 +9,7 @@
 #include "memory.h"
 #include "runtime_exit.h"
 #include "runtime_log.h"
+#include "start_grid.h"
 
 #include <SDL3/SDL_scancode.h>
 #include <imgui.h>
@@ -17,6 +18,7 @@
 #include <array>
 #include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -65,16 +67,18 @@ std::atomic<uint32_t> g_wanted{0};      // an item to give, + 1; 0 none
 std::atomic<bool> g_useAtOnce{true};
 std::atomic<int> g_repeat{kRepeatOff};
 std::atomic<bool> g_lookHeld{false};    // by the key
-std::atomic<bool> g_lookOn{false};      // by the box
+std::atomic<bool> g_lookOn{false};      // by the box, or a short press of the key
 std::atomic<bool> g_lookOften{false};   // now and then
+std::atomic<bool> g_lookSkip{false};    // ahead again until the next time of "now and then"
 std::atomic<int> g_drives{-1};          // -1: as the race was started (--race-auto)
 std::atomic<bool> g_noBumps{false};
 std::atomic<bool> g_panel{false};
 std::atomic<bool> g_racing{false};      // an offline race runs
-bool g_looksBack = false;               // game thread: now
+std::atomic<bool> g_looksBack{false};   // now
 
 // Now and then: every 12 seconds of the race for 2.5, while the kart drives.
 constexpr uint32_t kLookEvery = 720, kLookLong = 150;
+constexpr auto kLookPress = std::chrono::milliseconds(350);  // B down for less: on or off; for longer: only while it is down
 constexpr uint32_t kBombEvery = 30;
 constexpr uint32_t kPressFor = 180;     // frames until the game gives up on using an item
 
@@ -110,6 +114,15 @@ StudioState StudioLook(uint32_t player) {
     s.ground = (Memory::Read32(state + 0x4) & 0x40000u) != 0;
     s.drives = s.ground && Memory::ReadFloat32(movement + 0x20) > 15.0f;
     return s;
+}
+
+// The road is under the kart, not far down.
+bool StudioOverRoad(CpuContext* ctx, uint32_t player) {
+    const uint32_t kart = Memory::Read32(player), body = StudioRam(kart) ? Memory::Read32(kart + 8) : 0;
+    const uint32_t holder = StudioRam(body) ? Memory::Read32(body + 0x90) : 0, physics = StudioRam(holder) ? Memory::Read32(holder + 4) : 0;
+    if (!StudioRam(physics)) return false;
+    float floor = 0;
+    return StartGrid::FloorBelow(ctx, Memory::ReadFloat32(physics + 0x68), Memory::ReadFloat32(physics + 0x6C), Memory::ReadFloat32(physics + 0x70), 900.0f, floor);
 }
 
 uint32_t StudioHolder(CpuContext* ctx, uint32_t player) {
@@ -266,7 +279,9 @@ void RaceStudio::BeforeItems(CpuContext* ctx, uint32_t player) {
 
     const StudioState now = StudioLook(player);
     if (now.drives) ++g_drove;
-    const bool look = g_lookHeld || g_lookOn || (g_lookOften && !now.back && g_drove % kLookEvery >= kLookEvery - kLookLong);
+    const bool often = g_lookOften && g_drove % kLookEvery >= kLookEvery - kLookLong;
+    if (!often) g_lookSkip = false;
+    const bool look = g_lookHeld || g_lookOn || (often && !g_lookSkip && !now.back);
     g_looksBack = look;
     uint16_t press = look ? kStudioLookBack : 0;
     if (g_pressLeft > 0) {
@@ -274,8 +289,10 @@ void RaceStudio::BeforeItems(CpuContext* ctx, uint32_t player) {
         if (Memory::Read32(player + kStudioSlot) != g_pressItem) {
             g_pressLeft = 0;  // used, or lost
             g_pressItem = kNoItem;
-        } else if ((frame & 1) != 0 && !now.back && (g_pressItem != kBullet || now.ground)) {
-            press |= kStudioUse;  // every other frame: a new press each time. A Bullet Bill started in a fall goes nowhere.
+        } else if ((frame & 1) != 0 && !now.back && (g_pressItem != kBullet || now.ground || StudioOverRoad(ctx, player))) {
+            // Every other frame: a new press each time. A Bullet Bill started in a fall goes nowhere; over the road it need not wait
+            // until the kart lands (at Lakitu's drop in a crowd it was pushed off before that, the user's race, 25.12.2026).
+            press |= kStudioUse;
         }
     }
     if (press == 0) return;
@@ -349,13 +366,29 @@ void RaceStudio::AfterItems(CpuContext* ctx, uint32_t player) {
 
 void RaceStudio::HandleKey(uint32_t scancode, bool down) {
     if (scancode == SDL_SCANCODE_F9 && down) { g_panel = !g_panel; return; }
-    if (scancode == SDL_SCANCODE_B && !down) { g_lookHeld = false; return; }
+    static std::chrono::steady_clock::time_point pressed;  // B; keys come from one thread
+    static bool didLook = false;
+    if (scancode == SDL_SCANCODE_B && !down) {
+        if (!g_lookHeld) return;
+        if (std::chrono::steady_clock::now() - pressed < kLookPress) {
+            g_lookOn = !didLook;
+            g_lookSkip = didLook;
+        }
+        g_lookHeld = false;
+        return;
+    }
     if (scancode == SDL_SCANCODE_V && down && (g_panel || BootRace::Studio())) {  // also when a knockout has sent you out
         TvCamera::Set((TvCamera::Current() + 1) % TvCamera::kViews);
         return;
     }
     if ((!g_panel && !BootRace::Studio()) || !g_racing || !down) return;
-    if (scancode == SDL_SCANCODE_B) { g_lookHeld = true; return; }
+    if (scancode == SDL_SCANCODE_B) {
+        if (g_lookHeld) return;  // the key repeats
+        pressed = std::chrono::steady_clock::now();
+        didLook = g_looksBack;
+        g_lookHeld = true;
+        return;
+    }
     if (scancode == SDL_SCANCODE_N) { g_lookOften = !g_lookOften; return; }
     if (scancode == SDL_SCANCODE_C) { g_drives = !ComputerDrives(); return; }
     if (scancode == SDL_SCANCODE_0) { g_repeat = (g_repeat + 1) % kRepeats; return; }
@@ -390,7 +423,7 @@ void RaceStudio::DrawPanel() {
         ImGui::SetNextItemWidth(260);
         if (ImGui::Combo("Keep going (0)", &repeat, kRepeatNames.data(), int(kRepeatNames.size()))) g_repeat = repeat;
         bool often = g_lookOften, on = g_lookOn, drives = ComputerDrives(), bumps = !g_noBumps;
-        if (ImGui::Checkbox("Look back (hold B)", &on)) g_lookOn = on;
+        if (ImGui::Checkbox("Look back (B: on or off, or hold it)", &on)) g_lookOn = on;
         ImGui::SameLine();
         if (ImGui::Checkbox("Look back now and then (N)", &often)) g_lookOften = often;
         if (BootRace::CpuDriven()) ImGui::TextUnformatted("The computer drives.");

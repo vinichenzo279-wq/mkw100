@@ -54,6 +54,7 @@
 // Fever's items (OverflowActive).
 
 #include "abi_bridge.h"
+#include "hle/mii_racers.h"
 #include "guest_function_imports.h"
 #include "heap_free_index.h"
 #include "hle/light_pool.h"
@@ -804,6 +805,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8023B0E4, RaceHeap_CreateScene_8023b0e4, "RaceHeap_
 extern "C" void RaceHeap_GameSceneEnter_8051ab58(CpuContext* ctx) {
     TestProfiler_StartLoad();  // MKW100_TEST_PROFILE_LOAD only
     const uint32_t previous = g_enteringScene;
+    MiiRacers::OnNewScene();
     g_enteringScene = ctx->gpr[3];
     if (race_heap_census::Counting()) {
         std::lock_guard lock(race_heap_census::g_mutex);

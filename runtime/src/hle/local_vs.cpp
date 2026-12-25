@@ -13,6 +13,7 @@
 #include "hle/base_skins.h"
 #include "hle/chaos.h"
 #include "hle/knockout.h"
+#include "hle/mii_racers.h"
 #include "hle/my_stuff.h"
 #include "hle/rivals.h"
 #include "hle/mod_build.h"
@@ -352,6 +353,13 @@ uint32_t LocalPlayers() {
     return humans;
 }
 bool CrowdThrough() { return local_vs_detail::crowdThrough.load(); }
+
+// SectionMgr (0x809C1E38) +0x98 -> +0x124, low byte.
+uint32_t SectionLocalPlayers() {
+    const uint32_t mgr = Memory::Read32(0x809C1E38);
+    const uint32_t section = mgr ? Memory::Read32(mgr + 0x98) : 0;
+    return section ? Memory::Read8(section + 0x124 + 3) : 0;
+}
 int Laps() { return local_vs_detail::bootLaps.load() ? local_vs_detail::bootLaps.load() : local_vs_detail::laps.load(); }
 void SetBootLaps(int n) { local_vs_detail::bootLaps = std::clamp(n, 1, 99); }
 int BootLaps() { return local_vs_detail::bootLaps.load(); }
@@ -491,6 +499,7 @@ void DrawSettings() {
     }
     Rivals::DrawSetting();
     BaseSkins::DrawSetting();
+    MiiRacers::DrawSetting();
     MyStuff::DrawSetting();
     bool all = unlocks.load();
     if (ImGui::Checkbox("All characters, vehicles and cups available", &all)) {
@@ -885,6 +894,15 @@ void PrepareRace(uint32_t rd) {
     const bool first = !restart && (Memory::Read8(menu+0xB6C)==0 || seriesCount==0);
     if (first) {
         seriesCount=uint32_t(LocalVs::DesiredCount());
+        // Every local player races: with fewer racers than players the slots past the count were
+        // emptied below (4 players with Racers on 2 raced as 2 players). The section's count too:
+        // the course intro may not have the players in its slots yet, and it loads the karts.
+        const uint32_t players = std::max({locals, std::min<uint32_t>(SectionLocalPlayers(), 4),
+                                           std::min<uint32_t>(SplitScreen8::MenuLocals(), 8)});
+        if (seriesCount < players) {
+            RT_LOGF("local-vs", "%u local players: %u racers instead of %u\n", players, players, seriesCount);
+            seriesCount = players;
+        }
         // 5-8 local players (MKWii 8P Splitscreen): at most SplitScreen8::kWideMaxRacers racers.
         if (SplitScreen8::MenuLocals() > 4 && seriesCount > SplitScreen8::kWideMaxRacers) {
             RT_LOGF("local-vs", "%u local players: %u racers instead of %u\n", SplitScreen8::MenuLocals(),

@@ -147,6 +147,7 @@ struct RaceVideoFile::State {
     ComRef<IMFSinkWriter> writer;
     DWORD pictureStream = 0;
     DWORD soundStream = 0;
+    bool high = false;
     uint32_t width = 0;
     uint32_t height = 0;
     uint64_t waiting = 16;  // pictures given to the encoder and not encoded yet, at most
@@ -238,8 +239,9 @@ std::string RaceVideoFile::State::EncoderName() const {
 }
 
 bool RaceVideoFile::State::AddPictures() {
-    // Just under 100 MB a minute at 1920x1080.
-    const uint32_t bitRate = std::clamp<uint32_t>(width * height * 6, 3'000'000, 20'000'000);
+    // At 1920x1080 just under 100 MB a minute, `high` 375 MB. The encoder shares it out over kFrameRate pictures a second, so a
+    // race with 30 drawn gets half of it.
+    const uint32_t bitRate = high ? std::clamp<uint32_t>(width * height * 24, 12'000'000, 60'000'000) : std::clamp<uint32_t>(width * height * 6, 3'000'000, 20'000'000);
     ComRef<IMFMediaType> out;
     if (const HRESULT r = Media().createMediaType(out.Put()); FAILED(r)) return Fail("MFCreateMediaType", r);
     out->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
@@ -419,7 +421,7 @@ RaceVideoFile::RaceVideoFile() : state_(std::make_unique<State>()) {}
 
 RaceVideoFile::~RaceVideoFile() { state_->Stop(); }
 
-bool RaceVideoFile::Open(const std::filesystem::path& path, uint32_t width, uint32_t height) {
+bool RaceVideoFile::Open(const std::filesystem::path& path, uint32_t width, uint32_t height, bool high) {
     State& s = *state_;
     if (!Available()) {
         s.error = "Windows' media features are missing";
@@ -430,6 +432,7 @@ bool RaceVideoFile::Open(const std::filesystem::path& path, uint32_t width, uint
     s.path = path;
     s.width = width;
     s.height = height;
+    s.high = high;
     for (const bool onCard : {true, false}) {
         if (onCard && g_processorOnly) continue;
         if (s.Create(onCard)) {
@@ -480,7 +483,7 @@ struct RaceVideoFile::State {
 bool RaceVideoFile::Available() { return false; }
 RaceVideoFile::RaceVideoFile() : state_(std::make_unique<State>()) {}
 RaceVideoFile::~RaceVideoFile() = default;
-bool RaceVideoFile::Open(const std::filesystem::path&, uint32_t, uint32_t) { return false; }
+bool RaceVideoFile::Open(const std::filesystem::path&, uint32_t, uint32_t, bool) { return false; }
 bool RaceVideoFile::Picture(const uint8_t*, uint32_t, int64_t, int64_t) { return false; }
 bool RaceVideoFile::Sound(const int16_t*, uint32_t, int64_t) { return false; }
 bool RaceVideoFile::Close() { return false; }

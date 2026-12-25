@@ -166,8 +166,7 @@ struct KartLoops_Scratch {
 };
 KartLoops_Scratch g_kartScratch;
 
-void KartLoops_TakeScratch() {
-    KartLoops_Scratch& t = g_kartScratch;
+void KartLoops_TakeScratch(KartLoops_Scratch& t) {
     for (size_t i = 0; i < std::size(kScratch); ++i) std::memcpy(t.fixed[i], Memory::GetPointer(kScratch[i].first, kScratch[i].second), kScratch[i].second);
     t.closest = Memory::Read32(kScratchClosest);
     t.managerAt = Memory::Read32(kKclManager);
@@ -182,6 +181,16 @@ void KartLoops_TakeScratch() {
     t.objectsAt = Memory::Read32(kObjectsMgr);
     if (!Memory::IsObjectRam(t.objectsAt)) t.objectsAt = 0;
     if (t.objectsAt != 0) std::memcpy(t.objects, Memory::GetPointer(t.objectsAt, kObjectsMgrSize), kObjectsMgrSize);
+}
+
+// Back to where it was taken from.
+void KartLoops_PutScratchBack(const KartLoops_Scratch& t) {
+    const auto put = [](uint32_t to, const uint8_t* from, uint32_t size) { if (to != 0) std::memcpy(Memory::GetPointer(to, size), from, size); };
+    for (size_t i = 0; i < std::size(kScratch); ++i) put(kScratch[i].first, t.fixed[i], kScratch[i].second);
+    put(t.managerAt, t.manager, kKclManagerSize);
+    put(t.kclAt, t.kcl, kKclSize);
+    put(t.courseAt, t.course, kCourseMgrSize);
+    put(t.objectsAt, t.objects, kObjectsMgrSize);
 }
 
 // A helper thread's copies. `own`: its memory.
@@ -541,7 +550,7 @@ void KartLoops_RunParallel(CpuContext* ctx, uint32_t mgr, const KartWorkers::Pla
     KartWorkers::SetThreads(KartLoops_Threads());
     g_kartGameCtx = ctx;
     g_kartLoop = {*ctx, Memory::Read32(mgr + KartLoops_Players), returnAddress, call, MkwGetHostFpControl()};
-    KartLoops_TakeScratch();
+    KartLoops_TakeScratch(g_kartScratch);
     const uint32_t count = WideBytes::Read(mgr + KartLoops_Count);
     if (phase == 1) KartLoops_NoteStates(g_kartLoop.players, count);
     g_kartLights.assign(count, {});
@@ -584,6 +593,40 @@ void KartLoops_Report(const KartLoops_Plans& plans, uint32_t count, double planS
 }
 
 }  // namespace
+
+namespace {
+// ObjectsKCLMgr: the course's moving floors (escalators and the like), u16 count +4, array +8. The first question of a frame works out
+// where such a floor is then (0x8081AD6C) and notes the frame (+0xFC, +0x100): asked before the floor has moved, all karts of that
+// frame found it where it was a frame ago. Its place is also in its controller (+0xAC): two matrices from +4 on.
+constexpr uint32_t kFloorMgr = 0x809C4310, kFloorFrom = 0x2C, kFloorSize = 0x104 - kFloorFrom, kFloorControllerSize = 0x64;
+KartLoops_Scratch g_keptScratch;
+std::vector<std::pair<uint32_t, std::vector<uint8_t>>> g_keptFloors;
+
+void KartLoops_KeepFloor(uint32_t address, uint32_t size) {
+    const uint8_t* const from = Memory::GetPointer(address, size);
+    g_keptFloors.push_back({address, std::vector<uint8_t>(from, from + size)});
+}
+}  // namespace
+
+KartScratch::Kept::Kept() {
+    KartLoops_TakeScratch(g_keptScratch);
+    EntityManager_OwnResults(0, true);  // the search for moving floors; no kart runs now, and thread 0 never has its own
+    g_keptFloors.clear();
+    const uint32_t manager = Memory::Read32(kFloorMgr), floors = Memory::IsObjectRam(manager) ? Memory::Read32(manager + 8) : 0;
+    const uint32_t count = Memory::IsObjectRam(floors) ? Memory::Read16(manager + 4) : 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t floor = Memory::Read32(floors + 4 * i), controller = Memory::IsObjectRam(floor) ? Memory::Read32(floor + 0xAC) : 0;
+        if (!Memory::IsObjectRam(controller)) continue;
+        KartLoops_KeepFloor(floor + kFloorFrom, kFloorSize);
+        KartLoops_KeepFloor(controller, kFloorControllerSize);
+    }
+}
+
+KartScratch::Kept::~Kept() {
+    for (const auto& [address, bytes] : g_keptFloors) std::memcpy(Memory::GetPointer(address, uint32_t(bytes.size())), bytes.data(), bytes.size());
+    EntityManager_OwnResults(0, false);
+    KartLoops_PutScratchBack(g_keptScratch);
+}
 
 // From far_cpu.cpp's wrapper. False: the caller runs the game's own function.
 bool KartLoops_Update(CpuContext* ctx) {

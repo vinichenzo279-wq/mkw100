@@ -1987,7 +1987,7 @@ int RunTranslateModCore(string? outputDirectoryOverride)
         }
         RuntimePatchSites.Current = sites;
         RuntimePatchSites.Immediates = immediates;
-        if (scan.Helpers.Count > 0)
+        if (scan.Helpers.Count > 0 || sites.Count > 0 || immediates.Count > 0)
         {
             Console.WriteLine($"[translator] run-time code patches: {scan.Helpers.Count} helper(s), {scan.Calls} call(s), " +
                 $"{sites.Count} game instruction(s) translated with {sites.Sum(s => s.Value.Count)} variant word(s); " +

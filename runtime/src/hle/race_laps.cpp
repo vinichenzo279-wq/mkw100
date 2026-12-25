@@ -176,6 +176,7 @@ void RaceLaps_ClampLapCounterFrame(CpuContext* ctx) {
         const uint8_t counter = Memory::Read8(0x808A9CC7);
         const bool twoDigit = counter == 'R' || counter == 'f';
         const double most = twoDigit ? 50.0 : 9.0;
+        if (lr == 0x807EF7A0) RT_LOGF("laps", "lap counter: %g laps, counter goes to %g\n", ctx->fpr[1].d, most);
         if (ctx->fpr[1].d > most) ctx->fpr[1].d = most;
     }
 }

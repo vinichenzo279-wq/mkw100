@@ -36,10 +36,13 @@
 #include "netplay_lobby.h"
 #include "boot_race.h"
 #include "hle/custom_messages.h"
+#include "hle/gecko_codes.h"
+#include "hle/mii_racers.h"
 #include "guest_abi/player_slots.h"
 #include "guest_function_imports.h"
 #include "local_vs.h"
 #include "memory.h"
+#include "recomp_mod_loader.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
 #include "runtime_product.h"
@@ -1238,9 +1241,18 @@ std::vector<uint8_t> NetplayJoinDatagram(uint32_t wanted) {
     return join;
 }
 
+// Every player's codes change their own game only: the races would come apart, and some codes are
+// cheats. The one check for direct play, hosting, joining and the online pages' rooms.
+void NetplayRefuseGeckoCodes() {
+    if (RecompMod::HasGeckoCodes()) {
+        throw std::runtime_error("online play is off in the game with your own Gecko codes; use a game without them");
+    }
+}
+
 // Opens the room: the relay first when hosting (the host's own game joins it like any other), then
 // this game's socket. Joining goes on in NetplayRoomPoll.
 void NetplayRoomOpen(bool menu) {
+    NetplayRefuseGeckoCodes();
     if (!g_netplayPeers.empty()) {
         throw std::invalid_argument("--netplay-peer is for direct play; with --netplay-host or --netplay-join the host passes inputs on");
     }
@@ -2444,6 +2456,7 @@ void NetplayWatchPace(CpuContext* ctx, uint32_t frame) {
 // translated game does not route through the native table.)
 extern "C" void Netplay_InputManagerUpdate_805238f0(CpuContext* ctx) {
     MKW_GUEST_NEXT(805238F0)(ctx);
+    GeckoCodes::Frame(ctx);  // the player's own codes, as a console's code handler runs them
     NetplayMenuFrame(ctx);  // the in-game room (netplay_panel.cpp): its actions, datagrams and race start
     Netplay::WfcFrame(ctx);  // the game's own online pages (netplay_wfc.cpp)
     NetplayPatchOwnViewVtables();
@@ -2809,6 +2822,7 @@ extern "C" void Netplay_NameBalloonInfo_807f0044(CpuContext* ctx) {
     }
     constexpr uint32_t kCharaNamePane = 0x808A9F56;  // "chara_name"
     NetplayRacerNameOnPane(ctx, balloon, kCharaNamePane, racer, "name balloon");
+    MiiRacers::NameOnPane(ctx, balloon, kCharaNamePane, racer);
     TeamUiBalloonTint(ctx, balloon, racer);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F0044, Netplay_NameBalloonInfo_807f0044, "Netplay_NameBalloonInfo_807f0044");
@@ -3237,6 +3251,7 @@ void Netplay::Validate(int argc, char** argv) {
         return;
     }
     if (!g_netplayRequested) return;
+    NetplayRefuseGeckoCodes();
     (void)argc;
     (void)argv;
     if (g_netplayHosting || !g_netplayJoinHost.empty()) {

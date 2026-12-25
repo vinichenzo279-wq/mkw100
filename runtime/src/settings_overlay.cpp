@@ -1362,7 +1362,9 @@ void DrawRecordingSettings() {
     ImGui::Separator();
     bool record = RaceRecorder::Enabled();
     if (ImGui::Checkbox("Record races as video", &record)) RaceRecorder::SetEnabled(record);
-    ImGui::TextDisabled("Every race becomes an MP4 file until you turn this off. A minute takes up to about 100 MB.");
+    bool high = RuntimeConfigFile::RecordHighQuality();
+    if (ImGui::Checkbox("High quality, for YouTube or cutting (from the next race on)", &high)) RuntimeConfigFile::SetRecordHighQuality(high);
+    ImGui::TextDisabled("Every race becomes an MP4 file until you turn this off. A minute takes up to about %d MB.", high ? 400 : 100);
     ImGui::TextDisabled("The video is smooth and at normal speed even when the game is slow. A very slow game is silent while it records.");
     if (ImGui::Button("Open folder")) OpenRecordingsFolder();
     const RaceRecorder::Status status = RaceRecorder::CurrentStatus();

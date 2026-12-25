@@ -13,7 +13,7 @@ namespace Chaos {
 
 enum Option : uint32_t {
     kCc, kGravity, kSize, kMySize, kSizeMix, kSizeWave, kBulletSize, kWeight, kMyWeight, kHandling, kAcceleration, kGrip, kOffRoad, kItem,
-    kEveryone, kEveryoneAgain, kRandomHits, kGo, kItemsEvery, kRain, kLightning, kLightningLength, kExplosions, kBlueShells, kBombsEvery, kBombsRacers, kExtraBoxes, kKnockout, kKnockoutRacers, kKnockoutMe, kOptions
+    kEveryone, kEveryoneAgain, kRandomHits, kGo, kItemsEvery, kRain, kLightning, kLightningLength, kExplosions, kBlueShells, kBombsEvery, kBombsRacers, kExtraBoxes, kBoxRain, kKnockout, kKnockoutRacers, kKnockoutMe, kOptions
 };
 struct Entry {
     const char* key;     // in Config.toml and --chaos

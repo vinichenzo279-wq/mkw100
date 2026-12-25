@@ -5,6 +5,7 @@
 #include "guest_abi/rr_versions.h"
 
 #include "memory.h"
+#include "recomp_mod_loader.h"
 #include "runtime_log.h"
 
 #include <atomic>
@@ -72,6 +73,10 @@ namespace ModBuild {
 
 Kind Current() {
     if (const int k = g_kind.load(std::memory_order_acquire); k >= 0) return Kind(k);
+    if (RecompMod::HasGeckoCodes()) {  // the exe says so itself: every player's list is another module
+        g_kind.store(int(Kind::GeckoCodes), std::memory_order_release);
+        return Kind::GeckoCodes;
+    }
     // Settings load (LocalVs::MaxRacers) runs before guest memory is mapped.
     if (!Memory::Contains(kKamekCodeSha1, 20)) return Kind::None;
     uint8_t digest[20];

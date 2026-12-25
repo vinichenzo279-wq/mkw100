@@ -1163,6 +1163,32 @@ bool FloorBelow(CpuContext* ctx, float x, float y, float z, float depth, float& 
     return false;
 }
 
+namespace {
+// Along the straight way in steps of 60 units, on the floor: how far until a wall, or until the floor ends if `needFloor` (else a
+// kart in the air keeps its height); `most` at the end. floor: its height there.
+float GridWalk(CpuContext* ctx, const Place& from, const Place& to, float most, bool needFloor, float& floor) {
+    const float dx = to.x - from.x, dz = to.z - from.z, length = std::max(1.0f, std::hypot(dx, dz)), end = std::min(length, most);
+    floor = from.y;
+    if (!FloorBelow(ctx, from.x, from.y + 50.0f, from.z, 700.0f, floor) && needFloor) return 0;
+    for (float d = 60.0f; d < end; d += 60.0f) {
+        const float x = from.x + d * dx / length, z = from.z + d * dz / length;
+        if (Touches(ctx, x, floor + 70.0f, z, kGridWalls, 40.0f)) return d;
+        if (!FloorBelow(ctx, x, floor + 80.0f, z, 380.0f, floor) && needFloor) return d;
+    }
+    return most;
+}
+}  // namespace
+
+bool WallAhead(CpuContext* ctx, const Place& from, const Place& to, float most) {
+    float floor = 0;
+    return GridWalk(ctx, from, to, most, false, floor) < most;
+}
+
+bool WayFree(CpuContext* ctx, const Place& from, const Place& to) {
+    float floor = 0;
+    return GridWalk(ctx, from, to, 1.0e9f, true, floor) >= 1.0e9f && std::fabs(floor - to.y) < 400.0f;
+}
+
 std::vector<Place> AcrossRoad(CpuContext* ctx, uint32_t rows, uint32_t across, std::vector<Place> taken) {
     constexpr float kEdge = 200.0f, kAway = 1500.0f, kLeast = 250.0f, kMost = 450.0f;  // kLeast, kMost: from one place to the next
     std::vector<Place> places;

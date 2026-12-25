@@ -222,7 +222,7 @@ private:
     void Add(Picture picture) {
         if (video_.givenUp) return;
         if (!open_) {
-            open_ = file_.Open(video_.path, picture.width, picture.height);
+            open_ = file_.Open(video_.path, picture.width, picture.height, RuntimeConfigFile::RecordHighQuality());
             if (!open_) {
                 GiveUp(video_, file_.Error());
                 return;

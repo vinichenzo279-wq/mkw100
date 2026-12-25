@@ -3143,6 +3143,11 @@
 0x807C87B0  0  wtrunc  0  0x0  # racer rlwinm DriverController::Load
 0x807C887C  0  wtrunc  0  0x0  # racer rlwinm DriverController::Load
 0x807C93C0  0  wtrunc  0  0x0  # racer rlwinm DriverController::Load
+0x807C7938  0  wtrunc  0  0x0  # racer rlwinm DriverController::LoadModels (a Mii's head; by hand)
+0x807C794C  0  wtrunc  0  0x0  # racer rlwinm DriverController::LoadModels (a Mii's head; by hand)
+0x807DBE7C  0  wtrunc  0  0x0  # racer rlwinm MiiHeadsModel::__ct, its menu player slot (by hand)
+0x807DBF30  0  wtrunc  0  0x0  # racer rlwinm MiiHeadsModel::__ct, its menu player slot (by hand)
+0x807DBF90  0  wtrunc  0  0x0  # racer rlwinm MiiHeadsModel 0x807dbf7c, its menu player slot (by hand)
 0x807CC514  0  wtrunc  0  0x0  # racer scale2 0x807cc174
 0x807CC6E4  0  wtrunc  0  0x0  # racer scale2 0x807cc174
 0x807CC8CC  0  wtrunc  0  0x0  # racer scale2 0x807cc174

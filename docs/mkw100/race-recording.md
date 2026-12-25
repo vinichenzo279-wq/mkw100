@@ -35,7 +35,9 @@ editions without media features, the option is not shown.
 
 As large as the picture is drawn or shown, whichever is more, at most 1920x1080. A window that changes its shape during
 a race gets black bars. The bit rate follows the size: about 12 Mbit/s at 1920x1080 at most, which is just under 100 MB
-a minute.
+a minute. **High quality** (F10, below the first box; `[video] record_high_quality`, off by default) takes about four times
+that, for videos that are cut or uploaded: a crowd in motion is hard to compress, and YouTube compresses it once more. A
+race drawn at 30 pictures a second gets half of either.
 
 While it is written the file is a fragmented MP4, which can be played up to its last half second even if the game or the
 PC crashes. At the end it is copied into an ordinary one, without encoding it again; that takes from half a second to

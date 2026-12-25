@@ -39,6 +39,10 @@ struct Place { float x, y, z; };
 std::vector<Place> RespawnPlaces(CpuContext* ctx, const Place& at, float backX, float backZ);
 // The floor under (x, z), looked for from y down to y - depth, to 20 units.
 bool FloorBelow(CpuContext* ctx, float x, float y, float z, float depth, float& floor);
+// A wall on the straight way between two places, at most `most` units from the first (cpu_way.cpp).
+bool WallAhead(CpuContext* ctx, const Place& from, const Place& to, float most);
+// A straight way with floor all along and no wall, up to the floor `to` is on.
+bool WayFree(CpuContext* ctx, const Place& from, const Place& to);
 // Places on the road: `rows` rows round the lap, evenly but not within 1500 units of `taken`, with up to `across` places each,
 // from one side of the road to the other. y is the floor there. Fewer where there is no room (extra_boxes.cpp).
 std::vector<Place> AcrossRoad(CpuContext* ctx, uint32_t rows, uint32_t across, std::vector<Place> taken);

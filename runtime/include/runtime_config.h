@@ -44,6 +44,7 @@ struct RuntimeUserConfig {
     std::optional<bool> localVsInstantBoxes;
     std::optional<std::string> localVsRivals;            // who the computer racers are (hle/rivals.h)
     std::optional<std::string> localVsCpuSkins;          // base game: "off", "retro_rewind", "character_expansion"
+    std::optional<std::string> localVsCpuMiis;           // base game: "none", "some", "all" (mii_racers.cpp)
     std::optional<std::string> skinsRetroRewind;         // [paths] a Retro Rewind Character (or RetroRewind6) folder
     std::optional<std::string> skinsCharacterExpansion;  // [paths] the same from Character Expansion
     std::optional<bool> localVsMyStuff;                  // replacement files from the My Stuff folder (default true)
@@ -110,6 +111,7 @@ struct RuntimeUserConfig {
     std::optional<bool> textureDumps;
     std::optional<bool> showFps;
     std::optional<bool> recordRaces;
+    std::optional<bool> recordHighQuality;
     std::optional<bool> lowDetailCpus;
     std::optional<uint32_t> farCpuDistance;
     std::optional<bool> lowDetailCourse;
@@ -534,6 +536,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsInstantBoxes = FindConfigValue<bool>(document, "local_vs", "instant_boxes");
     config.localVsRivals = FindConfigValue<std::string>(document, "local_vs", "rivals");
     config.localVsCpuSkins = FindConfigValue<std::string>(document, "local_vs", "cpu_skins");
+    config.localVsCpuMiis = FindConfigValue<std::string>(document, "local_vs", "cpu_miis");
     config.skinsRetroRewind = FindConfigValue<std::string>(document, "paths", "skins_retro_rewind");
     config.skinsCharacterExpansion = FindConfigValue<std::string>(document, "paths", "skins_character_expansion");
     config.localVsMyStuff = FindConfigValue<bool>(document, "local_vs", "my_stuff");
@@ -639,6 +642,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.disableCopyFilter = FindConfigValue<bool>(document, "video", "disable_copy_filter");
     config.showFps = FindConfigValue<bool>(document, "video", "show_fps");
     config.recordRaces = FindConfigValue<bool>(document, "video", "record_races");
+    config.recordHighQuality = FindConfigValue<bool>(document, "video", "record_high_quality");
     config.lowDetailCpus = FindConfigValue<bool>(document, "video", "low_detail_cpus");
     config.farCpuDistance = FindConfigUint(document, "video", "far_cpu_distance");
     config.lowDetailCourse = FindConfigValue<bool>(document, "video", "low_detail_course");
@@ -913,6 +917,11 @@ inline bool SetShowFps(bool value) {
 inline bool SetRecordRaces(bool value) {
     Mutable().recordRaces = value;
     return WriteSetting("video", "record_races", value ? "true" : "false");
+}
+
+inline bool SetRecordHighQuality(bool value) {
+    Mutable().recordHighQuality = value;
+    return WriteSetting("video", "record_high_quality", value ? "true" : "false");
 }
 
 inline bool SetLowDetailCpus(bool value) {
@@ -1299,6 +1308,11 @@ inline bool ShowFps(bool fallback = true) {
 // mkw100: every race becomes a video file (race_recorder.cpp).
 inline bool RecordRaces(bool fallback = false) {
     return Get().recordRaces.value_or(fallback);
+}
+
+// mkw100: those videos with about four times the data (race_video_file.cpp).
+inline bool RecordHighQuality(bool fallback = false) {
+    return Get().recordHighQuality.value_or(fallback);
 }
 
 // mkw100: CPU racers past 12 use the game's split-screen low-detail models (hle/kart_lod.cpp).

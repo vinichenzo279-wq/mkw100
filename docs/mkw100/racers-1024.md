@@ -428,6 +428,14 @@ lap has grass outside the invisible walls, and the outer lanes stood there.
 Gold Mine only (8,600 places at 0.6, 12,300 at 0.5). Worked out from the course files; the smallest others are
 Rainbow Road (10,270), SNES Ghost Valley 2 (10,830) and Koopa Cape (11,050) at 0.6.
 
+**A route point behind a wall.** Where the road splits, a CPU picks a branch and drives to its points one after the other. In a crowd
+many are pushed onto another branch and kept heading for the old one: on Coconut Mall's upper floor one pushed against the rail between
+two corridors for a minute (10,000 racers, 25.12.2026). Past 255 racers every CPU is looked at once a second (`cpu_way.cpp`). One that
+has hardly moved for two seconds and has a wall within 1000 units on the way to its point gets the next point ahead that it can drive to
+(floor all along, no wall), set by the game's own function for a respawn. The log counts them (`[cpu-way]`); `MKW100_TEST_CPU_WAY=0`
+only counts, `=none` does not look. Looking changes nothing in the race: what the collision code keeps between two calls is put back
+(`KartScratch::Kept`). Without that, the first look of a frame fixed the place of the escalators before they had moved.
+
 **Which way at GO.** A CPU drives straight at its route point, with a sideways offset that the game takes from
 the grid column (left, middle, right). In a grid as wide as the road every row crossed itself. The offset is the
 slot's own place across the road now. Where the straight way to the route point leaves the road (inside a bend), the CPU
