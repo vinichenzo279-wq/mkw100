@@ -72,6 +72,7 @@ A race that differs shows only a different checksum, up to 600 frames late. Thes
 | Variable | |
 |---|---|
 | `MKW100_TEST_KART_THREADS=<n>` | that many threads, the game's own included; 1: the game's own loop |
+| `MKW100_TEST_KART_SWITCH=<n>` | turns the setting on or off every n frames, like clicks on the F10 checkbox |
 | `MKW100_TEST_KART_PHASES=1/2/3` | only driving / only physics / both |
 | `MKW100_TEST_KART_LOOPS=1` | the native loops on one thread (same race) |
 

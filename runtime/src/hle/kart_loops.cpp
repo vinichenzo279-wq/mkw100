@@ -606,6 +606,12 @@ void KartWorkers::SetAllowed(bool on) { g_kartAllowed = on; }
 
 // From far_cpu.cpp's wrapper. False: the caller runs the game's own function.
 bool KartLoops_Update(CpuContext* ctx) {
+    // MKW100_TEST_KART_SWITCH=<n>: every n frames as if someone clicked the F10 checkbox.
+    static const uint32_t switchEvery = [] {
+        const char* v = std::getenv("MKW100_TEST_KART_SWITCH");
+        return v != nullptr ? uint32_t(std::max(std::atoi(v), 0)) : 0u;
+    }();
+    if (static uint32_t frames = 0; switchEvery != 0 && ++frames % switchEvery == 0) KartWorkers::SetAllowed(!KartWorkers::Allowed());
     const uint32_t mgr = ctx->gpr[3];
     const bool parallel = KartLoops_MayShare(Memory::Read8(mgr + KartLoops_Count));
     if (static int told = 0; parallel && told != KartLoops_Threads()) {
