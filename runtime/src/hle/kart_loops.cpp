@@ -70,6 +70,8 @@ void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std
 void KartSums_Note(uint32_t phase, uint32_t players, uint32_t count);  // kart_sums.cpp, tests only
 void ScnGroups_Check();                                                 // scene_groups.cpp, tests only
 
+void OS_HLE_RescheduleAfterKartLoop(CpuContext* cpu);  // os_scheduler.cpp
+
 namespace {
 
 constexpr uint32_t KartLoops_Players = 0x20;           // Kart::Manager: Kart::Player**
@@ -575,6 +577,7 @@ void KartLoops_RunParallel(CpuContext* ctx, uint32_t mgr, const KartWorkers::Pla
     GxSendKartDmaWrites();
     g_kartRoutes.holder = 0;
     KartLoops_SetLights();
+    OS_HLE_RescheduleAfterKartLoop(ctx);
 }
 
 void KartLoops_Report(const KartLoops_Plans& plans, uint32_t count, double planSeconds) {
