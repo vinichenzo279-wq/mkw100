@@ -1,5 +1,7 @@
 // SelectThread scheduler, OSWakeupThread and the OSMutex primitives.
 
+#include "kart_workers.h"
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <iostream>
@@ -417,6 +419,8 @@ PPC_NATIVE_OVERRIDE_VOID(801A9C08, SelectThread_801a9c08, (CpuContext* ctx), (ct
 // OSWakeupThread HLE - drain a thread queue and mark threads runnable
 // Address: 0x801AAAA4
 // ============================================================================
+static std::atomic<bool> g_wokenInKartLoop{false};  // a kart of a parallel loop woke a thread: the switch is still to come
+
 static void WakeupThreadQueue(CpuContext* ctx, bool allowImmediateReschedule)
 {
     CpuContext* cpu = ctx ? ctx : &GetPersistentCpuContext();
@@ -476,12 +480,28 @@ static void WakeupThreadQueue(CpuContext* ctx, bool allowImmediateReschedule)
                   << std::hex << queueAddr << std::dec << std::endl;
     }
 
-    if (allowImmediateReschedule && resched && !VI_HLE_IsAdvancingRetrace()) {
+    if (allowImmediateReschedule && resched && KartWorkers::CurrentThread() >= 0) {
+        // From a kart of a parallel loop: only the game's own host thread can switch guest threads, and not in the middle of the loop.
+        g_wokenInKartLoop.store(true, std::memory_order_relaxed);
+        if (KartWorkers::CurrentThread() > 0) RT_LOG(RT_TAG_OS) << "thread switch put off to the end of the karts' loop (kart " << KartWorkers::CurrentKart() << ")" << std::endl;
+    } else if (allowImmediateReschedule && resched && !VI_HLE_IsAdvancingRetrace()) {
         cpu->gpr[3] = 0;
         SelectThread_801a9c08(cpu);
     }
 
     OS__RestoreInterrupts_801a65d4(irqState);
+}
+
+// kart_loops.cpp, on the game's thread once all karts are done: the switch put off above, if there was one.
+void OS_HLE_RescheduleAfterKartLoop(CpuContext* cpu)
+{
+    if (!g_wokenInKartLoop.exchange(false, std::memory_order_relaxed) || VI_HLE_IsAdvancingRetrace()) return;
+    const uint32_t savedR3 = cpu->gpr[3];
+    const int32_t irqState = OS__DisableInterrupts_801a65ac();
+    cpu->gpr[3] = 0;
+    SelectThread_801a9c08(cpu);
+    OS__RestoreInterrupts_801a65d4(irqState);
+    cpu->gpr[3] = savedR3;
 }
 
 extern "C" void OSWakeupThread_HLE_801aaaa4(CpuContext* ctx)
