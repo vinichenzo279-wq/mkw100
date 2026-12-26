@@ -929,6 +929,10 @@ bool VI_HLE_IsAdvancingRetrace() { return false; }
 void Audio_HLE_Poll(CpuContext*) {}
 uint32_t Audio_HLE_BlocksDelivered() { return 0; }
 bool RaceRecorder::SoundFollowsRace() { return false; }
+namespace KartWorkers {
+int CurrentThread() { return -1; }
+uint32_t CurrentKart() { return 0; }
+}
 
 int main()
 {
