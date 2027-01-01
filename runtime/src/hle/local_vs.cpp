@@ -2,6 +2,7 @@
 #include "hle/item_waits.h"
 #include "kart_workers.h"
 #include "local_vs.h"
+#include "loose_blocks.h"
 #include "abi_bridge.h"
 #include "boot_race.h"
 #include "guest_function_imports.h"
@@ -262,6 +263,7 @@ void Initialize() {
     local_vs_detail::bigRaceNames = c.localVsBigRaceNames.value_or(false);
     KartWorkers::SetAllowed(c.localVsSeveralCores.value_or(true));
     local_vs_detail::startPosition = std::clamp(int(c.localVsStartPosition.value_or(0)), 0, local_vs_detail::kRandomStart);
+    LooseBlocks::SetKeepUpTo(std::clamp(c.localVsLooseBlocks.value_or(LooseBlocks::kKeepUpTo), 12u, PlayerSlots::kMaxPlayers));
     local_vs_detail::crowd = c.localVsCrowd ? CrowdRuleOf(*c.localVsCrowd)
         : c.localVsCrowdThrough.value_or(true) ? local_vs_detail::kCrowdDefault : CrowdRule::Solid;
     for (size_t i = 0; c.localVsItemsOut && i < local_vs_detail::kItemsOutNames.size(); ++i) {
@@ -756,6 +758,9 @@ void BindSettings() {
     bind("cpu_difficulty", NumberSetting(cpuDifficulty, "cpu_difficulty", 0, 0, 5));
     bind("very_hard_boost", NumberSetting(veryHardBoost, "very_hard_boost", 40, 0, kMaxCpuBoost));
     bind("impossible_boost", NumberSetting(impossibleBoost, "impossible_boost", 80, 0, kMaxCpuBoost));
+    bind("loose_blocks", {.get = [] { return int(LooseBlocks::KeepUpTo()); },
+                          .set = [](int to) { LooseBlocks::SetKeepUpTo(uint32_t(to)); SaveSetting("loose_blocks", std::to_string(to)); },
+                          .normal = int(LooseBlocks::kKeepUpTo), .low = 12, .high = int(PlayerSlots::kMaxPlayers)});
     bind("crowd", WordSetting(crowd, "crowd", kCrowdNames, kCrowdDefault));
     bind("careful_cpus", SwitchSetting(carefulCpus, "careful_cpus", false));
     MenuValue points = WordSetting(scoring, "scoring", scoringKeys, uint32_t(Scoring::Steps));

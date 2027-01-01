@@ -58,6 +58,7 @@ struct RuntimeUserConfig {
     std::optional<uint32_t> localVsStartPosition;        // your grid position in race 1: 0 last, 65535 random
     std::map<std::string, int> chaos;                   // [chaos]: the chaos options by name (hle/chaos.h)
     std::optional<bool> localVsCarefulCpus;              // computer racers drive more carefully, offline (default false; cpu_way.cpp)
+    std::optional<uint32_t> localVsLooseBlocks;          // the most racers with which SNES Ghost Valley 2 has its loose blocks (loose_blocks.h)
     std::optional<std::string> localVsCrowd;             // from 1,000 racers on: karts in a crowd "push", "through", "solid" (LocalVs::CrowdRule)
     std::optional<std::string> localVsItemWaits;         // seconds without lightning, blue shells, Bloopers, POW Blocks (hle/item_waits.h)
     std::optional<std::string> localVsItemsOut;          // how many items may be out at once: "original", "some", "field" (LocalVs::ItemsOut)
@@ -571,6 +572,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsLaps = FindConfigUint(document, "local_vs", "laps");
     config.localVsStartPosition = FindConfigUint(document, "local_vs", "start_position");
     config.localVsCarefulCpus = FindConfigValue<bool>(document, "local_vs", "careful_cpus");
+    config.localVsLooseBlocks = FindConfigUint(document, "local_vs", "loose_blocks");
     config.localVsCrowd = FindConfigValue<std::string>(document, "local_vs", "crowd");
     config.localVsItemWaits = FindConfigValue<std::string>(document, "local_vs", "item_waits");
     config.localVsItemsOut = FindConfigValue<std::string>(document, "local_vs", "items_out");
