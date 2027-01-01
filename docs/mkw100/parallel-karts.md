@@ -63,8 +63,8 @@ on the number of cores, so a kart here waits for exactly the earlier karts that 
      last kart's test ended, so the order changes the last bits. With a radius of exactly 1 the blocks'
      sphere keeps the scaled radius of the question before. Only tiny karts ask with that (Chaos, 1 or 2 %), so if the options can
      make a kart smaller than 40 %, all karts ask the blocks in the game's order;
-   - at a floor without triangle lists that is not in `kFree`. Nobody waits for the belts of Toad's Factory and the bridge of DK
-     Mountain: an answer changes nothing but what the kart gets.
+   - at a floor without triangle lists that is not in `kFree`. Nobody waits for the belts of Toad's Factory, the bridge of DK
+     Mountain and the waves of Rainbow Road: an answer changes nothing but what the kart gets.
 
    Until 30.12.2026 every kart near a moving floor waited for all earlier karts. Without that, on an M5 Pro with six threads and
    1,000 racers on the course's grid, no window: Toad's Factory 27.6 -> 38.8 steps a second, Coconut Mall 36.3 -> 37.8 (means of two
