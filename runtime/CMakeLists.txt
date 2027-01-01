@@ -270,8 +270,8 @@ set_source_files_properties(
     SKIP_UNITY_BUILD_INCLUSION ON
     SKIP_PRECOMPILE_HEADERS ON
     COMPILE_OPTIONS "${MKW_TRANSLATED_PPC_FP_OPTIONS}")
-# Works out the game's collision tests again and must round as they do.
-set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/src/hle/kcl_prisms.cpp" PROPERTIES
+# Work out the game's collision tests again: the first must round as they do, the second must notice a place that is not a number.
+set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/src/hle/kcl_prisms.cpp" "${CMAKE_CURRENT_LIST_DIR}/src/hle/kart_pair_apart.cpp" PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION ON
     SKIP_PRECOMPILE_HEADERS ON
     COMPILE_OPTIONS "${MKW_TRANSLATED_PPC_FP_OPTIONS}")
