@@ -59,7 +59,7 @@ Character skin packs that install into the Retro Rewind folder, such as **Charac
 
 Step by step for a new PC: [INSTALL.md](INSTALL.md).
 
-You need [**WiiCompiled**](https://github.com/patchzyy/Wiicompiled/releases) first, installed and run once with the full build kit: the folder with `Base`, `Toolkit`, `BuildWorkspace` (including `Assets` with the clean PAL `main.dol`/`StaticR.rel`, and `Dependencies`) and `GameAssets\DATA`. A copy that only has the executable is not enough.
+You need [**WiiCompiled**](https://github.com/patchzyy/Wiicompiled) first, installed with [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard/releases/latest) and run once: the folder with `Base`, `Toolkit`, `BuildWorkspace` (including `Assets` with the clean PAL `main.dol`/`StaticR.rel`, and `Dependencies`) and `GameAssets\DATA`. A copy that only has the executable is not enough.
 
 ### The easy way: one file
 

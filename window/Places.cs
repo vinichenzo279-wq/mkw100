@@ -23,7 +23,7 @@ namespace Mkw100.Window
     static class Places
     {
         public const string Website = "https://github.com/vinichenzo279-wq/mkw100";
-        public const string WiiCompiled = "https://github.com/patchzyy/Wiicompiled/releases";     // with the build kit, which Wheel Wizard may leave out
+        public const string WiiCompiled = "https://github.com/TeamWheelWizard/WheelWizard/releases/latest";     // it installs WiiCompiled; that one's own program does nothing when a player starts it
         public const string UsualFolder = @"C:\MKW100";
         public const double DownloadNeedsGb = 5;
 

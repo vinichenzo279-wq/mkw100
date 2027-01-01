@@ -2,7 +2,9 @@
 
 These steps are for a Windows PC that already has **WiiCompiled** (the Mario Kart Wii PC port) but nothing from MKW100 yet. MKW100 is built on your own PC from your own game files. Nothing here is downloaded as a finished game.
 
-You don't have WiiCompiled yet? Get it from [its release page](https://github.com/patchzyy/Wiicompiled/releases) and install it with its full build kit and your own PAL disc. If you have it from Wheel Wizard, the build kit may be missing; step 1 shows what has to be there.
+You don't have WiiCompiled yet? It is installed with [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard/releases/latest): choose your own PAL (European) game file in its **Settings**, turn on **WiiCompiled (beta)** there, and press install on its home page. The program on WiiCompiled's own release page does nothing when you double-click it.
+
+You installed WiiCompiled with an American or Japanese game? MKW100 only works with the European one. The folder can stay where it is, but Wheel Wizard does not notice a changed game file: choose your European file in its **Settings**, press **Uninstall** at *WiiCompiled Installation* there, and install it again. That removes WiiCompiled's own saves, which the European game could not use anyway; Dolphin's stay.
 
 On a Mac, go to [Installing on a Mac](#installing-on-a-mac).
 
@@ -24,7 +26,7 @@ Open the folder where WiiCompiled is installed, for example `D:\Games\WiiCompile
 | `BuildWorkspace\Dependencies` | libraries the build needs |
 | `GameAssets\DATA` | the game data from your disc |
 
-Use a current WiiCompiled: 0.9 or newer. Older ones (0.2.x) do not fit, and the installer says so before it builds. If one of the things in the table is missing, run the [WiiCompiled installer](https://github.com/patchzyy/Wiicompiled/releases) again with its full build kit and let it finish. A copy that only has the game's `.exe` is not enough. Your disc must be the **PAL** version (game ID RMCP01).
+Use a current WiiCompiled: 0.9 or newer. Older ones (0.2.x) do not fit, and the installer says so before it builds. If one of the things in the table is missing, uninstall WiiCompiled in the Settings of Wheel Wizard, install it again there and let it finish. A copy that only has the game's `.exe` is not enough. Your disc must be the **PAL** version (game ID RMCP01).
 
 Remember where that folder is. MKW100 finds it by itself when it is in the usual place, and asks for it otherwise.
 
