@@ -58,6 +58,12 @@ inline Words For(std::string_view category, std::string_view details) {
         return {"graphics", "The graphics card stopped answering.",
                 "Start the game again. If that does not help, install the newest driver of your graphics card, and don't overclock it."};
     }
+    // 1.2.0 to 1.3.0. Draws leave room now (patches/aurora/0011), so that what a picture always needs should fit.
+    if (HasAny(details, {"staging overflow", "staging region overflow"})) {
+        return {"memory", "There were too many racers to draw in one picture.",
+                "Start the game again and choose fewer racers. Or press F10 before the race: with \"Low-detail computer racers\" on and \"Smoother "
+                "picture\" off, far more fit."};
+    }
     // The other ones are our own mistakes, and no driver helps.
     if (Has(category, "renderer error") && HasAny(details, {"WebGPU", "VK_ERROR", "D3D12", "DXGI"})) {
         return {"graphics", "The picture could not be drawn.", "Start the game again. The newest driver of your graphics card may help."};

@@ -209,6 +209,10 @@ bool ExpandedOffline() {
 
 namespace LocalVs {
 bool HideNames() { return !local_vs_detail::bigRaceNames.load() && LargeField(); }
+bool TooManyForSmoother() {
+    // Racedata keeps the last race's count in the menus after it; Raceinfo is there only while a race is.
+    return Memory::Read32(MKW_GADDR(809BD730)) && Memory::Read32(MKW_GADDR(809BD728)) && local_vs_detail::RaceCount() > kSmootherUpTo;
+}
 
 bool SimulationOnlyTick() {
     const uint32_t system = Memory::Read32(0x80385FC8);
@@ -433,8 +437,12 @@ FrameBuffers StartFrameBuffers() {
         b.index = std::max<uint64_t>(64, 24 * k) * mib;
         b.storage = std::max<uint64_t>(192, 60 * k) * mib;
     }
-    // Tests: MKW100_TEST_FRAME_BUFFERS=<percent> of these sizes, so that few racers fill them.
-    if (const char* percent = std::getenv("MKW100_TEST_FRAME_BUFFERS")) {
+    // Tests: MKW100_TEST_FRAME_BUFFERS=<percent> of these sizes, or four sizes in MiB (vertex,uniform,index,storage), so that few
+    // racers fill them.
+    if (unsigned v = 0, u = 0, i = 0, s = 0; const char* sizes = std::getenv("MKW100_TEST_FRAME_BUFFERS")) {
+        if (std::sscanf(sizes, "%u,%u,%u,%u", &v, &u, &i, &s) == 4) b = {v * mib, u * mib, i * mib, s * mib, b.staging};
+    }
+    if (const char* percent = std::getenv("MKW100_TEST_FRAME_BUFFERS"); percent != nullptr && std::strchr(percent, ',') == nullptr) {
         const uint64_t part = uint64_t(std::clamp(std::atoi(percent), 1, 100));
         const auto shrink = [&](uint64_t& size, uint64_t own) {
             size = std::max<uint64_t>((size != 0 ? size / mib : own) * part / 100, 2) * mib;

@@ -23,6 +23,7 @@
 #include "kart_workers.h"
 #include "far_cpu.h"
 #include "local_vs.h"
+#include "settings_overlay.h"
 #include "memory.h"
 #include "model_lists.h"
 #include "places_ahead.h"
@@ -765,6 +766,7 @@ uint8_t DirectorKind(uint32_t model) {
 
 extern "C" void ScnMgr_SwitchScnRoot_805635e4(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
+    settings_overlay::SettleSmootherPicture();
     if (!FastRaceScene(mgr)) {
         // A race's last step may have left its list of shared models. During a race other scenes come here too: leave it to them.
         if (!LocalVs::DrawsTogether()) KartBatch::EndFrame();

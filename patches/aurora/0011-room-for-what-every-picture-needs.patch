@@ -1,0 +1,99 @@
+diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
+index fbe6e7c..30d594a 100644
+--- a/lib/gfx/frame.cpp
++++ b/lib/gfx/frame.cpp
+@@ -869,6 +869,12 @@ void end_frame(EndFrameCallback callback) {
+     weights.push_back(picture.weight);
+   }
+   gx::set_step_retraces(presentation::step_retraces());
++  // mkw100: how full the draws made the frame buffers. Without the copies for the pictures in between, which come next: those are made only
++  // where there is room, and with them a race with a smoother picture looked full and lost its karts.
++  const auto use = [](uint64_t used, uint64_t size) { return static_cast<float>(used) / static_cast<float>(draws_end(size)); };
++  sFrameBufferUse.store(std::max({use(frame.verts.size, VertexBufferSize), use(frame.uniforms.size, UniformBufferSize),
++                                  use(frame.indices.size, IndexBufferSize), use(frame.storage.size, StorageBufferSize)}),
++                        std::memory_order_relaxed);
+   // Blended blocks are written into the mapped staging buffers, so this precedes the unmap.
+   StagedRegion uniforms{frame.uniforms};
+   StagedRegion vertices{frame.verts};
+@@ -931,10 +937,6 @@ void end_frame(EndFrameCallback callback) {
+     g_resources.stats.lastIndexSize = stats.lastIndexSize;
+     g_resources.stats.lastStorageSize = stats.lastStorageSize;
+     g_resources.stats.lastTextureUploadSize = stats.lastTextureUploadSize;
+-    const auto use = [](uint32_t used, uint64_t size) { return static_cast<float>(used) / static_cast<float>(size); };
+-    sFrameBufferUse.store(std::max({use(stats.lastVertSize, VertexBufferSize), use(stats.lastUniformSize, UniformBufferSize),
+-                                    use(stats.lastIndexSize, IndexBufferSize), use(stats.lastStorageSize, StorageBufferSize)}),
+-                          std::memory_order_relaxed);
+     if (callback) {
+       callback(encoder, std::move(afterSubmitCallbacks), replay);
+     }
+diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
+index f8274af..21a7d04 100644
+--- a/lib/gfx/recording.cpp
++++ b/lib/gfx/recording.cpp
+@@ -1580,7 +1580,12 @@ void finish() {
+   AURORA_ASSERT(!g_recorder.inOffscreen, "finish called while offscreen rendering is active");
+   if (g_recorder.currentRenderPass != UINT32_MAX) {
+     auto& frame = current_frame_packet();
+-    std::ranges::fill(map_uniform(gx::MaxUniformSize).first, uint8_t{0});
++    // mkw100: only where it still fits. The draws' own blocks are all in the region already, and what lies behind the last one is not read.
++    if (const auto& uniforms = frame.uniforms;
++        contiguous_begin(uniforms, gx::MaxUniformSize, resources().limits.minUniformBufferOffsetAlignment) + gx::MaxUniformSize <=
++        uniforms.capacity) {
++      std::ranges::fill(map_uniform(gx::MaxUniformSize).first, uint8_t{0});
++    }
+     frame.renderPasses[g_recorder.currentRenderPass].captureDepthSnapshot = true;
+     enqueue_pass(frame, g_recorder.currentRenderPass);
+     g_recorder.currentRenderPass = UINT32_MAX;
+@@ -1635,7 +1640,7 @@ std::pair<std::span<uint8_t>, Range> map_uniform(size_t length) {
+ // Whether `length` bytes fit after padding the region to `alignment`. A region is as big as its device buffer and
+ // cannot grow, so filling it past capacity would abort the process.
+ static bool region_fits(const StagingRegion& region, size_t length, size_t alignment) noexcept {
+-  return AURORA_ALIGN(region.size, alignment) + length <= region.capacity;
++  return AURORA_ALIGN(region.size, alignment) + length <= draws_end(region.capacity);
+ }
+ 
+ bool draw_space_available(size_t vertBytes, size_t indexBytes, size_t storageBytes, size_t storageAllocations,
+@@ -1650,7 +1655,7 @@ bool draw_space_available(size_t vertBytes, size_t indexBytes, size_t storageByt
+   const size_t uniformBegin = contiguous_begin(frame.uniforms, uniformBytes, limits.minUniformBufferOffsetAlignment);
+   return region_fits(frame.verts, vertBytes, 4) && region_fits(frame.indices, indexBytes, 4) &&
+          region_fits(frame.storage, storageBytes + storageAllocations * storageAlignment, storageAlignment) &&
+-         uniformBegin + uniformBytes <= frame.uniforms.capacity;
++         uniformBegin + uniformBytes <= draws_end(frame.uniforms.capacity);
+ }
+ 
+ Range push_storage(const uint8_t* data, size_t length) {
+diff --git a/lib/gfx/resources.hpp b/lib/gfx/resources.hpp
+index 36a545a..2353e4d 100644
+--- a/lib/gfx/resources.hpp
++++ b/lib/gfx/resources.hpp
+@@ -22,6 +22,13 @@ inline void set_frame_buffers(uint64_t vertex, uint64_t uniform, uint64_t index,
+   DeviceStorageSize = 3 * StorageBufferSize;
+   if (stagingBuffers >= 2 && stagingBuffers <= 5) StagingBuffersUsed = stagingBuffers;
+ }
++// mkw100: how far draws may fill a buffer of `size` bytes. A picture also holds what is recorded without asking for room: the copies
++// out of it and finish()'s uniform block. One byte more than the buffer has ends the program: with thousands of racers that are not drawn
++// as copies of one another the draws filled the uniforms, the picture's copies took what was left, and that last block did not fit any more.
++inline constexpr uint64_t draws_end(uint64_t size) noexcept {
++  constexpr uint64_t KeptFree = 2u << 20;
++  return size - (size / 8 < KeptFree ? size / 8 : KeptFree);
++}
+ 
+ 
+ namespace detail {
+diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
+index 7cc34d4..4b58e5d 100644
+--- a/lib/gx/command_processor.cpp
++++ b/lib/gx/command_processor.cpp
+@@ -333,8 +333,10 @@ bool draw_fits_staging(size_t vertBytes, size_t indexBytes) noexcept {
+   if (staging_has_room(vertBytes, indexBytes)) {
+     return true;
+   }
+-  static u64 sSkippedDraws = 0;
+-  if (sSkippedDraws++ % 1000 == 0) {
++  // mkw100: said at 1, 10, 100 ... A line for every 1000 was all that the end of a player's log held.
++  static u64 sSkippedDraws = 0, sSaidAt = 1;
++  if (++sSkippedDraws == sSaidAt) {
++    sSaidAt *= 10;
+     Log.warn("The frame's staging buffers are full; skipping draws ({} skipped so far)", sSkippedDraws);
+   }
+   return false;

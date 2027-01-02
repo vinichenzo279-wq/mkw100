@@ -7,6 +7,6 @@ using System.Runtime.Versioning;
 [assembly: AssemblyTitle("MKW100")]
 [assembly: AssemblyProduct("MKW100")]
 [assembly: AssemblyDescription("Installs, updates and starts MKW100")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 [assembly: RuntimeCompatibility(WrapNonExceptionThrows = true)]

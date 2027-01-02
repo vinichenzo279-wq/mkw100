@@ -100,7 +100,7 @@ function Resolve-RetroRewindPack([string]$Path) {
 # A ZIP is often unpacked into a folder of its own, so one folder further down is looked at too.
 function Resolve-ItemFeverPack([string]$Path) {
     $Path = Get-TypedPath $Path
-    $below = @(Get-ChildItem -LiteralPath $Path -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'ItemFever' })
+    $below = @(if (Test-Path -LiteralPath $Path) { Get-ChildItem -LiteralPath $Path -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'ItemFever' } })
     foreach ($candidate in @((Join-Path $Path 'ItemFever'), $Path) + $below) {
         $xml = Join-Path (Split-Path -Parent $candidate) 'riivolution\ItemFever.xml'
         if ((Test-Path -LiteralPath (Join-Path $candidate 'Binaries\Code.pul')) -and (Test-Path -LiteralPath $xml)) {
@@ -112,8 +112,8 @@ function Resolve-ItemFeverPack([string]$Path) {
 # MKWii 8P Splitscreen: the unzipped release folder (holding payload\mkw\Code.pul), or the folder above it.
 function Resolve-SplitScreen8Release([string]$Path) {
     $Path = Get-TypedPath $Path
-    $candidates = @($Path) + @(Get-ChildItem -LiteralPath $Path -Directory -Filter 'mkwii-8p-splitscreen-*' -ErrorAction SilentlyContinue |
-        ForEach-Object { $_.FullName })
+    $candidates = @($Path) + @(if (Test-Path -LiteralPath $Path) { Get-ChildItem -LiteralPath $Path -Directory -Filter 'mkwii-8p-splitscreen-*' -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.FullName } })
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath (Join-Path $candidate 'payload\mkw\Code.pul')) { return $candidate }
     }

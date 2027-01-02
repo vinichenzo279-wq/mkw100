@@ -125,6 +125,8 @@ uint32_t g_farCpuFrame = 0;
 
 constexpr uint32_t FarCpu_Raceinfo = 0x809BD730;      // Raceinfo*: race frames at +0x20
 constexpr float FarCpu_BuffersHigh = 0.85f;           // a frame buffer this full: a tenth fewer karts each frame
+constexpr float FarCpu_BuffersFull = 0.98f;           // full, and nobody knows how much was left out (the course too): half of them,
+constexpr uint32_t FarCpu_Settle = 4;                 // and then these many pictures: how full they are is known a few pictures later
 constexpr float FarCpu_BuffersLow = 0.7f;             // below: a fiftieth more each frame, up to all
 constexpr uint32_t FarCpu_DrawnLeast = 100;
 
@@ -134,20 +136,24 @@ MKW_SAVE_STATE(g_farCpuLimitSound, g_farCpuSoundOn, g_farCpuFrame, g_farCpuDrawn
 
 // Once a frame: whether fewer karts than the race's are drawn.
 bool FarCpu_DrawLimit(uint32_t count) {
-    static uint32_t lastFrame = 0, logged = 0;
+    static uint32_t lastFrame = 0, logged = 0, settle = 0;
     MKW_SAVE_STATE_OWN(lastFrame);
     const uint32_t info = Memory::Read32(FarCpu_Raceinfo);
     const uint32_t frame = FarCpu_InRam(info) ? Memory::Read32(info + 0x20) : 0;
     if (count == 0 || frame < lastFrame) {  // a new race: its karts have the game's far distances
         g_farCpuDrawn = FarCpu_Racers;
         g_farCpuOwnFar.clear();
-        logged = 0;
+        logged = settle = 0;
     }
     lastFrame = frame;
     const uint32_t drawn = std::min(g_farCpuDrawn, count);
     const float use = aurora_get_frame_buffer_use();
-    if (use > FarCpu_BuffersHigh && drawn > FarCpu_DrawnLeast) {
-        g_farCpuDrawn = std::max(drawn - drawn / 10, FarCpu_DrawnLeast);
+    if (settle != 0) {
+        --settle;
+    } else if (use > FarCpu_BuffersHigh && drawn > FarCpu_DrawnLeast) {
+        const bool full = use > FarCpu_BuffersFull;
+        g_farCpuDrawn = std::max(full ? drawn / 2 : drawn - drawn / 10, FarCpu_DrawnLeast);
+        if (full) settle = FarCpu_Settle;
         if (logged == 0 || g_farCpuDrawn < logged - logged / 5) {
             logged = g_farCpuDrawn;
             RT_LOGF("far-cpu", "frame buffers %.0f%% full at race frame %u: the %u nearest of %u karts are drawn\n", use * 100,

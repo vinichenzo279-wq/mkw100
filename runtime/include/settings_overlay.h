@@ -14,6 +14,8 @@ bool StartupScreenVisible() noexcept;
 bool PreparingShaders() noexcept;
 void NotifyStrapInputAccepted() noexcept;
 void AdvancePresentedFrame() noexcept;
+// Before each picture of the game: "Smoother picture" pauses while a race has too many racers for it (LocalVs::TooManyForSmoother).
+void SettleSmootherPicture() noexcept;
 // Put host controllers back to a neutral state before the process ends.
 void ReleaseControllers() noexcept;
 } // namespace settings_overlay

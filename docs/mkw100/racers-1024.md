@@ -332,15 +332,24 @@ What the study above asked for, in one change.
 - **Textures:** a GXTexObj keeps 29 address bits; the 30th is kept beside them (`gx_texture.cpp`).
 - **EntityManager:** point numbers are read as u16 in the native code, for up to 65,000 units.
 - **PowMgr:** past 4096 racers its widened copy is a fixed table, not on the game's stack.
-- **Frame buffers:** `aurora_set_frame_buffers` (`patches/aurora/0005`) replaces the scale of 1 or 2: 200 MiB of
+- **Frame buffers:** `aurora_set_frame_buffers` (`patches/aurora/0001`) replaces the scale of 1 or 2: 200 MiB of
   vertices, 120 of indices, 300 of storage and 200 of uniforms at 10240.
 - **Full frame buffers:** they are mapped memory of a fixed size, and one byte too many ended the program
   ("ByteBuffer overflow"). On Ghost Valley 2, 4096 racers filled 80 / 48 / 125 / 76 MiB of 128 / 64 / 192 /
-  192, so a field of 10240 in one view needs more than there is. `patches/aurora/0006` now leaves out a draw
-  that no longer fits; 3D draws leave the last sixteenth to the HUD. Which draws those are depends on the
-  draw order, so `far_cpu.cpp` acts first: after a frame that filled a buffer to 85%, only the nearest CPU
-  karts are drawn, a tenth fewer each frame until it is back under, and a fiftieth more each frame below 70%.
-  Only drawing changes, never the race. Frame interpolation's copies stop at three quarters of the uniforms.
+  192, so a field of 10240 in one view needs more than there is when every kart is drawn on its own. Karts drawn
+  as copies of one another (`kart_archive_share.cpp`) need far less: 1000 racers 7 MiB of uniforms instead of 50.
+  A draw that no longer fits is left out, and draws leave the last 2 MiB of each buffer (`patches/aurora/0011`) to
+  what a picture always needs: the copies out of it and its last uniform block. Without that, 1.2.0 to 1.3.0
+  ended with "Uniform staging overflow". Which draws are left out depends on the draw order, so `far_cpu.cpp` acts
+  first: after a frame that filled a buffer to 85%, only the nearest CPU karts are drawn, a tenth fewer each frame
+  until it is back under (half of them when it was full), and a fiftieth more each frame below 70%. Only drawing
+  changes, never the race.
+- **No copies** with "Smoother picture", without "Low-detail computer racers", with Miis as racers, in split screen
+  and in battles. Past 1000 racers "Smoother picture" pauses (`LocalVs::TooManyForSmoother`): 10240 karts drawn on
+  their own filled all 200 MiB of uniforms, and the race ran at 3 steps a second before the countdown.
+- **Full models** ("Low-detail computer racers" off): with every kind of kart and driver 2500 racers fit into the race's
+  memory and 3200 do not (`race_heap.cpp`), and the game stopped while it loaded. Past 2000 racers everybody gets the low-detail
+  ones, whatever the setting says (`kart_lod.cpp`, `KartLod_FullUpTo`).
 - **HUD draw order** (`child_draw_order.cpp`, from branch perf-1k-pairs): the sort of a control's children
   without the n^2 comparisons, 2.4 -> 0.3 ms a frame at 1024.
 - **Points:** a series total stops at 65,535. A win gives racers x 1.25 points, so the leader gets there in

@@ -78,7 +78,7 @@ Whenever something broke, add the case that would have shown it. `scripts/mkw100
 |---|---|
 | `kind` | `race` (default), `first-start`, `save-disk`, `online`, `menus`; each is a short function in `suite/cases.py` |
 | `game` | `base` (default), `rr`, `if`, `rr-if` |
-| `course`, `players`, `laps`, `args`, `env`, `settings` | the race, more options, test switches, entries of `[local_vs]` |
+| `course`, `players`, `laps`, `args`, `env`, `settings` | the race, more options, test switches, entries of `[local_vs]` (`video.<name>`: of `[video]`) |
 | `driver` | `cpu`: everybody is a computer racer. `auto`: a script drives the player, needed for several races |
 | `on_tracks` | `"all"` or a list: one case per track |
 | `races` | so many races in a row |

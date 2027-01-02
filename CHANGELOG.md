@@ -4,6 +4,16 @@ What changed in each version, newest first. F10 and the first lines of the log s
 
 Numbers: the middle one goes up with new features, the last one with fixes and smaller additions.
 
+## 1.3.1 (2 January 2027)
+
+A repair for races of thousands of racers. Races end as they do in 1.3.0.
+
+- **Fixed: the game closed with 10,000 racers when "Smoother picture (frame rate)" was on** (F10, Screen and sound, Advanced). The error window said "Uniform staging overflow". That setting needs every kart drawn on its own, and the memory for a picture has no room for so many. In races of more than 1,000 racers it now pauses by itself, which also makes them faster for everybody who has it on.
+- **Fixed: the same with other settings that need more memory**: "Low-detail computer racers" switched off, Miis as computer racers, or split screen, each with thousands of racers. When the memory for a picture is full, the farthest racers are not drawn until there is room again, and the race goes on.
+- **Fixed: the game closed while it loaded a race of 3,200 racers or more with "Low-detail computer racers" off** (F10, Screen and sound). That many full models do not fit into the game's memory. With more than 2,000 racers they now always use the simple ones.
+- **Copy report now lists your settings**, so that we see sooner what is different on your PC. Your name, folders and addresses stay out of it.
+- **Fixed: MKW100's window did not get ready when your saved races were on a drive that is not connected.**
+
 ## 1.3.0 (1 January 2027)
 
 Races of more than 12 racers can end differently than in 1.2.1. Races of 12 stay as in the original game.

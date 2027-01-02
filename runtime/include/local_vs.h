@@ -46,6 +46,11 @@ bool SharesKarts();  // the same for a race that is still loading: Raceinfo does
 // needs them too. Shared kart archives, without which karts cannot be drawn together, do not: SharesKarts.
 inline bool NeedsWideBytes(uint32_t racers) { return racers > 0xFF || (LargeFieldFrom() <= 0xFF && racers >= LargeFieldFrom()); }
 bool HideNames();  // no names above the racers in this race ([local_vs] big_race_names)
+// Whether this race has too many racers for F10's "Smoother picture". The pictures in between need every kart drawn on its own, not as
+// copies of one another (kart_archive_share.cpp): that is slow with thousands, and the renderer's frame buffers have no room for the
+// largest fields drawn like that. Up to 1.3.0 a race of 10,240 ended with "Uniform staging overflow" (02.01.2027).
+inline constexpr uint32_t kSmootherUpTo = 1000;
+bool TooManyForSmoother();
 bool SimulationOnlyTick();
 // From this many racers on only every second picture is drawn, the race itself the same (F10, Screen and sound, Advanced;
 // [local_vs] half_pictures_from, 0 never). The default is here only.

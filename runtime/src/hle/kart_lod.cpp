@@ -53,6 +53,9 @@ constexpr uint32_t KartLod_Racedata = 0x809BD728;     // RaceConfig::spInstance
 constexpr uint32_t KartLod_RacerCount = 0x24;         // u8
 constexpr uint32_t KartLod_PlayerType = 0x38;         // per scenario player: 0 local human, 1 CPU, 4 online
 constexpr uint32_t KartLod_LowDetail = 2;             // "_4"
+// More racers than this get the low-detail models whatever the setting says: with the full ones 3,200 do not fit into the race's
+// memory (race_heap.cpp; 2,500 do, Luigi Circuit, every kind of kart and driver), and the game stopped while it loaded the race.
+constexpr uint32_t KartLod_FullUpTo = 2000;
 constexpr uint32_t KartLod_HandleMergedKart = 0x11;   // Kart::BRRESHandle: u8, build the merged kart
 constexpr uint32_t KartLod_HandleSplitLocal = 0x12;   // Kart::BRRESHandle: u8, a split-screen local player
 constexpr uint32_t KartLod_HandleRacer = 0x13;        // Kart::BRRESHandle: u8 racer
@@ -99,8 +102,9 @@ bool KartLod_UseLowDetail(uint32_t racer, uint32_t character) {
         if (logged++ < 4) RT_LOGF("kart-lod", "racer %u is a netplay human: full kart and driver models\n", racer);
         return false;
     }
-    const bool setting = netplay ? true : RuntimeConfigFile::LowDetailCpus(true);
-    if (forced < 0 && (!setting || WideBytes::Read(rd + KartLod_RacerCount) <= 12)) {
+    const uint32_t racers = WideBytes::Read(rd + KartLod_RacerCount);
+    const bool setting = netplay || racers > KartLod_FullUpTo || RuntimeConfigFile::LowDetailCpus(true);
+    if (forced < 0 && (!setting || racers <= 12)) {
         return false;
     }
     if (Memory::Read32(rd + MKW100_PlayerSlotOffset(racer) + KartLod_PlayerType) != 1) return false;  // CPUs only

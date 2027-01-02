@@ -1420,11 +1420,20 @@ void SetDisplayMode(int to) {
     if (g_displayMode == to) RuntimeConfigFile::SetDisplayMode(std::string(kDisplayModeConfigNames[static_cast<size_t>(to)]));
 }
 
+uint32_t g_frameRateNow = 0;  // what the renderer was told: g_frameRate, or 0 while it pauses
+void ApplyFrameRate() {
+    const uint32_t to = g_frameRate != 0 && LocalVs::TooManyForSmoother() ? 0 : g_frameRate;
+    if (to == g_frameRateNow) return;
+    g_frameRateNow = to;
+    if (g_frameRate != 0) RT_LOGF("video", "smoother picture (%u FPS) %s\n", g_frameRate, to != 0 ? "is on" : "pauses: too many racers");
+    GX_SYNC_INLINE();
+    aurora_set_frame_interpolation_fps(to);
+}
+
 void SetFrameRate(uint32_t to) {
     if (to == g_frameRate) return;
     g_frameRate = to;
-    GX_SYNC_INLINE();
-    aurora_set_frame_interpolation_fps(to);
+    ApplyFrameRate();
     RuntimeConfigFile::SetFrameInterpolationFps(to);
     if (aurora_get_display_mode() == AURORA_DISPLAY_MODE_EXCLUSIVE) {
         // Re-apply exclusive mode so the display refresh tracks the new target.
@@ -1495,6 +1504,7 @@ void BindPicture() {
                                            .high = static_cast<int>(kFrameRates.size()) - 1,
                                            .changed = [] { return g_frameRate != 0; },
                                            .note = [] {
+                                               if (g_frameRate != g_frameRateNow) return std::string("It pauses in this race: there are too many racers.");
                                                AuroraPictureTiming timing{};
                                                aurora_get_picture_timing(&timing);
                                                return std::string(g_frameRate != 0 && timing.stride != 1
@@ -2239,7 +2249,7 @@ void InitializeRuntimeSettings() noexcept {
     aurora_set_metalfx_spatial(g_metalFxSpatialUpscaling);
 #endif
     aurora_set_pane_handover(true);
-    aurora_set_frame_interpolation_fps(g_frameRate);
+    aurora_set_frame_interpolation_fps(g_frameRateNow = g_frameRate);
     aurora_set_frame_interpolation_ahead(static_cast<float>(g_picturesAhead) / 100.0f);
     aurora_set_display_mode(static_cast<AuroraDisplayMode>(g_displayMode));
     g_displayMode = static_cast<int>(aurora_get_display_mode());
@@ -2373,4 +2383,5 @@ void NotifyStrapInputAccepted() noexcept {
 }
 
 void AdvancePresentedFrame() noexcept { ++g_presentedFrame; }
+void SettleSmootherPicture() noexcept { ApplyFrameRate(); }
 } // namespace settings_overlay

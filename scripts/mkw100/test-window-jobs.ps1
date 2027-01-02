@@ -402,20 +402,26 @@ Part 'report and open' {
     Put (Join-Path $repo 'play\WiiCompiled.exe') 'game'; Put (Join-Path $repo 'play\version.txt') '1.3.0'
     $log = Join-Path $repo 'play\UserData\Logs\2027-01-01_12-00-00'
     Put (Join-Path $repo 'play\UserData\online-server.txt') 'my.secret-host.example:7777'
-    Put (Join-Path $log 'console.log') ((@(1..4000 | ForEach-Object { "line $_ of the log" }) -join "`n") + "`nC:\Users\$env:USERNAME\Games and somebody@mail.example`nconnect to my.secret-host.example and 203.0.113.7:7777`nmain.cpp:120: std::vector at 12:30:15`nthe last line $Accent")
+    $words = @(1..4000 | ForEach-Object { 'the game says ' + ([string]$_ -replace '0', 'a' -replace '1', 'b' -replace '2', 'c' -replace '3', 'd' -replace '4', 'e' -replace '5', 'f' -replace '6', 'g' -replace '7', 'h' -replace '8', 'i' -replace '9', 'j') })
+    Put (Join-Path $log 'console.log') ((@('the first line') + $words + @(1..900 | ForEach-Object { "left out ${_}000 so far" }) -join "`n") + "`nC:\Users\$env:USERNAME\Games and somebody@mail.example`nconnect to my.secret-host.example and 203.0.113.7:7777`nmain.cpp:120: std::vector at 12:30:15`nthe last line $Accent")
     Put (Join-Path $log 'crash_summary.json') '{ "reason": "made up" }'
     Put (Join-Path $repo 'build-logs\build_failure.txt') 'BUILD_FAILED: an old one'
+    # Its folders are on a drive that is not connected: that stopped the whole window in 1.3.0.
+    $gone = @('Q', 'R', 'X', 'Y', 'Z', 'W' | Where-Object { !(Test-Path "${_}:\") })[0]
+    Put (Join-Path $repo 'play\UserData\Config.toml') "[paths]`ndvd_root = `"${gone}:/my secret folder/disc`"`n[local_vs]`nplayers = 10000`ncpu_miis = `"all`"`n[netplay]`nname = `"secret me`"`n[save_states]`nfolder = `"${gone}:/my secret folder/saves`"`nautosave_minutes = 5`n"
     $ran = Invoke-Job $repo 'report'
     $report = Get-Event $ran 'state'
     Check ($ran.code -eq 0 -and $Utf8.GetByteCount($report.text) -le 60KB -and $report.text -match "the last line $Accent" -and $report.text -match 'made up' -and $report.text -match 'an old one' -and $report.text -match 'PC: .*GB of memory') 'the report has everything' (Show-Ran $ran)
     Check ($report.text -notmatch 'somebody|secret-host|203\.0\.113' -and $report.text -notmatch "\\$([regex]::Escape($env:USERNAME))\b") '... without names and addresses'
     Check ($report.text -match 'main\.cpp:120: std::vector at 12:30:15') '... and code and times are left alone'
+    Check ($report.text -match '--- Settings of play now ---\s+local_vs: players = 10000, cpu_miis = "all"\s+save_states: folder = \(a folder\), autosave_minutes = 5' -and $report.text -notmatch 'secret') '... and the settings, without folders and names'
+    Check ($report.text -match 'the first line\s' -and $report.text -match 'left out 1000 so far\s+\[898 more like these\]\s+left out 900000 so far') '... and how the log begins; lines that repeat are counted'
     Check ((Get-Text $report.file) -eq $report.text) '... and is in the file'
     # Played on after the crash: a newer run of another version, in which all was well.
     (Get-Item -LiteralPath $log).LastWriteTime = (Get-Date).AddHours(-5)
     Put (Join-Path $repo 'play-rr\UserData\Logs\2027-01-01_18-00-00\console.log') 'a good evening'
     $later = (Get-Event (Invoke-Job $repo 'report') 'state').text
-    Check ($later -match '--- Crash of the game, play of .* ---\s+\{ "reason": "made up" \}' -and $later -match '--- End of the log of that crash, play of ' -and $later -match "the last line $Accent" -and $later -match "newest log, play-rr of .* ---\s+a good evening") 'the report still has a crash from before the newest start'
+    Check ($later -match '--- Crash of the game, play of .* ---\s+\{ "reason": "made up" \}' -and $later -match '--- Log of that crash, play of ' -and $later -match "the last line $Accent" -and $later -match "newest log, play-rr of .* ---\s+a good evening") 'the report still has a crash from before the newest start'
     $open = { param($What, $Edition) Get-Event (Invoke-Job $repo 'open' @{ what = $What; edition = $Edition }) 'state' }
     Check ((& $open 'folder' 'base').path -eq (Join-Path $repo 'play') -and (& $open 'logs' 'base').path -eq (Join-Path $repo 'play\UserData\Logs')) 'open: folder and logs'
     $none = & $open 'recordings' 'base'

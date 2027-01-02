@@ -44,6 +44,7 @@ int main(int argc, char** argv) {
         Check("", "Aurora reported a fatal renderer error", "invalid blend factor 12");
         Check("", "the game called an unimplemented graphics function", "GXSetCoPlanar");
         Check("memory", "Aurora reported a fatal renderer error", "fifo::write_data: failed to allocate 4096 bytes");
+        Check("memory", "Aurora reported a fatal renderer error", "Uniform staging overflow: 209719040 of 209715200 bytes");
         Check("graphics", "it could not start", "No supported graphics backend is available: Failed to create adapter");
         Check("settings", "Config.toml is invalid", "Edit Config.toml at line 3, column 1.");
         Check("game-files", "DVD data is unavailable", "No DVD root is configured");

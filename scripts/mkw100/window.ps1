@@ -590,6 +590,8 @@ function Set-SettingFolder([string]$Stage, $One, [string]$Folder) {
 function Get-SavedRaces([string]$Stage) {
     $folder = Get-Setting $Stage 'save_states' 'folder'
     if (!$folder) { $folder = Join-Path $Stage 'UserData\SaveStates' }
+    # On a drive that is not connected Get-ChildItem does not know -File, and ends everything.
+    if (!(Test-Path -LiteralPath $folder -PathType Container)) { return @() }
     return @(Get-ChildItem -LiteralPath $folder -Filter '*.mkwstate' -File -ErrorAction SilentlyContinue)
 }
 # The logs of the last game that ran, of all versions: @{ id; folder }, or $null. -Crashed: of the last one that had to close.
@@ -1192,18 +1194,51 @@ function Start-Open($Asked) {
 
 # --- the report -------------------------------------------------------------------------------------
 
-# The end of a text file that may still be written to.
-function Get-End([string]$File, [int]$Bytes) {
+# Lines that are the same but for their numbers, one after the other: the first, how many were left out, and the last. A game that says the
+# same thing hundreds of times would otherwise leave no room for anything else.
+function Join-Repeats([string]$Text) {
+    $kept = New-Object 'Collections.Generic.List[string]'; $shape = ''; $more = 0; $last = ''
+    foreach ($line in @($Text.Trim() -split "`r?`n") + '') {
+        $now = $line -replace '\d+', '0'
+        if ($now -and $now -ceq $shape) { $more++; $last = $line; continue }
+        if ($more -gt 1) { $kept.Add("    [$($more - 1) more like these]") }
+        if ($more -gt 0) { $kept.Add($last) }
+        $kept.Add($line); $shape = $now; $more = 0
+    }
+    return ($kept -join "`n").Trim()
+}
+# The first and the last bytes of a text file that may still be written to; all of it when that is shorter.
+function Get-Ends([string]$File, [int]$First, [int]$Last) {
+    $most = 400KB
     try { $stream = New-Object IO.FileStream $File, 'Open', 'Read', ([IO.FileShare]'ReadWrite, Delete') } catch { return '' }
     try {
-        $from = [Math]::Max(0, $stream.Length - $Bytes)
-        [void]$stream.Seek($from, 'Begin')
-        $buffer = New-Object byte[] ([int]($stream.Length - $from))
-        $count = $stream.Read($buffer, 0, $buffer.Length)
+        $texts = @(foreach ($from in $(if ($stream.Length -le 2 * $most) { , 0 } else { 0, ($stream.Length - $most) })) {
+            [void]$stream.Seek($from, 'Begin')
+            $buffer = New-Object byte[] ([int][Math]::Min($stream.Length - $from, $(if ($stream.Length -le 2 * $most) { 2 * $most } else { $most })))
+            $count = 0
+            while ($count -lt $buffer.Length -and ($got = $stream.Read($buffer, $count, $buffer.Length - $count)) -gt 0) { $count += $got }
+            Join-Repeats $Utf8.GetString($buffer, 0, $count).TrimStart([char]0xFEFF)
+        })
     } finally { $stream.Dispose() }
-    $text = $Utf8.GetString($buffer, 0, $count).TrimStart([char]0xFEFF)
-    if ($from -gt 0) { $text = $text.Substring($text.IndexOf("`n") + 1) }
-    return ($text -replace "`r?`n", "`r`n").Trim()
+    if ($texts.Count -eq 1 -and $texts[0].Length -le $First + $Last) { return $texts[0] -replace "`n", "`r`n" }
+    $begin = $texts[0].Substring(0, [Math]::Min($First, $texts[0].Length))
+    if ($First -gt 0) { $begin = $begin.Substring(0, [Math]::Max(0, $begin.LastIndexOf("`n"))) + "`n[...]`n" }
+    $end = $texts[-1].Substring([Math]::Max(0, $texts[-1].Length - $Last))
+    return ($begin + $end.Substring($end.IndexOf("`n") + 1)) -replace "`n", "`r`n"
+}
+# What the player chose in F10: the game's settings file holds only that. Without the folders, and without the name and the address for
+# playing online.
+function Get-Settings([string]$Stage) {
+    try { $all = [IO.File]::ReadAllLines((Join-Path $Stage 'UserData\Config.toml')) } catch { return '' }
+    $group = ''; $groups = [ordered]@{}
+    foreach ($line in $all) {
+        if ($line -match '^\s*\[\s*(\w+)\s*\]') { $group = $Matches[1]; continue }
+        if ($group -cnotin 'local_vs', 'chaos', 'video', 'audio', 'controller', 'save_states' -or $line -notmatch '^\s*(\w+)\s*=\s*(.+?)\s*$') { continue }
+        $one = "$($Matches[1]) = $(if ($Matches[2] -match '[\\/]') { '(a folder)' } else { $Matches[2] })"
+        $groups[$group] = $(if ($groups.Contains($group)) { $groups[$group] + ', ' } else { '' }) + $one
+    }
+    $text = @($groups.Keys | ForEach-Object { "$_`: $($groups[$_])" }) -join "`r`n"
+    return $text.Substring(0, [Math]::Min($text.Length, 4000))
 }
 function Get-PcLine {
     $windows = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -1233,19 +1268,25 @@ function Start-Report {
     $lines += "Programs: git $(if ($state.tools.git.ok) { 'yes' } else { 'no' }), .NET SDK $(if ($state.tools.dotnet.version) { $state.tools.dotnet.version } else { 'no' }), Python $(if ($state.tools.python.ok) { 'yes' } else { 'no' }), winget $(if ($state.tools.winget.ok) { 'yes' } else { 'no' })"
     $parts = New-Object 'Collections.Generic.List[string]'
     $parts.Add($lines -join "`r`n")
-    $files = @(@('What went wrong last', $FailureFile, 3KB), @('build_failure.txt', (Join-Path $Logs 'build_failure.txt'), 14KB), @('End of build_steps.txt', (Join-Path $Logs 'build_steps.txt'), 10KB))
+    # A name, a file, and how much of its beginning and of its end.
+    $files = @(@('What went wrong last', $FailureFile, 0, 3KB), @('build_failure.txt', (Join-Path $Logs 'build_failure.txt'), 0, 14KB), @('End of build_steps.txt', (Join-Path $Logs 'build_steps.txt'), 0, 8KB))
     $run = Get-LastRun; $crashed = Get-LastRun -Crashed
+    $played = if ($crashed) { $crashed } else { $run }
+    if ($played) {
+        $settings = Get-Settings (Get-StagePath $played.id)
+        if ($settings) { $parts.Add("--- Settings of $(Split-Path -Leaf (Get-StagePath $played.id)) now ---`r`n$settings") }
+    }
     $named = { param($Of) "$(Split-Path -Leaf (Get-StagePath $Of.id)) of $($Of.folder.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))" }
     # Somebody may play on after a crash and report it later: then the newest log knows nothing of it.
     $since = $crashed -and $crashed.folder.FullName -ne $run.folder.FullName
     if ($crashed) {
-        $files += , @("Crash of the game, $(& $named $crashed)", (Join-Path $crashed.folder.FullName 'crash_summary.json'), 8KB)
-        if ($since) { $files += , @("End of the log of that crash, $(& $named $crashed)", (Join-Path $crashed.folder.FullName 'console.log'), 16KB) }
+        $files += , @("Crash of the game, $(& $named $crashed)", (Join-Path $crashed.folder.FullName 'crash_summary.json'), 0, 8KB)
+        if ($since) { $files += , @("Log of that crash, $(& $named $crashed)", (Join-Path $crashed.folder.FullName 'console.log'), 5KB, 12KB) }
     }
-    if ($run) { $files += , @("End of the game's newest log, $(& $named $run)", (Join-Path $run.folder.FullName 'console.log'), $(if ($since) { 6KB } else { 24KB })) }
+    if ($run) { $files += , @("The game's newest log, $(& $named $run)", (Join-Path $run.folder.FullName 'console.log'), $(if ($since) { 2KB } else { 6KB }), $(if ($since) { 3KB } else { 15KB })) }
     foreach ($file in $files) {
         if (!(Test-Path -LiteralPath $file[1])) { continue }
-        $text = Get-End $file[1] $file[2]
+        $text = Get-Ends $file[1] $file[2] $file[3]
         if ($text) { $parts.Add("--- $($file[0]) ---`r`n$text") }
     }
     $report = Hide-Private ($parts -join "`r`n`r`n") $private

@@ -143,7 +143,7 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 | Picture | Display mode | `[video] display_mode` | Graphics | at once |
 | Picture | VSync | `[video] vsync` | Graphics | at once |
 | Picture | Show FPS | `[video] show_fps` | Graphics | at once |
-| Picture | Low-detail computer racers | `[video] low_detail_cpus` | Graphics | next race |
+| Picture | Low-detail computer racers | `[video] low_detail_cpus` | Graphics | next race; always on past 2,000 racers |
 | Picture | Low-detail course | `[video] low_detail_course` | Graphics | next race |
 | Sound | Master volume | `[audio] volume` | Audio | at once |
 | Sound | Music | `[audio] music_volume` | Audio | at once |
@@ -162,7 +162,7 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 | Advanced | Draw distance of computer racers | `[video] far_cpu_distance` | Graphics | at once |
 | Advanced | Shadows of far racers | `[video] far_shadows_distance`, 0 always | new | at once |
 | Advanced | Leave them out from, how many racers | `[video] far_looks_from` | new | at once |
-| Advanced | Race frame interpolation | `[video] frame_interpolation_fps` | Graphics | at once |
+| Advanced | Smoother picture (frame rate) | `[video] frame_interpolation_fps` | Graphics | at once; pauses past 1,000 racers |
 | Advanced | MetalFX spatial upscaling | `[video] metalfx_spatial_upscaling` | Graphics | at once; Mac only |
 | Advanced | Skip things whose shaders are not ready | `[video] skip_unready_pipelines` | Graphics | at once |
 | Advanced | Every second picture when a race slows down | `[local_vs] adaptive_30fps` | Local VS | at once |
@@ -367,7 +367,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Screen and sound | No bloom | `disabled_post_processing_paths = 0x10` | the glow is back from the next race |
 | Screen and sound | No copy filter | `false` | a little sharper at once |
 | Screen and sound | Draw distance of computer racers | `20000` | No limit (far right): far karts are back at once |
-| Screen and sound | Race frame interpolation | `120` | Off: 60 again; 180 works on a fast display |
+| Screen and sound | Smoother picture (frame rate) | `120` | Off: 60 again; 180 works on a fast display; past 1,000 racers it says that it pauses |
 | Screen and sound | MetalFX spatial upscaling | `true` | Mac only; not there elsewhere |
 | Screen and sound | Skip things whose shaders are not ready | `false` | on: no stutter with new effects |
 | Screen and sound | Every second picture when a race slows down | `false` | a race of 500 that slows down draws at 30 |
