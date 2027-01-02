@@ -137,7 +137,7 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 | Part | Setting | Config.toml | Was in | Counts from |
 |---|---|---|---|---|
 | During the race | Minimap | `[local_vs] minimap` | Local VS | at once |
-| During the race | Speedometer (not with Retro Rewind and Item Fever: they have their own, in their menus) | `[local_vs] speedometer` | Local VS | at once |
+| During the race | Speedometer (not with Retro Rewind and Item Fever: they have their own; Retro Rewind's is off until you turn it on in its menu under Settings, Race, Speedometer, and it has none in split screen) | `[local_vs] speedometer` | Local VS | at once |
 | During the race | Racer count under your place | `[local_vs] racer_total` | Local VS | at once |
 | During the race | Minimap drawn the game's own way | `[local_vs] plain_map` | new | at once |
 | During the race | Plain digits for your place | `[local_vs] simple_place` | new | at once |
