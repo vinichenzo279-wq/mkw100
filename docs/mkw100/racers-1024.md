@@ -892,7 +892,7 @@ last place, and a slow wave of 6 up and down for each racer so that they pass ea
 and are gone at a field's length (55,000 units, or 115 for each racer if that is more); from there on up to 10 come on top. The brake is stronger than the extra speed
 (down to 30, 40 or 50 by class, against 10 up), so the function works out how much of either gives that speed. The numbers come from three
 whole races of 12, on three tracks with 50cc and 150cc. `MKW100_TEST_CPU_PACE=game` is the rule from before, `=0,13,6` are the three numbers. With `game`, races of
-up to 255 racers are those of 1.3.1 to the last bit (02.01.2027, seven cases of the test suite).
+up to 255 racers are those of 1.3.1 to the last bit (02.01.2027, six cases of the test suite).
 
 Past 255 racers the order of the computer racers is worked out in one step of four (`ai_rank.cpp`). The extra speed for a human in front and
 the clock of the race's phases were left out with it, so the first worked in one step of four and the second ran four times too slowly. And
