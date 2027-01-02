@@ -40,9 +40,10 @@ percent. Running karts side by side was the only change found that gains much mo
 The game updates kart 0, then 1, and so on; each sees the ones before it as already moved. The race must not depend
 on the number of cores, so a kart here waits for exactly the earlier karts that it can touch, and no others.
 
-1. **Before each loop** `KartLoops_MakePlans` lists the pairs of karts that can touch: hitboxes that overlap in the
-   entity index, karts at the same course object or held item, a CPU driver and its rival, ink, stars and megas. Human
-   drivers are fences: every CPU driver looks at them.
+1. **Before the loops** `KartLoops_MakePlans` lists who waits for whom. For physics: karts that can touch, which are hitboxes that
+   overlap in the entity index and karts at the same course object or held item. For driving: a CPU driver and its rival or the kart it chases, ink, stars and
+   megas. Human drivers are fences there: every CPU driver looks at them. Until 02.01.2027 karts that can touch waited in the
+   driving loop too, where nothing looks for near karts.
 2. **`kart_workers.cpp`** hands the karts out in order. A thread that gets a kart waits for the earlier ones in its
    list. The last kart runs on the game thread, after all others.
 3. **Rare shared things** (`kart_gates.cpp`: random numbers, sounds, effects, items, damage; `scene_groups.cpp`: hiding
@@ -55,7 +56,8 @@ on the number of cores, so a kart here waits for exactly the earlier karts that 
    (0x8073C394, from notes) and the scene lights (0x8059197C, set after the loop).
 
 6. **Neighbours keep their order too.** If karts A and B both push kart X, their pushes must add up in the game's order: float
-   sums in another order differ in the last bit. `KartLoops_Neighbours` therefore orders everything that touches the same kart.
+   sums in another order differ in the last bit. `KartLoops_Neighbours` therefore orders everything that touches the same kart,
+   in the physics loop.
 7. **Moving floors** (escalators, conveyor belts, falling rocks; `kart_gates.cpp`) keep notes in themselves while a kart asks them:
    where they are in this frame, and the triangles near that kart. One kart at a time has a floor, in any order. Each kart gets its
    own triangles back when it asks again. A kart still waits for all earlier ones

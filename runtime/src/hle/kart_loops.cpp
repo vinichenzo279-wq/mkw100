@@ -10,7 +10,8 @@
 //
 // How the loops run on several threads (kart_workers.h keeps every kart's view that of the game's order):
 //  - Which karts wait for which: EntityManager_KartPairs. A kart moves another one only after the search, or through a course
-//    object or a held item both are at; at any other item only a kart that hits it waits. In the first loop CPU drivers also look at karts elsewhere: KartLoops_DriverPairs.
+//    object or a held item both are at; at any other item only a kart that hits it waits. All that is the second loop's. In the first one CPU drivers look at some other karts, wherever
+//    those are: KartLoops_DriverPairs.
 //  - UpdateSlipStream (0x80586FA8) looks at every kart, but only for the kart that Raceinfo +0x38 names: that one runs alone.
 //  - A helper thread has its own CPU context, guest stack, search results and copy of the scratch memory (kart_scratch.h).
 //  - Sounds, effects, items and random numbers wait for the karts before; one kart at a time asks a moving floor (kart_gates.cpp).
@@ -494,6 +495,11 @@ void KartLoops_DriverPairs(const std::vector<uint32_t>& status, uint32_t count, 
             if (const uint32_t rival = FlatRead32(character + 0x1F8); rival != 0) KartLoops_AddPair(pairs, i, racer(rival), count);
             nextTwo(FlatRead32(character + 0x204));
         }
+        // A kart to chase, picked at 0x80729944 and looked at for up to 300 frames (0x80729728).
+        const uint32_t chase = Memory::IsObjectRam(driving) ? FlatRead32(driving + 0x94) : 0;
+        if (of(chase, 0xC4)) {
+            if (const uint32_t chased = FlatRead32(chase + 0xC8); chased != 0) KartLoops_AddPair(pairs, i, racer(chased), count);
+        }
         if ((status[i] & 0x20008000) != 0 && Memory::IsObjectRam(driving)) {  // with a star or as a mega: karts to run into (0x80726E78)
             const uint32_t aim = FlatRead32(driving + 0x48);
             if (of(aim, 0x114)) nextTwo(FlatRead32(aim + 0x154));
@@ -561,18 +567,19 @@ void KartLoops_FillPlan(KartWorkers::Plan& plan, const KartLoops_Pairs& pairs, u
     plan.fences.erase(std::unique(plan.fences.begin(), plan.fences.end()), plan.fences.end());
 }
 
-// Who waits for whom this frame, per loop. The boxes the search uses do not change in either.
+// Who waits for whom this frame, per loop. Karts search for what is near them and push each other in the second one only. So in the
+// first one karts that touch do not wait for each other. Until 02.01.2027 they did, and on Dry Dry Ruins with 1,000 racers about 300 of
+// them stood in one line.
 struct KartLoops_Plans { KartWorkers::Plan drive, physics; };
 KartLoops_Plans& KartLoops_MakePlans(uint32_t players, uint32_t count, KartLoops_Inputs& inputs) {
     static KartLoops_Plans plans;
     static KartLoops_Pairs pairs, owners;
     EntityManager_KartPairs(inputs.units, inputs.reach, pairs, owners);
     KartLoops_Neighbours(pairs, count);
-    const size_t both = pairs.size();
     pairs.insert(pairs.end(), owners.begin(), owners.end());
     plans.physics.fences.clear();
     KartLoops_FillPlan(plans.physics, pairs, count);
-    pairs.resize(both);
+    pairs.clear();
     plans.drive.fences.clear();
     const uint32_t info = Memory::Read32(KartLoops_Raceinfo);
     if (Memory::IsObjectRam(info)) {
