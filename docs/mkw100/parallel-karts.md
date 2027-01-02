@@ -7,9 +7,12 @@ Race > Advanced > "Use several CPU cores for the karts", or `several_cores = fal
 at once. The race should come out the same either way.
 
 It uses the real cores less one, and at most six (eleven in large races, see `LocalVs::LargeField`): 6 on an 8-core CPU, 5 on a 6-core
-one, 3 on a 4-core one. More than four to six gained nothing on the laptop it was measured on. On a PC the real cores are half of the
-threads it has. Apple's processors show every core once, so there the cores of every kind but "Efficiency" count, and never fewer than
-half of all.
+one, 3 on a 4-core one. More than four to six gained nothing on the laptop it was measured on. The system says which threads share a
+core (`real_cores.h`). Of fast and slow cores on a PC the fast ones count, or half of all threads if that is more. On Apple's processors
+the cores of every kind but "Efficiency" count, and never fewer than half of all. The log says `karts run on N threads`.
+
+Until 02.01.2027 half of a PC's threads were taken as its cores. That is right only where each core has two: a CPU with four cores and
+four threads updated its karts on one thread, one with six and six on two. With two threads on each core nothing changed.
 
 Until 30.12.2026 half of a Mac's cores were taken as the real ones, so an M5 Pro with 18 cores used 8 threads instead of 11 in large
 races. Steps a second there, no window, road grid: 57.2 to 59.0 at 2,500 racers (14 pairs, faster in 13; the game does not run faster

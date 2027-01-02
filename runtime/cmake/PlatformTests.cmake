@@ -94,6 +94,13 @@ target_include_directories(mkw_pacing_warning_tests PRIVATE "${MKW_TEST_RUNTIME_
 target_compile_features(mkw_pacing_warning_tests PRIVATE cxx_std_17)
 add_test(NAME mkw_pacing_warning_tests COMMAND mkw_pacing_warning_tests)
 
+add_executable(mkw_real_cores_tests
+    "${MKW_TEST_RUNTIME_DIR}/tests/real_cores_tests.cpp"
+    "${MKW_TEST_RUNTIME_DIR}/src/real_cores.cpp")
+target_include_directories(mkw_real_cores_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_real_cores_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_real_cores_tests COMMAND mkw_real_cores_tests)
+
 if(MKW_PLATFORM_MACOS)
     set(MKW_MEMORY_TEST_MAPPING_SOURCE "${MKW_TEST_RUNTIME_DIR}/src/guest_flat_memory_macos.cpp")
 else()
