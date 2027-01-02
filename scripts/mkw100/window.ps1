@@ -1352,7 +1352,11 @@ function Get-Ends([string]$File, [int]$First, [int]$Last) {
         $begin = $begin.Substring(0, [Math]::Max(0, $begin.LastIndexOf("`n")))
         # Which mod folders and files of one's own the game found comes after the start, and explains most of what is wrong in the menus.
         $cut = @($texts[0].Substring($begin.Length) -split "`n")
-        $mods = @($cut | Where-Object { $_ -match '^\[(riivolution|my-stuff|dvd)\] ' } | Select-Object -First 15) + @($cut | Where-Object { $_ -match '^\[archive\] .*NOT LOADED' } | Select-Object -First 10)
+        # Without the folders they lie in, which can have somebody's name.
+        $kinds = @('^\[my-stuff\] .*file\(s\) loaded', 1), @('^\[riivolution\] ', 10), @('^\[dvd\] (ERROR|WARNING|disc index)', 5), @('^\[my-stuff\] .*(UI|Menu|Assets)', 10),
+            @('^\[archive\] .*NOT LOADED', 10), @('^\[archive\] .*Assets', 5)
+        $mods = @(foreach ($kind in $kinds) { $cut | Where-Object { $_ -match $kind[0] } | Select-Object -Last $kind[1] }) | Select-Object -Unique |
+            ForEach-Object { ([string]$_).Substring(0, [Math]::Min(300, ([string]$_).Length)).TrimEnd() -replace '(?i)(?:\b[a-z]:[\\/]|\\\\)(?:[^\\/:*?"<>|]+[\\/])+', '(folder)\' }
         $begin += "`n[...]`n" + $(if ($mods) { ($mods -join "`n") + "`n[...]`n" } else { '' })
     }
     $end = $texts[-1].Substring([Math]::Max(0, $texts[-1].Length - $Last))
@@ -1419,7 +1423,7 @@ function Start-Report {
     # The race of the newest start, and of a crash before that with its day.
     $races = @(if ($crashed -and (!$run -or $crashed.folder.FullName -eq $run.folder.FullName)) { Get-RaceLine $crashed $true } else {
         if ($run) { Get-RaceLine $run $false }
-        if ($crashed -and ($race = Get-RaceLine $crashed $true)) { "Before that, $($crashed.folder.LastWriteTime.ToString('yyyy-MM-dd HH:mm')): $race" }
+        if ($crashed -and ($race = Get-RaceLine $crashed $true)) { "Crash of $($crashed.folder.LastWriteTime.ToString('yyyy-MM-dd HH:mm')): $race" }
     }) | Where-Object { $_ }
     $lines = @($lines[0]) + @($races) + @($lines | Select-Object -Skip 1)
     $parts.Add($lines -join "`r`n")

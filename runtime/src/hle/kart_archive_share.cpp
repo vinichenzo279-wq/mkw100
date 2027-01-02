@@ -805,7 +805,9 @@ std::string KartShare_ArchiveName(uint32_t path) { return GuestPath(path); }
 void KartShare_LogArchive(uint32_t file, const std::string& path) {
     if (path.empty() || KartPath(path)) return;
     const uint32_t state = Memory::Read32(file + kFileState), size = Memory::Read32(file + kFileSize);
-    const bool loaded = state == kStateMounted;
+    // State 4 comes without a look at the heap's answer: with no room to unpack it the game goes on with an archive at 0.
+    const bool loaded = state == kStateMounted && Memory::Read32(file + kFileBuffer) != 0 && Memory::Read32(file + kFileArchive) != 0;
+    if (!loaded && path.ends_with("_Dif.szs")) return;  // the game asks for one on every track, and the disc has none
     std::lock_guard<std::mutex> lock(g_archiveLogLock);
     const auto known = g_archiveLog.find(path);
     if (known != g_archiveLog.end() && known->second == loaded) return;

@@ -4,7 +4,7 @@
 //
 // RFL_DB.dat: "RNOD", 100 places of 74 bytes from 0x4, 0x80 at 0x1CEC, "RNHD" + FFFFFFFF at 0x1D00,
 // CRC-16 (0x1021, start 0) over the first 0x1F1DE bytes behind them; 779,968 bytes in all. A place whose
-// Mii ID (0x18-0x1B) is 0 is empty. Mii files are untrusted: Problem() has the limits the game's own
+// Mii ID (0x18-0x1F) is 0 is empty. Mii files are untrusted: Problem() has the limits the game's own
 // Mii library checks, as Problem() in runtime/src/hle/mii_racers.cpp. Keep the two alike.
 using System;
 using System.Collections.Generic;
@@ -79,10 +79,10 @@ namespace Mkw100
             if (month > 12 || (month == 0) != (day == 0) || (month != 0 && day > days[month])) return "birthday";
             if (Bits(d, 0x00, 1, 4) > 11) return "favourite colour";
             if (U16(d, 0x02) == 0) return "no name";
-            if (d[0x16] >= 0x80 || d[0x17] >= 0x80) return "height or weight";
+            if (d[0x16] > 0x80 || d[0x17] > 0x80) return "height or weight";
             if (Empty(d, 0)) return "no Mii ID";
             if (Bits(d, 0x20, 13, 3) > 7 || Bits(d, 0x20, 10, 3) > 5 || Bits(d, 0x20, 6, 4) > 11) return "face";
-            if ((d[0x18] & 0x80) == 0 && Bits(d, 0x20, 2, 1) == 0) return "special Mii that may mingle";
+            if ((d[0x18] & 0xA0) == 0 && Bits(d, 0x20, 2, 1) == 0) return "special Mii that may mingle";
             if (Bits(d, 0x22, 9, 7) > 71) return "hair";
             if (Bits(d, 0x24, 11, 5) > 23 || Bits(d, 0x24, 6, 5) > 11) return "eyebrows";
             if (Bits(d, 0x26, 9, 4) > 8 || Bits(d, 0x26, 4, 5) < 3 || Bits(d, 0x26, 4, 5) > 18 || Bits(d, 0x26, 0, 4) > 12) return "eyebrows";
@@ -111,7 +111,22 @@ namespace Mkw100
             }
         }
 
-        static bool Empty(byte[] d, int at) { return d[at + 0x18] == 0 && d[at + 0x19] == 0 && d[at + 0x1A] == 0 && d[at + 0x1B] == 0; }
+        // As the game's RFLiIsValidID (0x800C7490): all eight bytes.
+        static bool Empty(byte[] d, int at)
+        {
+            for (int i = 0x18; i < 0x20; ++i) if (d[at + i] != 0) return false;
+            return true;
+        }
+
+        // As the Mii goes into the game's database. A temporary ID (0x20 in its first byte), which some programs give, is refused there by
+        // RFLiGetCharData (0x800C6C24): the Mii would take a place and never be seen. So it becomes an ordinary one.
+        static byte[] ForDatabase(byte[] raw)
+        {
+            if ((raw[0x18] & 0x20) == 0) return raw;
+            var copy = (byte[])raw.Clone();
+            copy[0x18] = (byte)(copy[0x18] & ~0x20 | 0x80);
+            return copy;
+        }
 
         static string Text(byte[] d, int at)
         {
@@ -237,9 +252,10 @@ namespace Mkw100
         {
             Check(mii.Raw);
             byte[] data = Open(database);
-            int place = PlaceFor(data, mii.Raw);
+            byte[] raw = ForDatabase(mii.Raw);
+            int place = PlaceFor(data, raw);
             if (place < 0) throw new InvalidDataException("The game already has 100 Miis, the most it can hold.");
-            Buffer.BlockCopy(mii.Raw, 0, data, place, RawSize);
+            Buffer.BlockCopy(raw, 0, data, place, RawSize);
             Seal(data);
             return data;
         }
@@ -281,11 +297,11 @@ namespace Mkw100
             byte[] old = File.Exists(databasePath) ? ReadShared(databasePath, MaxDatabaseSize) : null;
             byte[] data = Open(old);
             var last = new Dictionary<string, int>();
-            for (int i = 0; i < miis.Length; ++i) { Check(miis[i].Raw); last[Id(miis[i].Raw)] = i; }
+            for (int i = 0; i < miis.Length; ++i) { Check(miis[i].Raw); last[Id(ForDatabase(miis[i].Raw))] = i; }
             var done = new Copied { Limit = "the game has room for 100 Miis" };
             for (int i = 0; i < miis.Length; ++i)
             {
-                byte[] raw = miis[i].Raw;
+                byte[] raw = ForDatabase(miis[i].Raw);
                 if (last[Id(raw)] != i) { ++done.SameId; continue; }
                 int place = PlaceFor(data, raw);
                 if (place < 0) { ++done.NoRoom; continue; }

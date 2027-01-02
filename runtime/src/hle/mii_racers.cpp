@@ -128,10 +128,10 @@ const char* Problem(const uint8_t* d) {
     if (month > 12 || (month == 0) != (day == 0) || (month && day > days[month])) return "birthday";
     if (bits(0x00, 1, 4) > 11) return "favourite colour";
     if (U16(d, 0x02) == 0) return "no name";
-    if (d[0x16] >= 0x80 || d[0x17] >= 0x80) return "height or weight";
-    if (std::all_of(d + 0x18, d + 0x1C, [](uint8_t b) { return b == 0; })) return "no Mii ID";
+    if (d[0x16] > 0x80 || d[0x17] > 0x80) return "height or weight";
+    if (std::all_of(d + 0x18, d + 0x20, [](uint8_t b) { return b == 0; })) return "no Mii ID";
     if (bits(0x20, 13, 3) > 7 || bits(0x20, 10, 3) > 5 || bits(0x20, 6, 4) > 11) return "face";
-    if (!(d[0x18] & 0x80) && !bits(0x20, 2, 1)) return "special Mii that may mingle";
+    if (!(d[0x18] & 0xA0) && !bits(0x20, 2, 1)) return "special Mii that may mingle";
     if (bits(0x22, 9, 7) > 71) return "hair";
     if (bits(0x24, 11, 5) > 23 || bits(0x24, 6, 5) > 11) return "eyebrows";
     if (bits(0x26, 9, 4) > 8 || bits(0x26, 4, 5) < 3 || bits(0x26, 4, 5) > 18 || bits(0x26, 0, 4) > 12) return "eyebrows";
@@ -208,9 +208,9 @@ std::string FileName(const fs::path& path) {
     return std::string(text.begin(), text.end());
 }
 
-// `name`: the Mii's. Not for the log, which players put on the web: many a Mii has the name of somebody in the family.
+// `name`: the Mii's. Not for the log, which players put on the web: many a Mii has the name of somebody in the family, and so has its file.
 void Skip(Pool& pool, std::string file, const std::string& why, const std::string& name = {}) {
-    if (++pool.skipped <= 50) RT_LOGF("mii-racers", "skipped %s: %s\n", file.c_str(), why.c_str());
+    if (++pool.skipped <= 50) RT_LOGF("mii-racers", "skipped %s: %s\n", file.rfind("RFL_DB", 0) == 0 ? file.c_str() : "a file", why.c_str());
     if (!name.empty()) file += " " + name;
     if (pool.skipped > kReasonsShown) return;
     size_t size = std::min<size_t>(file.size(), 36);
@@ -301,7 +301,7 @@ void ReadPool() {
         for (uint32_t i = 0; i < kDatabaseMiis; ++i) {
             const uint8_t* raw = data.data() + 4 + i * kRawSize;
             // An empty place has no ID and no name; a Mii that only lacks its ID is skipped with that reason.
-            if (std::all_of(raw + 0x18, raw + 0x1C, [](uint8_t b) { return b == 0; }) && U16(raw, 0x02) == 0) continue;
+            if (std::all_of(raw + 0x18, raw + 0x20, [](uint8_t b) { return b == 0; }) && U16(raw, 0x02) == 0) continue;
             found += Add(pool, seen, raw, file + " Mii " + std::to_string(i + 1), Name(raw));
         }
         RT_LOGF("mii-racers", "%s: %u Miis\n", file.c_str(), found);
@@ -620,7 +620,7 @@ void OnInitRace(CpuContext* ctx, uint32_t racedata) {
                 g_anyGiven = true;
                 break;
             }
-            RT_LOGF("mii-racers", "the game does not load the Mii \"%s\"\n", Name(miis[at].data()).c_str());
+            RT_LOGF("mii-racers", "the game does not load Mii %u\n", at + 1);
             miis.erase(miis.begin() + at);
             used.clear();
         }

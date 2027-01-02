@@ -83,6 +83,7 @@ uint32_t SeriesId();
 bool ImpossibleCpus();  // CpuTier() > 0
 // Above Hard (ai_impossible.cpp): 0 none, 1 Very Hard, 2 Impossible. The CPU row's top options.
 int CpuTier();
+bool CpuDifficultyChosen();  // in F10, which goes before the rules page and the class of a Grand Prix
 void SetCpuTier(int tier);
 // The CPU speed added above Hard (ai_impossible.cpp) for tier 1 (Very Hard) and 2 (Impossible), F10.
 int CpuSpeedBoost(int tier);

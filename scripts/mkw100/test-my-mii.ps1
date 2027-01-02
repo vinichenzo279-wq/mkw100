@@ -76,6 +76,13 @@ $topBit = New-Mii 'Top' 4; $topBit[0] = $topBit[0] -bor 0x80
 [IO.File]::WriteAllBytes($two, $topBit)
 $got = @([Mkw100.MiiFiles]::Read($two))
 Check ($got.Count -eq 1 -and $got[0].Name -ceq 'Top' -and $got[0].Raw[0] -eq $topBit[0]) 'a Mii with the top bit of its first byte set is fine, and stays as it is'
+$limits = New-Mii 'Limit' 5; $limits[0x16] = 0x80; $limits[0x18] = $limits[0x1A] = $limits[0x1B] = 0   # height 128, an ID whose first half is 0
+[IO.File]::WriteAllBytes($two, $limits)
+Check (@([Mkw100.MiiFiles]::Read($two)).Count -eq 1) '... and so is one at the edge of what the game allows'
+$passing = New-Mii 'Temp' 6; $passing[0x18] = 0x20
+[IO.File]::WriteAllBytes($two, $passing)
+$into = [Mkw100.MiiFiles]::With([Mkw100.MiiFiles]::NewDatabase(), @([Mkw100.MiiFiles]::Read($two))[0])
+Check ($into[4 + 0x18] -eq 0x80 -and $into[4 + 0x1B] -eq 6) '... and one with a temporary ID gets an ordinary one, or the game would not show it'
 [IO.File]::WriteAllBytes($two, (New-Object byte[] 96))
 Check (Throws { [Mkw100.MiiFiles]::Read($two) } '*3DS*') 'a 3DS Mii is named as one'
 
@@ -108,7 +115,7 @@ $FaceLib = 'shared2\menu\FaceLib\RFL_DB.dat'
 $mixed = Join-Path $Work 'mixed\RFL_DB.dat'
 $birthday = New-Mii 'Ben' 12; $birthday[0] = $birthday[0] -bor 0x08           # February, and no day
 $hair = New-Mii 'Cleo' 13; $hair[0x22] = 0xFE
-$noId = New-Mii 'Dora' 14; $noId[0x18] = $noId[0x1A] = $noId[0x1B] = 0
+$noId = New-Mii 'Dora' 14; $noId[0x18] = $noId[0x1A] = $noId[0x1B] = $noId[0x1C] = 0
 $noName = New-Mii '' 15
 $mingles = New-Mii 'Gold' 16; $mingles[0x18] = 0; $mingles[0x21] = 0
 Put $mixed (New-Database @((New-Mii 'Anna' 11), $birthday, $hair, $noId, $noName, $mingles, (New-Mii 'Emil' 17)))

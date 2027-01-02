@@ -1376,6 +1376,7 @@ bool PlaceRoadGrid(CpuContext* ctx, uint32_t ktpt, uint32_t rank, uint32_t racer
                 }
             }
             for (const bool objectFloors : {false, true}) {
+                if (objectFloors && !ownFloor) break;  // it had them
                 lapFull = false;
                 for (const float squeeze : {1.0f, 0.85f, 0.7f, 0.6f, 0.55f, 0.5f}) {
                     if (squeeze > widest + 0.01f) continue;

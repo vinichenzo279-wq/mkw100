@@ -41,8 +41,8 @@ constexpr uint32_t kImpossibleActionBytes = 12 * 8;
 
 int ImpossibleTier(uint32_t racedata) {
     if (racedata == 0 || Memory::Read32(racedata + kImpossibleCpuMode) != kImpossibleHard) return 0;
-    // A 200cc Grand Prix (the GP class page's Mirror button, Hard CPUs) is Very Hard at least.
-    return std::max(LocalVs::CpuTier(), Cc200::Active() && Memory::Read32(racedata + kImpossibleGameMode) == 0 ? 1 : 0);
+    // A 200cc Grand Prix (the GP class page's Mirror button, Hard CPUs) is Very Hard, unless the player chose Hard in F10.
+    return std::max(LocalVs::CpuTier(), !LocalVs::CpuDifficultyChosen() && Cc200::Active() && Memory::Read32(racedata + kImpossibleGameMode) == 0 ? 1 : 0);
 }
 
 } // namespace

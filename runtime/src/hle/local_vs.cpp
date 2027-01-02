@@ -288,6 +288,7 @@ void Initialize() {
     local_vs_detail::minimap = c.localVsMinimap.value_or(true);
     local_vs_detail::megaCloud = c.localVsMegaCloud.value_or(false);
 }
+bool CpuDifficultyChosen() { return local_vs_detail::cpuDifficulty.load() > 0; }
 int CpuTier() { return std::max(local_vs_detail::cpuTier.load(), local_vs_detail::bootTier.load()); }
 bool ImpossibleCpus() { return CpuTier() > 0; }
 void SetCpuTier(int tier) { local_vs_detail::bootTier = tier; }
@@ -1118,21 +1119,22 @@ void PrepareRace(uint32_t rd) {
     // A Grand Prix has no rules page: its class page writes the original's computer racers there (0x808AD180: 50cc Easy, 100cc Normal,
     // 150cc and Mirror Hard). Read as the row, 100cc was Very Hard and 150cc Impossible (1.1.0 to 1.3.2).
     static uint32_t keptClass = 2;
-    const bool grandPrix = Memory::Read32(menu+0xB50) == 0;
+    const uint32_t mode = Memory::Read32(menu+0xB50);
+    const bool grandPrix = mode == 0, hasRow = mode == 1 || mode == 3;  // VS, battle
     const bool fresh = cpuOption != written || (Memory::Read8(menu+0xB6C) == 0 && Memory::Read32(menu+0xB54) == 5);
     if (fresh && grandPrix) keptClass = std::min<uint32_t>(cpuOption, 2);
     else if (fresh) keptShown = humans<=1 ? std::min<uint32_t>(cpuOption, 2) + 1 : std::min<uint32_t>(cpuOption, 3);
     // shown: 0 Normal, 1 Hard, 2 Very Hard, 3 Impossible
     const uint32_t shown = keptShown;
-    cpuTier = !grandPrix && shown >= 2 ? int(shown) - 1 : 0;
+    cpuTier = hasRow && shown >= 2 ? int(shown) - 1 : 0;
     uint32_t engine = grandPrix ? keptClass : shown == 0 ? 1u : 2u;  // the game's value: 0 Easy, 1 Normal, 2 Hard
     // F10 "CPU difficulty" overrides the row: 1 Easy, 2 Normal, 3 Hard, 4 Very Hard, 5 Impossible.
-    if (const int f10 = cpuDifficulty.load(); f10 > 0) {
+    if (const int f10 = cpuDifficulty.load(); f10 > 0 && (grandPrix || hasRow)) {
         engine = uint32_t(std::min(f10 - 1, 2));
         cpuTier = std::max(f10 - 3, 0);
     }
-    Memory::Write32(menu+0xB5C, engine);
-    written = engine;
+    // Not a time trial: with the row's value its empty places got eleven Very Hard racers (up to 1.3.2).
+    if (grandPrix || hasRow) Memory::Write32(menu+0xB5C, engine), written = engine;
     if (cpuTier.load() > 0) {
         const uint32_t base=Memory::Read32(Player(menu,0)+0xC);
         for (uint32_t i=1;i<12;++i) {
@@ -1153,7 +1155,6 @@ void PrepareRace(uint32_t rd) {
     // Offline VS, solo or Team VS (past 12 racers teams.cpp takes it over after InitRace).
     const bool teamVs = (Memory::Read32(menu+0xB70)&2)!=0;
     // Offline GP, VS or battle (gameMode 0, 1, 3: battles are always red/blue teams; balloon_battle.cpp).
-    const uint32_t mode = Memory::Read32(menu+0xB50);
     const bool eligible = solo && (mode==0 || mode==1 || mode==3) && (gameType==0 || preview);
     // Retro Rewind's "restart race" restarts the race scene with the same scenario and no course
     // intro: restarting a series' first race looks like a new series (race 0 again). It keeps the
