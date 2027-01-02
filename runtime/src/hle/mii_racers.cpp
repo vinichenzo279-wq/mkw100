@@ -3,8 +3,9 @@
 // [local_vs] cpu_miis = "none" (default) / "some" (every second CPU) / "all"; F10, Racers.
 // Miis come from UserData/Miis: Wii Mii files of 74 bytes (RFLCharData, what Mii editors save as
 // .mii / .miigx / .mae) or 76 bytes (RFLStoreData: the same with its checksum), and RFL_DB.dat, the
-// Wii's own Mii database (100 of them). No Mii is written to a save or to the console's database,
-// and none is shipped. Without usable files the CPUs get made-up Miis. docs/mkw100/mii-racers.md.
+// Wii's own Mii database (100 of them). My-Mii.cmd can copy all Miis of a player there. No Mii is
+// written to a save or to the console's database, and none is shipped. Without usable files the CPUs
+// get made-up Miis. docs/mkw100/mii-racers.md.
 //
 // How a racer becomes a Mii: a Racedata player slot holds a character id (Mii bodies are 0x18-0x2B)
 // and, at +0x14, a Mii object. OnInitRace fills both in the menu scenario, which InitRace copies to
@@ -51,6 +52,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <map>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <random>
@@ -143,10 +145,10 @@ const char* Problem(const uint8_t* d) {
     return nullptr;
 }
 
-std::string Name(const StoreData& mii) {
+std::string Name(const uint8_t* mii) {
     std::string name;
     for (uint32_t i = 0; i < 10; ++i) {
-        const uint32_t c = U16(mii.data(), 2 + 2 * i);
+        const uint32_t c = U16(mii, 2 + 2 * i);
         if (c == 0) break;
         name.push_back(c >= 0x20 && c < 0x7F ? char(c) : '?');
     }
@@ -191,11 +193,15 @@ fs::path Folder() { return RuntimeConfigFile::ResolveConfigPath().parent_path() 
 struct Pool {
     std::vector<StoreData> miis;
     uint32_t skipped = 0;
+    std::string reasons;  // the first ones, for the settings page
     bool read = false;
 };
 Pool g_pool;                          // the game thread's
 std::atomic<int> g_poolCount{-1};     // for the settings page
 std::atomic<uint32_t> g_poolSkipped{0};
+std::mutex g_poolReasonsLock;         // F10 draws on another thread than the race
+std::string g_poolReasons;
+constexpr uint32_t kReasonsShown = 2;  // the help bar of F10 has room for about four lines in all
 
 std::string FileName(const fs::path& path) {
     const std::u8string text = path.filename().u8string();
@@ -204,6 +210,27 @@ std::string FileName(const fs::path& path) {
 
 void Skip(Pool& pool, const std::string& file, const std::string& why) {
     if (++pool.skipped <= 50) RT_LOGF("mii-racers", "skipped %s: %s\n", file.c_str(), why.c_str());
+    if (pool.skipped > kReasonsShown) return;
+    size_t size = std::min<size_t>(file.size(), 36);
+    while (size > 0 && size < file.size() && (uint8_t(file[size]) & 0xC0) == 0x80) --size;  // not in the middle of a UTF-8 letter
+    pool.reasons += " " + file.substr(0, size) + (size < file.size() ? "...: " : ": ") + why + ".";
+}
+
+// What F10 says about the folder after it was read.
+std::string PoolNote() {
+    const int count = g_poolCount.load();
+    const uint32_t skipped = g_poolSkipped.load();
+    if (count < 0) return {};
+    std::string text = count == 0 ? std::string(skipped == 0 ? "No Miis found there" : "No usable Miis there") + ": the computer racers get made-up ones."
+                                  : std::to_string(count) + (count == 1 ? " Mii read." : " Miis read.");
+    if (skipped == 0) return text;
+    text += " " + std::to_string(skipped) + " skipped.";
+    {
+        const std::lock_guard lock(g_poolReasonsLock);
+        text += g_poolReasons;
+    }
+    if (skipped > kReasonsShown) text += " " + std::to_string(skipped - kReasonsShown) + " more in the log.";
+    return text;
 }
 
 std::vector<uint8_t> ReadFile(const fs::path& path, uintmax_t size) {
@@ -213,14 +240,20 @@ std::vector<uint8_t> ReadFile(const fs::path& path, uintmax_t size) {
     return data;
 }
 
-// Adds a Mii of 74 raw bytes when it is sound and not in the pool yet.
+// Adds a Mii of 74 raw bytes when it is sound and not in the pool yet. False: it was skipped.
 bool Add(Pool& pool, std::set<StoreData>& seen, const uint8_t* raw, const std::string& file) {
     if (const char* problem = Problem(raw)) {
         Skip(pool, file, std::string("not a valid Wii Mii (") + problem + ")");
         return false;
     }
     const StoreData store = WithChecksum(raw);
-    if (pool.miis.size() < kMaxPool && seen.insert(store).second) pool.miis.push_back(store);
+    if (seen.count(store) != 0) return true;
+    if (pool.miis.size() >= kMaxPool) {
+        Skip(pool, file, "no more than " + std::to_string(kMaxPool) + " Miis are read");
+        return false;
+    }
+    seen.insert(store);
+    pool.miis.push_back(store);
     return true;
 }
 
@@ -265,15 +298,21 @@ void ReadPool() {
         uint32_t found = 0;
         for (uint32_t i = 0; i < kDatabaseMiis; ++i) {
             const uint8_t* raw = data.data() + 4 + i * kRawSize;
-            if (std::all_of(raw + 0x18, raw + 0x1C, [](uint8_t b) { return b == 0; })) continue;  // an empty place
-            found += Add(pool, seen, raw, file + " Mii " + std::to_string(i + 1));
+            // An empty place has no ID and no name; a Mii that only lacks its ID is skipped with that reason.
+            if (std::all_of(raw + 0x18, raw + 0x1C, [](uint8_t b) { return b == 0; }) && U16(raw, 0x02) == 0) continue;
+            const std::string name = Name(raw);
+            found += Add(pool, seen, raw, file + " Mii " + std::to_string(i + 1) + (name.empty() ? "" : " " + name));
         }
         RT_LOGF("mii-racers", "%s: %u Miis\n", file.c_str(), found);
     }
     if (pool.skipped > 50) RT_LOGF("mii-racers", "%u files or Miis skipped in all\n", pool.skipped);
     RT_LOGF("mii-racers", "%zu Miis from %zu files in the Miis folder\n", pool.miis.size(), files.size());
-    g_poolCount = int(pool.miis.size());
+    {
+        const std::lock_guard lock(g_poolReasonsLock);
+        g_poolReasons = pool.reasons;
+    }
     g_poolSkipped = pool.skipped;
+    g_poolCount = int(pool.miis.size());
     g_pool = std::move(pool);
 }
 
@@ -580,7 +619,7 @@ void OnInitRace(CpuContext* ctx, uint32_t racedata) {
                 g_anyGiven = true;
                 break;
             }
-            RT_LOGF("mii-racers", "the game does not load the Mii \"%s\"\n", Name(miis[at]).c_str());
+            RT_LOGF("mii-racers", "the game does not load the Mii \"%s\"\n", Name(miis[at].data()).c_str());
             miis.erase(miis.begin() + at);
             used.clear();
         }
@@ -600,12 +639,7 @@ void BindSettings() {
         },
         .high = int(kKeys.size()) - 1,
         .shown = shown,
-        .note = [] {
-            const int count = g_poolCount.load();
-            if (count < 0) return std::string();
-            if (count == 0) return std::string("No Miis found there: the computer racers get made-up ones.");
-            return std::to_string(count) + " Miis read, " + std::to_string(g_poolSkipped.load()) + " skipped (the log says why).";
-        }});
+        .note = PoolNote});
     SettingsMenu::Bind("local_vs.cpu_miis.read", {.set = [](int) { g_rescan = true; }, .shown = shown});
 }
 

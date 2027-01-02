@@ -152,13 +152,30 @@ try {
         [IO.Directory]::CreateDirectory((Split-Path -Parent (Join-Path $starter $file))) | Out-Null
         [IO.File]::Copy((Join-Path $Source $file), (Join-Path $starter $file))
     }
-    $run = { param($Main) Put (Join-Path $starter 'window\Main.cs') $Main
-        Wait-Window (Start-Window (Join-Path $env:SystemRoot 'System32\cmd.exe') "/d /c `"`"$starter\MKW100.cmd`"`"") 60 }
+    $run = { param($Main, $With = '') Put (Join-Path $starter 'window\Main.cs') $Main
+        Wait-Window (Start-Window (Join-Path $env:SystemRoot 'System32\cmd.exe') "/d /c `"`"$starter\MKW100.cmd`" $With`"") 60 }
     $ran = & $run 'static class P { static int Main() { System.IO.File.WriteAllText("started.txt", "x"); return 0; } }'
     Check ($ran.code -eq 0 -and (Test-Path -LiteralPath (Join-Path $starter 'started.txt')) -and $ran.text -notmatch 'could not') 'MKW100.cmd builds and starts the window, and goes away' $ran.text
     foreach ($bad in @(@('broken', 'static class P { oops }'), @('one that ends at once', 'static class P { static int Main() { return 3; } }'))) {
         $ran = & $run $bad[1]
         Check ($ran.code -eq 1 -and $ran.text -match 'could not be started.*Install-MKW100\.cmd') "MKW100.cmd with a window that is $($bad[0]) names the other way" $ran.text
+    }
+    # Started by the shortcut, whose black window is minimised. The second window it opens when something is wrong is only named here.
+    $whole = Get-Text (Join-Path $starter 'MKW100.cmd')
+    $named = $whole.Replace('start "MKW100" /d', 'echo ONCE MORE /d')
+    Check ($named -ne $whole) 'the second window of MKW100.cmd --shortcut can be left out here'
+    if ($named -ne $whole) {
+        Put (Join-Path $starter 'MKW100.cmd') $named
+        [IO.File]::Delete((Join-Path $starter 'started.txt'))
+        $ran = & $run 'static class P { static int Main() { System.IO.File.WriteAllText("started.txt", "x"); return 0; } }' '--shortcut'
+        Check ($ran.code -eq 0 -and (Test-Path -LiteralPath (Join-Path $starter 'started.txt')) -and $ran.text -notmatch 'could not|ONCE MORE') 'MKW100.cmd --shortcut, as the shortcut calls it' $ran.text
+        $ran = & $run 'static class P { oops }' '--shortcut'
+        Check ($ran.code -eq 1 -and $ran.text -match 'ONCE MORE /d ".*\\start \[4\] it''s & .*\\\." ".*\\cmd\.exe" /d /c \.\\MKW100\.cmd' -and $ran.text -notmatch 'could not be started') '... and when something is wrong, a window of normal size says what' $ran.text
+        # What that one runs, in its folder.
+        $info = New-Object Diagnostics.ProcessStartInfo $env:ComSpec, '/d /c .\MKW100.cmd'
+        $info.WorkingDirectory = $starter; $info.UseShellExecute = $false; $info.CreateNoWindow = $true; $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+        $second = [Diagnostics.Process]::Start($info); $second.StandardInput.Close(); $text = $second.StandardOutput.ReadToEnd(); $second.WaitForExit()
+        Check ($second.ExitCode -eq 1 -and $text -match 'could not be started') '... with the way around it' $text
     }
 
     $drawn = if ($Pictures) { [IO.Directory]::CreateDirectory($Pictures).FullName } else { Join-Path $Work 'pictures' }

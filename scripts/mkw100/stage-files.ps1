@@ -13,6 +13,16 @@ function Get-PlayStages([string]$Repo) {
 $RetiredStages = @('play-ikw', 'play-fkw')
 function Test-Retired([string]$Stage) { return (Split-Path -Leaf $Stage) -in $RetiredStages }
 
+# An empty MyStuff in each play folder, where the player's own tracks, textures and music go (runtime/src/hle/my_stuff.cpp).
+# It is the player's: what is there is never touched, and like UserData it is no part of a version. The game starts without it too.
+function Add-MyStuff([string]$Repo) {
+    foreach ($stage in @(Get-PlayStages $Repo | Where-Object { !(Test-Retired $_) })) {
+        $folder = Join-Path $stage 'MyStuff'
+        if (Test-Path -LiteralPath $folder) { continue }
+        try { [void][IO.Directory]::CreateDirectory($folder) } catch { Write-Warning "The folder $folder could not be made: $($_.Exception.Message)" }
+    }
+}
+
 # One line for each of them that is there, for the end of an installation.
 function Get-RetiredNotes([string]$Repo) {
     foreach ($stage in @(Get-PlayStages $Repo | Where-Object { Test-Retired $_ })) {

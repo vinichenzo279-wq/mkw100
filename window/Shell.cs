@@ -41,12 +41,13 @@ namespace Mkw100.Window
         TaskCompletionSource<int> answer;
         int escape;                 // what Esc answers
         IInputElement focusBefore;
-        bool choosing;
+        bool choosing, minimised;
         Page shown;
 
         public readonly Grid Root;
         public View View { get; private set; }
         public string PageName { get; private set; }
+        public bool Minimised { get { return minimised; } set { minimised = value; Refresh(); } }      // then nothing on the page moves
 
         public string Repo { get { return start.Repo; } }
         public AppState State { get; internal set; }
@@ -56,7 +57,7 @@ namespace Mkw100.Window
         public Trouble Trouble;
         public Target Target = new Target { Folder = Places.UsualFolder };
         public bool GitFound;
-        public string Notice, ReportNote, Checking, Waiting = "MKW100 looks at what is on this PC.";
+        public string Notice, ReportNote, ShortcutNote, Checking, Waiting = "MKW100 looks at what is on this PC.";
         public readonly Dictionary<string, string> ToolMessages = new Dictionary<string, string>();
 
         public Shell(IHost host, Start start)
@@ -112,7 +113,7 @@ namespace Mkw100.Window
         {
             if (!tabs[name].IsEnabled) name = "Play";
             PageName = name;
-            ReportNote = null;
+            ReportNote = ShortcutNote = null;
             Refresh();
             shown.ScrollToTop();
         }
@@ -121,7 +122,7 @@ namespace Mkw100.Window
         {
             View = view;
             if (view != View.Wait) PageName = PageName == "Help" && view == View.Working ? "Help" : "Play";
-            ReportNote = null;
+            ReportNote = ShortcutNote = null;
             Refresh();
             shown.ScrollToTop();
         }

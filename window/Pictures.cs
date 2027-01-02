@@ -78,10 +78,20 @@ namespace Mkw100.Window
             Picture("12-working", delegate(Shell s) { Working(s); s.Pose(View.Working, Made("fresh tools")); });
             Picture("13-working-details", delegate(Shell s) { Working(s); s.Pose(View.Working, Made("fresh tools")); Press(s, "Show details"); });
             Picture("14-working-smallest", delegate(Shell s) { Working(s); s.Pose(View.Working, Made("fresh tools")); }, Smallest);
-            Picture("15-working-first-moment", delegate(Shell s) { s.GoodToKnow = "Windows may ask whether Git and .NET may make changes. That is right, press Yes."; s.Work = new Work { Title = "Installing Git and .NET", Doing = "installing Git and .NET" }; s.Pose(View.Working, Made("fresh")); });
+            Picture("15-working-first-moment", delegate(Shell s) { s.GoodToKnow = "Windows may ask whether Git and .NET may make changes. That is right, press Yes."; s.Work = new Work { Title = "Installing Git and .NET", Doing = "installing Git and .NET", Seconds = () => 2 }; s.Pose(View.Working, Made("fresh")); Stripe(s, 190); });
+            Picture("15-working-stripe", delegate(Shell s) { Working(s); s.Pose(View.Working, Made("fresh tools")); Stripe(s, 60); });
+            Picture("15-working-slow-smallest", delegate(Shell s)
+            {
+                Working(s);
+                s.Work.Seconds = () => 3852;
+                s.Work.Alive = () => true;
+                s.Pose(View.Working, Made("fresh tools"));
+                Stripe(s, 130);
+            }, Smallest);
             Picture("16-ready-update", delegate(Shell s) { s.News = Newer(); s.Pose(View.Ready, Made("installed saved-race")); });
             Picture("17-ready-alone-first-start", s => s.Pose(View.Ready, Made("only-base")));
             Picture("18-ready-after-install", delegate(Shell s) { s.Notice = "*MKW100 1.3 is ready.* The first start takes one to three minutes. In the game, first create a licence."; s.Pose(View.Ready, Made("only-base")); });
+            Picture("18-ready-after-install-shortcut-smallest", delegate(Shell s) { s.Notice = "*MKW100 1.3 is ready.* The first start takes one to three minutes. In the game, first create a licence.\nThe shortcut *MKW100* is on your desktop."; s.Pose(View.Ready, Made("only-base")); }, Smallest);
             Picture("18-ready-crash", s => s.Pose(View.Ready, Made("installed crash")));
             Picture("18-ready-crash-graphics-smallest", s => s.Pose(View.Ready, Made("installed crash:graphics")), Smallest);
             Picture("18-ready-crash-game-files", s => s.Pose(View.Ready, Made("installed crash:game-files")));
@@ -118,6 +128,8 @@ namespace Mkw100.Window
             Picture("32-versions-offline-smallest", delegate(Shell s) { s.News = new News { Problem = "GitHub could not be reached. Check that you are online.", Notes = new List<string>() }; s.Pose(View.Ready, Made("everything"), "Versions"); }, Smallest);
             Picture("33-help", s => s.Pose(View.Ready, Made("installed"), "Help"));
             Picture("34-help-copied", delegate(Shell s) { s.Pose(View.Ready, Made("installed"), "Help"); s.ReportNote = "*Copied.* Now press *Write to us* and paste it there with Ctrl+V."; s.Refresh(); });
+            Picture("34-help-shortcut-smallest", delegate(Shell s) { s.Pose(View.Ready, Made("installed"), "Help"); s.ShortcutNote = "*Done.* The shortcut *MKW100* is on your desktop."; s.Refresh(); }, Smallest);
+            Picture("35-question-shortcut", delegate(Shell s) { s.Notice = "*MKW100 1.3 is ready.* The first start takes one to three minutes. In the game, first create a licence."; s.Pose(View.Ready, Made("only-base")); Later(s.AskForShortcut()); });
             Picture("35-question-stop", delegate(Shell s) { Working(s); s.Pose(View.Working, Made("installed")); Later(s.Ask("Stop now?", "The game you have now stays as it is. You can start again at any time.", "Go on working", "Stop")); });
             Picture("36-question-news", delegate(Shell s) { s.News = Newer(); s.Pose(View.Ready, Made("installed")); Later(s.ShowNews()); });
             Picture("36-question-news-long-smallest", delegate(Shell s) { s.News = NewerLong(); s.Pose(View.Ready, Made("installed")); Later(s.ShowNews()); }, Smallest);
@@ -132,6 +144,8 @@ namespace Mkw100.Window
         }
 
         static void Later(Task task) { }
+
+        static void Stripe(Shell shell, double at) { Ui.Find<WorkBar>(shell.Root, b => true).Pose(at); }
 
         static void Press(Shell shell, string name) { Ui.Find<System.Windows.Controls.Button>(shell.Root, b => (b.Content as string) == name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
 
@@ -180,9 +194,9 @@ namespace Mkw100.Window
 
         // ---- made-up contents
 
-        static void Working(Shell shell)
+        internal static void Working(Shell shell)
         {
-            var work = new Work { Title = "Installing MKW100 1.3", Doing = "installing" };
+            var work = new Work { Title = "Installing MKW100 1.3", Doing = "installing", Seconds = () => 252 };     // a clock that stands still
             work.SetSteps(new[] { new WorkStep("check", "Check your game files"), new WorkStep("get", "Download MKW100"), new WorkStep("translate", "Translate the game"), new WorkStep("prepare", "Prepare the build"),
                 new WorkStep("build", "Build MKW100"), new WorkStep("build-rr", "Build Retro Rewind"), new WorkStep("copy", "Copy to the play folder") });
             work.Begin("build");

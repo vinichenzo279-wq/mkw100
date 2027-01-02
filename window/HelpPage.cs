@@ -6,7 +6,7 @@ namespace Mkw100.Window
     // The report to send, the folders, and the few things a new player has to know.
     sealed class HelpPage : Page
     {
-        readonly TextBlock copied = Ui.Text("P", "");
+        readonly TextBlock copied = Ui.Text("P", ""), shortcut = Ui.Text("P", "");
         readonly StackPanel folders = new StackPanel();
         readonly WrapPanel folderButtons = new WrapPanel();
 
@@ -25,17 +25,22 @@ namespace Mkw100.Window
             copied.Margin = new Thickness(0, 10, 0, 0);
             Body.Children.Add(copied);
 
-            folders.Children.Add(Ui.Text("H2", "Your folders"));
+            folders.Children.Add(Ui.Text("H2", "Folders and shortcut"));
             Folder("Saves", "saves");
             Folder("Recordings", "recordings");
             Folder("Game logs", "logs");
+            Folder("My Stuff", "mystuff");
             Folder("Game folder", "folder");
+            Add(folderButtons, Ui.Button("LineButton", "Shortcut on the desktop", delegate { Shell.Go("shortcut", Shell.AddShortcut); }, "Make a shortcut on the desktop"));
             folderButtons.Margin = new Thickness(0, -8, 0, 0);
             folders.Children.Add(folderButtons);
+            shortcut.Margin = new Thickness(0, 10, 0, 0);
+            folders.Children.Add(shortcut);
             Body.Children.Add(folders);
 
             Body.Children.Add(Ui.Text("H2", "Good to know"));
             Body.Children.Add(Ui.Text("P", "*F10* in the game opens the menu for racers, items and everything else.\n"
+                + "Your own tracks, textures and music go into the folder *My Stuff*, with the names of the game's files. The game uses them from its next start on.\n"
                 + "Start with about 100 racers. More need a faster PC.\n"
                 + "The first start after an installation takes one to three minutes.\n"
                 + "In the game, first create a licence. Your saves from Dolphin are not changed.\n"
@@ -60,8 +65,14 @@ namespace Mkw100.Window
         public override void Refresh()
         {
             folders.Visibility = Shell.State == null ? Visibility.Collapsed : Visibility.Visible;
-            Ui.Write(copied, Shell.ReportNote);
-            copied.Visibility = string.IsNullOrEmpty(Shell.ReportNote) ? Visibility.Collapsed : Visibility.Visible;
+            Show(copied, Shell.ReportNote);
+            Show(shortcut, Shell.ShortcutNote);
+        }
+
+        static void Show(TextBlock block, string note)
+        {
+            Ui.Write(block, note);
+            block.Visibility = string.IsNullOrEmpty(note) ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 }
