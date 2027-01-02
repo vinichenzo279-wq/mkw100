@@ -51,6 +51,7 @@ namespace Mkw100.Window
             var child = new ChildProcess(winget, new[] { "install", "--id", "Git.Git", "--exact", "--source", "winget", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity" },
                 null, null, true, line => Post(delegate { if (Regex.IsMatch(line, "[A-Za-z]{3}")) work.Log.Add(line); }), (code, problem) => end.TrySetResult(code));
             bool stopped = false;
+            work.Alive = () => child.Running;
             cancelWork = delegate { stopped = true; work.Stopping = true; child.Kill(); Refresh(); };
             workEnd = end.Task;
             SetView(View.Working);
@@ -74,6 +75,7 @@ namespace Mkw100.Window
             var download = new Download(git, target, Work, Post) { Changed = delegate { if (View == View.Working) Refresh(); } };
             if (!ready)
             {
+                Work.Alive = () => download.Running;
                 cancelWork = download.Cancel;
                 Task<JobResult> running = download.Run();
                 workEnd = running;

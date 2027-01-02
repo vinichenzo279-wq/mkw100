@@ -43,6 +43,20 @@ namespace Mkw100.Window
 
         public void Start() { new Thread(Run) { IsBackground = true, Name = "child process" }.Start(); }
 
+        // Whether the program itself is there at this moment, and not only what it has left to read.
+        public bool Running
+        {
+            get
+            {
+                lock (gate)
+                {
+                    try { return process != null && !process.HasExited; }
+                    catch (InvalidOperationException) { return false; }
+                    catch (Win32Exception) { return false; }
+                }
+            }
+        }
+
         public void Kill()
         {
             lock (gate) { stopped = true; End(); }

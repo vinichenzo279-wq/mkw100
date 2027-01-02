@@ -28,6 +28,7 @@ namespace Mkw100.Window
             SourceInitialized += delegate { DarkFrame(); };
             ContentRendered += delegate { shell.Go("main", shell.Begin); };
             Activated += delegate { shell.Go("look", shell.LookAgain); };
+            StateChanged += delegate { shell.Minimised = WindowState == WindowState.Minimized; };
             Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) { if (!ending && !host.Closing && !shell.MayClose()) e.Cancel = true; };
             Closed += delegate { shell.StopEverything(); };
             Application.Current.SessionEnding += delegate { ending = true; };     // never keep Windows from shutting down

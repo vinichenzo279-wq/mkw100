@@ -10,6 +10,7 @@ Numbers: the middle one goes up with new features, the last one with fixes and s
 - **New: a button for your European game file** (Windows). MKW100 needs the European game (PAL). If your WiiCompiled has the American or Japanese one, press **Choose your European game file** in the MKW100 window: it unpacks the file into its own folder in a minute or two, and your WiiCompiled stays as it is. Until now WiiCompiled had to be removed and installed again for that.
 - **Fixed: the build stopped after you chose another WiiCompiled folder**, with "unable to find a build program corresponding to Ninja" (Windows).
 - **New: a report in one step** (Windows). When the game has to close because of an error that we should see, its window asks whether to copy a report. Press Yes: the MKW100 window opens with the report already copied, and you only paste it. Its second line now says which race it was: how many racers, which track, which mode, and how far it was.
+- **The bar no longer looks stuck while MKW100 installs** (Windows). A light stripe keeps running through it, and a clock next to it says how long it has been running. When nothing new has come for three minutes, the window says that MKW100 is still working on it, and it only says so while that is true. If animation effects are off in Windows, nothing moves, and the clock stays.
 - **The install guide has the steps** for your European game, for starting over, and for removing MKW100. The messages about WiiCompiled say what to press in Wheel Wizard.
 
 ## 1.3.2 (2 January 2027)

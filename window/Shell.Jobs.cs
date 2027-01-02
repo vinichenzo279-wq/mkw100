@@ -61,6 +61,7 @@ namespace Mkw100.Window
             string file = await Task.Run(() => JobRun.WriteOptions(options));
             var run = new JobRun(start.JobScript, job, file, Work, Post);
             run.Changed = delegate { if (View == View.Working) Refresh(); };
+            Work.Alive = () => run.Running;
             cancelWork = run.Cancel;
             workEnd = run.Result;
             CloseWorkingDetails();

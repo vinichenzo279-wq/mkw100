@@ -41,12 +41,13 @@ namespace Mkw100.Window
         TaskCompletionSource<int> answer;
         int escape;                 // what Esc answers
         IInputElement focusBefore;
-        bool choosing;
+        bool choosing, minimised;
         Page shown;
 
         public readonly Grid Root;
         public View View { get; private set; }
         public string PageName { get; private set; }
+        public bool Minimised { get { return minimised; } set { minimised = value; Refresh(); } }      // then nothing on the page moves
 
         public string Repo { get { return start.Repo; } }
         public AppState State { get; internal set; }

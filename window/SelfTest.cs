@@ -69,7 +69,7 @@ namespace Mkw100.Window
             Directory.CreateDirectory(scratch);
             Places.SettingsFile = Path.Combine(scratch, @"settings\window.json");
             Environment.SetEnvironmentVariable("MKW100_FAKE_DELAY", "0");
-            try { Parts(); Sequences(); FoldersAlone(); }
+            try { Parts(); Sequences(); FoldersAlone(); WorkingAlone(); }
             finally { Download.Remove(scratch); }
             return Summary();
         }
