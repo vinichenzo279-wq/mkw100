@@ -208,9 +208,23 @@ More: `docs/mkw100/race-studio.md`.
 
 ## Roadmap
 
-- **Real online play.** Online works in tests on one PC, with a simulated slow connection. Next are races between two computers on different internet connections, also between Windows and Mac, friend room modes, and fixes from those tests.
-- **Frame rate at big counts.** 1,000 racers went from 13 FPS in 1.1.0 to 56 in 1.2.1 on the same laptop. Since 1.3 it no longer drops after the finish. Ghost Valley 2 and Toad's Factory are faster since 1.3 as well. Next are other tracks with moving floors and parts, such as Coconut Mall and Rainbow Road.
+Plans, not promises: things can move to another version, and there are no dates.
+
+**1.4**
+- **American game.** MKW100 needs the European game today. The normal game comes first, the mods not yet. If that works, the Japanese game follows the same way.
+- **Retro Rewind with up to 255 racers** (160 today), and faster, also with Item Fever's items.
+- **More speed**, first in large battles, in split screen and on the slowest tracks. The goal is 60 FPS with 10,000 racers on every track. Nobody knows yet if that is possible, and it must not cost the look and feel of a race.
+
+**1.4.1**
+- **Real online play.** So far online ran only between games on one PC, with a simulated slow connection. Next is the first race between two computers in different countries, also between Windows and Mac.
+- **Chaos, Elimination and item rain online.**
+
+**1.4.2**
+- **A first Linux version**, to start with one that builds, starts and drives a race.
+
+**Later**
 - **Better computer drivers.** With many racers some still fall, get stuck or take the wrong road.
+- **8-player split screen** with Mario Kart Wii 8P's newer version, and the end screen for more than 12 racers. First we find out how much work they are.
 
 ## Development
 
