@@ -77,6 +77,10 @@ void EntityManager_KartPairs(const std::vector<uint32_t>& units, const std::vect
 void KartGates_BeginFloors(CpuContext* ctx, uint32_t karts);
 void KartGates_NoteClouds(uint32_t karts);
 void KartGates_EndFloors();
+
+// balloon_battle.cpp: the racers each battle driver looks at while it drives; whether they are ours and so known here.
+void BattleAI_Opponents(std::vector<std::pair<uint32_t, uint32_t>>& out);
+bool BattleAI_OwnLists();
 void KartSums_Note(uint32_t phase, uint32_t players, uint32_t count);  // kart_sums.cpp, tests only
 void ScnGroups_Check();                                                 // scene_groups.cpp, tests only
 
@@ -442,6 +446,9 @@ void KartLoops_AddPair(KartLoops_Pairs& pairs, uint32_t a, uint32_t b, uint32_t 
     if (a != b && a < count && b < count) pairs.emplace_back(std::min(a, b), std::max(a, b));
 }
 
+// The race's mode: 0 GP, 1 VS, 3 battle.
+uint32_t KartLoops_Mode() { return Memory::Read32(Memory::Read32(0x809BD728) + 0xB70); }
+
 // The karts CPU drivers look at wherever they are, in the first loop only. fences: human drivers, whom every CPU looks at.
 void KartLoops_DriverPairs(const std::vector<uint32_t>& status, uint32_t count, KartLoops_Pairs& pairs, std::vector<uint32_t>& fences) {
     using MemoryInline::FlatRead32;
@@ -458,6 +465,10 @@ void KartLoops_DriverPairs(const std::vector<uint32_t>& status, uint32_t count, 
         routes.before.resize(count);
         routes.after.resize(count);
     }
+    static std::vector<std::pair<uint32_t, uint32_t>> opponents;
+    opponents.clear();
+    if (KartLoops_Mode() == 3) BattleAI_Opponents(opponents);
+    for (const auto& [own, other] : opponents) KartLoops_AddPair(pairs, own, other, count);
     const auto racer = [](uint32_t link) { return WideBytes::Read(FlatRead32(FlatRead32(link)) + 0x10); };
     const uint32_t humans = Memory::Read8(FlatRead32(0x809BD728) + 0x26);  // Racedata: local players
     for (uint32_t i = 0; i < humans; ++i) {
@@ -679,14 +690,14 @@ void KartLoops_Report(const KartLoops_Plans& plans, uint32_t count, double planS
     RT_LOGF("kart-loops", "waited for all karts before: %s\n", who.c_str());
 }
 
-// Which races may use several threads: offline GP and VS races of more than 12 in the base game. Not online (never tried there), not with
-// teams (teams.cpp sets a global flag round every hit), not with a mod's or Gecko codes' own kart code, which may share memory that
-// nobody has looked for, not in battles or with several people at one PC, which no test has covered.
+// Which races may use several threads: offline GP and VS races and balloon battles of more than 12 in the base game. Not online (never tried
+// there), not with a mod's or Gecko codes' own kart code, which may share memory that nobody has looked for, not with several people at
+// one PC, which no test has covered.
 bool KartLoops_MayShare(uint32_t count) {
     if (count <= 12 || (KartLoops_Threads() <= 1 && !KartLoops_CheckPlan())) return false;
-    if (Netplay::Active() || Teams::Active() || ModBuild::Current() != ModBuild::Kind::None) return false;
-    const uint32_t race = Memory::Read32(0x809BD728);  // Racedata: local players +0x26, the race's mode +0xB70 (0 GP, 1 VS)
-    return Memory::Read8(race + 0x26) <= 1 && Memory::Read32(race + 0xB70) <= 1;
+    if (Netplay::Active() || ModBuild::Current() != ModBuild::Kind::None) return false;
+    const uint32_t race = Memory::Read32(0x809BD728), mode = KartLoops_Mode();  // Racedata: local players +0x26, balloon or coin battle +0xB78
+    return Memory::Read8(race + 0x26) <= 1 && (mode <= 1 || (mode == 3 && Memory::Read32(race + 0xB78) == 0 && BattleAI_OwnLists()));
 }
 
 }  // namespace
@@ -774,6 +785,19 @@ bool KartWorkers::ForEachObject(CpuContext* ctx, const uint32_t* objects, uint32
 }
 bool KartWorkers::ForEachIndex(CpuContext* ctx, uint32_t count, void (*function)(CpuContext*, uint32_t), uint32_t atOnce) {
     return KartLoops_FreeAll(ctx, nullptr, count, nullptr, function, atOnce);
+}
+// Through the karts' own loop: what calls WaitForEarlier waits for the ones before it.
+bool KartWorkers::ForEachInOrder(CpuContext* ctx, uint32_t count, void (*function)(CpuContext*, uint32_t), uint32_t atOnce) {
+    if (AccessTrace::kEnabled || !KartLoops_MayShare(count)) return false;
+    KartWorkers::SetThreads(KartLoops_Threads());
+    const uint32_t parts = (count + atOnce - 1) / atOnce;
+    static KartWorkers::Plan nobodyWaits;
+    nobodyWaits.first.assign(parts + 1, 0);
+    g_kartGameCtx = ctx;
+    g_kartFree = {*ctx, nullptr, count, MkwGetHostFpControl(), nullptr, function, atOnce};
+    KartWorkers::Run(nobodyWaits, parts, KartLoops_FreeSome, KartLoops_FreeAround, nullptr, true);
+    *ctx = g_kartFree.start;
+    return true;
 }
 bool KartWorkers::SharesWalks() {
     static const uint32_t from = [] {

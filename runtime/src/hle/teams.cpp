@@ -600,22 +600,29 @@ void Log(const char* what, const std::vector<std::pair<uint32_t, uint32_t>>& poi
 // (Kart::Collision::CheckItemCollision 0x8057257C, HandleFibCollision 0x8057325C,
 // CheckKartCollision 0x8056F7F0: flag, then race team +0xF4 compared for equality, 2 = none).
 // OnInitRace cleared that flag for the race and stored our teams there, so with team hits off the
-// flag is set again for the length of each check only. Nothing they call reads the flag.
+// flag is set again for the length of each check only. Nothing they call reads the flag. Karts on several threads can be in
+// such checks at the same time: the first one in sets the flag and the last one out takes it away.
 namespace {
+
+std::mutex g_teamsHitLock;
+uint32_t g_teamsHitChecks = 0, g_teamsHitSaved = 0;  // under the lock
 
 struct TeamsHitScope {
     uint32_t flagsAddr = 0;
-    uint32_t saved = 0;
     TeamsHitScope() {
         if (g_teamHits.load() || !Teams::Active()) return;
         const uint32_t rd = Memory::Read32(kTeamsRacedata);
         if (rd == 0) return;
         flagsAddr = rd + kTeamsRaceModeFlags;
-        saved = Memory::Read32(flagsAddr);
-        Memory::Write32(flagsAddr, saved | kTeamsFlag);
+        std::lock_guard guard(g_teamsHitLock);
+        if (g_teamsHitChecks++ != 0) return;
+        g_teamsHitSaved = Memory::Read32(flagsAddr);
+        Memory::Write32(flagsAddr, g_teamsHitSaved | kTeamsFlag);
     }
     ~TeamsHitScope() {
-        if (flagsAddr) Memory::Write32(flagsAddr, saved);
+        if (flagsAddr == 0) return;
+        std::lock_guard guard(g_teamsHitLock);
+        if (--g_teamsHitChecks == 0) Memory::Write32(flagsAddr, g_teamsHitSaved);
     }
 };
 

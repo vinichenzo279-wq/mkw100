@@ -34,6 +34,7 @@
 #include "hle/battle_grid.h"
 #include "hle/extra_boxes.h"
 #include "hle/rank_icons.h"
+#include "kart_workers.h"
 #include "local_vs.h"
 #include "rr_ko_modes.h"
 #include "runtime_log.h"
@@ -44,6 +45,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -74,7 +76,12 @@ struct Balloon {
 bool g_balloonNative = false;
 uint32_t g_balloonCount = 0;
 std::vector<Balloon> g_balloons;
-MKW_SAVE_STATE(g_balloonNative, g_balloonCount, g_balloons);
+// Nearly every balloon draws three random numbers a step for how it swings. In the game all come from the race's own row of numbers,
+// where the balloons would have to wait for each other. Here each has its own row, whatever the number of threads. The state is
+// Random's (+8 of it, 64 bits).
+std::vector<uint64_t> g_balloonRandom;
+thread_local uint64_t* t_balloonRandom = nullptr;  // of the balloon that this thread moves
+MKW_SAVE_STATE(g_balloonNative, g_balloonCount, g_balloons, g_balloonRandom);
 
 uint32_t BalloonPlayerCount() {
     const uint32_t mgr = Memory::Read32(kBalloonKartManager);
@@ -109,6 +116,7 @@ void Construct(CpuContext* ctx, uint32_t mgr) {
         for (uint32_t k = 0; k < kBalloonsHeld; ++k) Memory::Write32(e + 4 + 4 * k, 0);
     }
     g_balloons.clear();
+    g_balloonRandom.clear();
     g_balloons.reserve(10 * n);
     for (uint32_t i = 0; i < 10 * n; ++i) {
         const uint32_t group = i / (5 * n);
@@ -120,6 +128,7 @@ void Construct(CpuContext* ctx, uint32_t mgr) {
         if (obj == 0) continue;  // no memory left: the racers share the balloons there are
         Guest(ctx, kBalloonObjCtor, {obj, i, group});
         g_balloons.push_back(Balloon{obj, group, n, kBalloonsHeld});
+        g_balloonRandom.push_back(g_balloons.size() * 0x9E3779B97F4A7C15u);
         VCall(ctx, obj, 0x20);
     }
     if (g_balloons.size() < 10 * n) RT_LOGF("race-heap", "balloons: room for %u of %u\n", uint32_t(g_balloons.size()), 10 * n);
@@ -243,6 +252,12 @@ struct Saved {
     uint32_t r3;
 };
 
+void MoveBalloon(CpuContext* ctx, uint32_t index, uint32_t slot) {
+    t_balloonRandom = &g_balloonRandom[index];
+    VCall(ctx, g_balloons[index].obj, slot);
+    t_balloonRandom = nullptr;
+}
+
 } // namespace
 
 // 0x808697BC: creates the manager in balloon battles. More than 12 players: a larger object, the
@@ -307,12 +322,27 @@ extern "C" void BalloonMgr_Update_80869b2c(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80869B2C, BalloonMgr_Update_80869b2c, "BalloonMgr_Update_80869b2c");
 
+extern "C" void BalloonMgr_RandomNextFloat_80555628(CpuContext* ctx) {
+    if (t_balloonRandom == nullptr) return MKW_GUEST_NEXT(80555628)(ctx);
+    const uint32_t random = ctx->gpr[3], own = (ctx->gpr[1] - 0x80) & ~7u;  // a Random on the stack, below what the function uses
+    Memory::Write64(own + 8, *t_balloonRandom);
+    ctx->gpr[3] = own;
+    MKW_GUEST_NEXT(80555628)(ctx);
+    *t_balloonRandom = Memory::Read64(own + 8);
+    ctx->gpr[3] = random;
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80555628, BalloonMgr_RandomNextFloat_80555628, "BalloonMgr_RandomNextFloat_80555628");
+
 extern "C" void BalloonMgr_Calc_80869c48(CpuContext* ctx) {
     if (!g_balloonNative) return MKW_GUEST_NEXT(80869C48)(ctx);
     Saved s(ctx);
     const uint32_t mgr = s.r3;
-    for (const Balloon& b : g_balloons) VCall(ctx, b.obj, 0x18);
-    for (const Balloon& b : g_balloons) VCall(ctx, b.obj, 0x1C);
+    // Each balloon moves itself, its string and its model and only reads its racer, so they share the karts' threads.
+    const uint32_t balloons = uint32_t(g_balloons.size());
+    for (const auto& move : {+[](CpuContext* c, uint32_t i) { MoveBalloon(c, i, 0x18); }, +[](CpuContext* c, uint32_t i) { MoveBalloon(c, i, 0x1C); }}) {
+        if (KartWorkers::ForEachInOrder(ctx, balloons, move)) continue;
+        for (uint32_t i = 0; i < balloons; ++i) move(ctx, i);
+    }
     for (uint32_t p = 0; p < g_balloonCount; ++p) Memory::Write8(mgr + 0x4EC + p, 0);
     Memory::Write32(mgr + 0x4E4, Memory::Read32(mgr + 0x4E4) + 1);
     s.Done(s.r3);
@@ -321,6 +351,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80869C48, BalloonMgr_Calc_80869c48, "BalloonMgr_Cal
 
 extern "C" void BalloonMgr_Grab_80869df4(CpuContext* ctx) {
     if (!g_balloonNative) return MKW_GUEST_NEXT(80869DF4)(ctx);
+    KartWorkers::WaitForEarlier();  // from a kart's thread: all balloons are in one list
     Saved s(ctx);
     const uint32_t* g = ctx->gpr;
     Grab(ctx, g[3], g[4], g[5], g[6], g[7], g[8] & 0xFF, g[9]);
@@ -330,6 +361,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80869DF4, BalloonMgr_Grab_80869df4, "BalloonMgr_Gra
 
 extern "C" void BalloonMgr_Release_80869fd0(CpuContext* ctx) {
     if (!g_balloonNative) return MKW_GUEST_NEXT(80869FD0)(ctx);
+    KartWorkers::WaitForEarlier();
     Saved s(ctx);
     const uint32_t* g = ctx->gpr;
     Release(ctx, g[3], g[4], g[5], g[6], g[7], g[8] & 0xFF, g[9]);
@@ -339,6 +371,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80869FD0, BalloonMgr_Release_80869fd0, "BalloonMgr_
 
 extern "C" void BalloonMgr_Transfer_8086a0dc(CpuContext* ctx) {
     if (!g_balloonNative) return MKW_GUEST_NEXT(8086A0DC)(ctx);
+    KartWorkers::WaitForEarlier();
     Saved s(ctx);
     const uint32_t* g = ctx->gpr;
     Transfer(ctx, g[3], g[4], g[5], g[6], g[7] & 0xFF, g[8]);
@@ -433,21 +466,39 @@ extern "C" void BattleAI_OpponentCount_80727cf8(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80727CF8, BattleAI_OpponentCount_80727cf8, "BattleAI_OpponentCount_80727cf8");
 
-// (this, racer, i): the kart of its i-th opponent. All choices of a team in one row (choice 0 of every driver, then
-// choice 1, ...), laid evenly over the other team: whatever the two sizes are, nobody there is the choice of more
-// than one driver more than anybody else. Each driver begins with another of its choices.
+// The i-th opponent of a racer of that team; 0xFFFFFFFF: it has no such one. All choices of a team in one row (choice 0 of every
+// driver, then choice 1, ...), laid evenly over the other team: whatever the two sizes are, nobody there is the choice of more than one
+// driver more than anybody else. Each driver begins with another of its choices.
+static uint32_t BattleOpponent(uint32_t racer, uint32_t team, uint32_t i) {
+    const std::vector<uint16_t>& own = g_battleTeam[team];
+    const std::vector<uint16_t>& other = g_battleTeam[1 - team];
+    const uint32_t choices = std::min<uint32_t>(uint32_t(other.size()), kTeamListSlots);
+    if (i >= choices) return 0xFFFFFFFFu;
+    const uint32_t rank = g_battleTeamRank[racer];
+    const size_t place = rank + (i + rank) % choices * own.size();
+    return other[place * other.size() / (own.size() * choices)];
+}
+
+// For kart_loops.cpp: the racers whose places the driver of each racer looks at while it drives (0x8072C5E8), (racer, opponent).
+bool BattleAI_OwnLists() { return g_battleTeamsNative; }
+void BattleAI_Opponents(std::vector<std::pair<uint32_t, uint32_t>>& out) {
+    if (!g_battleTeamsNative) return;
+    for (uint32_t racer = 0; racer < g_battleTeamRank.size(); ++racer) {
+        const uint32_t team = NativeBattleTeam(racer);
+        for (uint32_t i = 0; team <= 1 && i < kTeamListSlots; ++i) {
+            if (const uint32_t other = BattleOpponent(racer, team, i); other != 0xFFFFFFFFu) out.push_back({racer, other});
+        }
+    }
+}
+
+// (this, racer, i): the kart of its i-th opponent.
 extern "C" void BattleAI_Opponent_80727d50(CpuContext* ctx) {
     const uint32_t racer = ctx->gpr[4], i = ctx->gpr[5];
     const uint32_t team = NativeBattleTeam(racer);
     if (team > 1) return MKW_GUEST_NEXT(80727D50)(ctx);
-    const std::vector<uint16_t>& own = g_battleTeam[team];
-    const std::vector<uint16_t>& other = g_battleTeam[1 - team];
     Saved s(ctx);
-    const uint32_t choices = std::min<uint32_t>(uint32_t(other.size()), kTeamListSlots);
-    if (i >= choices) return s.Done(0);
-    const uint32_t rank = g_battleTeamRank[racer];
-    const size_t place = rank + (i + rank) % choices * own.size();
-    const uint32_t opponent = other[place * other.size() / (own.size() * choices)];
+    const uint32_t opponent = BattleOpponent(racer, team, i);
+    if (opponent == 0xFFFFFFFFu) return s.Done(0);
     static const bool trace = std::getenv("MKW100_TEST_BATTLE_TARGETS") != nullptr;
     if (trace) std::printf("[battle-targets] racer %u team %u choice %u: racer %u team %u\n", racer, team, i, opponent, BattleTeamOf(opponent));
     s.Done(BattleKart(ctx, opponent));

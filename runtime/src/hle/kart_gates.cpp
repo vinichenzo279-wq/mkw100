@@ -347,6 +347,31 @@ extern "C" void KartGate_ItemSlotReset_80798848(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80798848, KartGate_ItemSlotReset_80798848, "KartGate_ItemSlotReset_80798848");
 
+// A battle's rules for a racer who was hit by an item or by a kart, fell, or came back: they count points, also the other racer's, and move
+// balloons.
+extern "C" void KartGate_BattleItemHit_80538770(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538770)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538770, KartGate_BattleItemHit_80538770, "KartGate_BattleItemHit_80538770");
+
+extern "C" void KartGate_BattleKartHit_80538994(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538994)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538994, KartGate_BattleKartHit_80538994, "KartGate_BattleKartHit_80538994");
+
+extern "C" void KartGate_BattleFall_80538bc0(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538BC0)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538BC0, KartGate_BattleFall_80538bc0, "KartGate_BattleFall_80538bc0");
+
+extern "C" void KartGate_BattleBack_80538e00(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538E00)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538E00, KartGate_BattleBack_80538e00, "KartGate_BattleBack_80538e00");
 // Karts at an item. In the game's order each finds the item as the karts before left it. But most of these karts do not touch it: what
 // decides is the box an item has in the entity index, and a ticking Bob-omb's is as large as its blast will be. In a race with many
 // Bob-ombs a hundred karts round each one waited for each other. What a kart does to an item that lies, flies or rolls on its own:
@@ -481,7 +506,6 @@ extern "C" void KartGate_ItemsHit_80799cac(CpuContext* ctx) {
     t_look = {};
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80799CAC, KartGate_ItemsHit_80799cac, "KartGate_ItemsHit_80799cac");
-
 // Item::Obj::CheckKartCollision(this, kart, distance only): only a hit goes on to change items. For the exact shape it fills in one
 // ball that all items share (*0x809C3628), so one kart at a time; nothing in there waits for another kart.
 extern "C" void KartGate_ItemHit_807a14d4(CpuContext* ctx) {

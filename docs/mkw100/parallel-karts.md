@@ -19,7 +19,7 @@ races. Steps a second there, no window, road grid: 57.2 to 59.0 at 2,500 racers 
 than 60) and 27.7 to 28.9 at 5,000 (three pairs). Races with 100 and 255 racers end the same with 11 threads as with one, also with
 items, on Rainbow Road and on Koopa Cape. Other Macs were not measured.
 
-It stays off online, in team races, in battles, with several people at one PC, and in the packs (Retro Rewind, Item Fever and the others)
+It stays off online, in coin battles (never more than 12 racers), with several people at one PC, and in the packs (Retro Rewind, Item Fever and the others)
 and the Gecko code game. Those run the game's own loop on one core, as before. What limits the frame rate otherwise: `fps-limits.md`.
 
 ## Why
@@ -83,6 +83,13 @@ on the number of cores, so a kart here waits for exactly the earlier karts that 
    every kart in its blast again in each step; karts that are spinning already ignore that and do not wait (`BlastDoesNothing`).
 9. **The item roulette** reads one state bit of every other kart. It gets the bits noted at the start of the loop, or the new ones for
    the karts before it, instead of waiting for everybody.
+9. **Team races.** With team hits off, the three hit checks need a global team flag for their length. The first check in sets it, the last
+   one out takes it away (`TeamsHitScope` in `teams.cpp`). The recorder saw nothing else in the two loops read it.
+10. **Balloon battles.** A battle's CPU driver looks at the places of its six opponents while it drives. Which six is our own rule
+   (`BattleAI_Opponents` in `balloon_battle.cpp`), so they go into the plan of the first loop. The battle's rules for a hit or a fall
+   count points and move balloons, and wait for all earlier karts. The balloons themselves (10 a racer, most of them out of sight)
+   are moved on the same threads. Each has its own random numbers for how it swings: from the race's, 10,000 balloons would have to
+   wait for each other.
 
 Online the loops stay on one thread, whatever the setting says.
 

@@ -83,6 +83,8 @@ bool ForEachObject(CpuContext* ctx, const uint32_t* objects, uint32_t count, voi
 // atOnce: so many in a row go to one thread. What that thread asks memory for early helps only within them: the next ones are another
 // core's.
 bool ForEachIndex(CpuContext* ctx, uint32_t count, void (*function)(CpuContext*, uint32_t index), uint32_t atOnce = 16);
+// The same as karts do it: what has to happen in order (a sound that starts) calls WaitForEarlier.
+bool ForEachInOrder(CpuContext* ctx, uint32_t count, void (*function)(CpuContext*, uint32_t index), uint32_t atOnce = 16);
 // Whether loops that mostly wait for memory (the scene's lists, the draw list, the sound sources, the lap update) go to the threads as
 // well, about 17 times a step: only from 900 racers on. Each hand-out waits for all threads it woke, which took 25 to 35 us once they
 // slept. Measured on a Ryzen 7 PRO 6850U, varied racers: no difference at 255 and 512, 1 % fewer steps a second at 640, 4.9 % more at
