@@ -45,6 +45,13 @@ namespace Mkw100.Window
             });
         }
 
+        // The game had to close, and the player said yes to a report there.
+        public void CopyReport()
+        {
+            BringToFront();
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, (Action)delegate { shell.Go("report", shell.ReportNow); });
+        }
+
         // Windows draws the title bar; it only gets the colour of the list below it. Older Windows ignores what it doesn't know.
         void DarkFrame()
         {

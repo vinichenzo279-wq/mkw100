@@ -173,7 +173,7 @@ Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-M
 
 **In the MKW100 window:** it says what happened and has a button for what to do. If it happens again, press **Copy report**, then **Write to us** (or open [a new report](https://github.com/vinichenzo279-wq/mkw100/issues/new/choose)), and paste it there. It has the version, the reason and the end of the log, but not your user name.
 
-**When the game closes with an error:** its window says what happened and what helps, and the MKW100 window shows it as well. **Repair** there, or under **Versions**, checks your game files and installs the same version again, for files that are gone or damaged. Your saves and settings stay. If the game can't read its settings file, the **Repair** button beside that message puts the file aside as `Config.damaged.toml` and makes a new one.
+**When the game closes with an error:** its window says what happened and what helps. If it asks **Copy the report now?**, press Yes: the MKW100 window opens with the report already copied, and you only paste it (Ctrl+V) into [a new report](https://github.com/vinichenzo279-wq/mkw100/issues/new/choose). The MKW100 window also shows later what happened. **Repair** there, or under **Versions**, checks your game files and installs the same version again, for files that are gone or damaged. Your saves and settings stay. If the game can't read its settings file, the **Repair** button beside that message puts the file aside as `Config.damaged.toml` and makes a new one.
 
 **With the .cmd files:** the black window shows an error and stops. The common ones:
 

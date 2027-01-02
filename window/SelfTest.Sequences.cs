@@ -145,6 +145,15 @@ namespace Mkw100.Window
                 File.Delete(Places.SettingsFile);
                 Open("installed crash");
                 Shows("MKW100 had to close today at ", "Press Copy report and send it to us");
+                // The game asked for the report, while this window was open already.
+                shell.Go("report", shell.ReportNow);
+                Wait(() => !shell.IsBusy("report"), "the report for the game");
+                Same("Help", shell.PageName, "page");
+                Shows("Copied.");
+                GoTo("Play");
+                ShowsNot("had to close");
+                File.Delete(Places.SettingsFile);
+                Open("installed crash");
                 Press("Close this note");
                 Wait(() => !shell.IsBusy("crash"), "the note");
                 ShowsNot("had to close");

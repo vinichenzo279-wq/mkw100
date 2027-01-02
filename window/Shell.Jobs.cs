@@ -88,6 +88,9 @@ namespace Mkw100.Window
             if (start.Repo == null && start.JobScript == null) { await ShowGet(start.Found); return; }
             if (start.HandOver && await TryHandOver(start.Repo)) return;
             await LoadState();
+            if (!start.Report || State == null) return;
+            start.Report = false;
+            Go("report", ReportCrash);
         }
 
         public async Task LoadState()
@@ -477,6 +480,14 @@ namespace Mkw100.Window
         {
             ShowPage("Help");
             if (await CopyReport()) await CloseCrash();
+        }
+
+        // The game asks for it while this window is open already (--report): what the window knows is from before the crash.
+        public async Task ReportNow()
+        {
+            if (State == null) { start.Report = true; return; }      // it is still looking, and then goes on with this
+            if (!busy.Contains("main") && !IsWorking) await Look();
+            await ReportCrash();
         }
 
         // ---- playing

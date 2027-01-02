@@ -64,6 +64,7 @@
 #include "hle/mod_build.h"
 #include "guest_abi/wide_bytes.h"
 #include "memory.h"
+#include "race_note.h"
 #include "runtime_log.h"
 #include "save_state.h"
 #include "runtime_product.h"
@@ -816,6 +817,7 @@ extern "C" void RaceHeap_GameSceneEnter_8051ab58(CpuContext* ctx) {
     TestProfiler_StartLoad();  // MKW100_TEST_PROFILE_LOAD only
     const uint32_t previous = g_enteringScene;
     MiiRacers::OnNewScene();
+    RaceNote::NewScene();
     g_enteringScene = ctx->gpr[3];
     if (race_heap_census::Counting()) {
         std::lock_guard lock(race_heap_census::g_mutex);

@@ -20,6 +20,7 @@ namespace Mkw100.Window
         public bool HandOver;       // this program is not the folder's own window: build and start that one
         public string ProgramFile;
         public string Found;        // a folder from before 1.3, without scripts for this window
+        public bool Report;         // the game had to close and the player wants the report: copy it as soon as there is a page
     }
 
     // Everything inside the window: the list on the left, the page, the question on top of it, and what goes on. It does not

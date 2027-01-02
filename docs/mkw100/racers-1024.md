@@ -887,9 +887,10 @@ Hard that is 75.5 against a human's 63.8. With 1,000 racers 97 % of them drove l
 Two of the three groups aim for the place they are in. From the 14th on that read past the end of the table: 70, 20, 90, 1, 0.1, then
 whatever comes.
 
-`ai_pace.cpp` replaces the distance in races of more than 12 computer racers: a share of the brake that grows from the first place to the
-last, and a slow wave for each racer so that they pass each other. Both numbers come from three whole races of 12, on three tracks with 50cc
-and 150cc. `MKW100_TEST_CPU_PACE=game` is the rule from before, `=0.45,0.35` are the two numbers.
+`ai_pace.cpp` replaces the distance in races of more than 12 computer racers: 3 above the base speed behind the first one, 14 less than that
+in the last place, and a slow wave of 6 up and down for each racer so that they pass each other. The brake is stronger than the extra speed
+(down to 30, 40 or 50 by class, against 10 up), so the function works out how much of either gives that speed. The numbers come from three
+whole races of 12, on three tracks with 50cc and 150cc. `MKW100_TEST_CPU_PACE=game` is the rule from before, `=3,14,6` are the three numbers.
 
 Past 255 racers the order of the computer racers is worked out in one step of four (`ai_rank.cpp`). The extra speed for a human in front and
 the clock of the race's phases were left out with it, so the first worked in one step of four and the second ran four times too slowly. And

@@ -1240,6 +1240,21 @@ function Get-Settings([string]$Stage) {
     $text = @($groups.Keys | ForEach-Object { "$_`: $($groups[$_])" }) -join "`r`n"
     return $text.Substring(0, [Math]::Min($text.Length, 4000))
 }
+# What the game said last about a race (race_note.cpp): "1000 racers, Luigi Circuit, VS race, offline". A crash also says how far it was.
+function Get-RaceLine($Run, [bool]$Crash) {
+    if ($Crash) {
+        try { $race = [string](Get-Value ([IO.File]::ReadAllText((Join-Path $Run.folder.FullName 'crash_summary.json')) | ConvertFrom-Json) 'race') } catch { $race = '' }
+        if ($race) { return "The game had to close in: $race" }
+    }
+    $log = Join-Path $Run.folder.FullName 'console.log'
+    $race = ''
+    try {
+        if ((New-Object IO.FileInfo $log).Length -gt 50MB) { return '' }
+        $reader = New-Object IO.StreamReader (New-Object IO.FileStream $log, 'Open', 'Read', ([IO.FileShare]'ReadWrite, Delete'))
+        try { while ($null -ne ($line = $reader.ReadLine())) { if ($line.StartsWith('[race] ', 'Ordinal')) { $race = $line.Substring(7) } } } finally { $reader.Dispose() }
+    } catch { return '' }
+    return $(if ($race) { "Last race: $race" } else { '' })
+}
 function Get-PcLine {
     $windows = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $build = [Environment]::OSVersion.Version.Build
@@ -1267,11 +1282,12 @@ function Start-Report {
     $lines += "WiiCompiled: $(if ($state.wiicompiled.found) { 'found' } else { 'not found' })$(if ($state.wiicompiled.problem) { ". $($state.wiicompiled.problem)" }); disc: $(if ($state.disc.ok) { 'right' } elseif ($state.disc.problem) { $state.disc.problem } else { 'not checked' })"
     $lines += "Programs: git $(if ($state.tools.git.ok) { 'yes' } else { 'no' }), .NET SDK $(if ($state.tools.dotnet.version) { $state.tools.dotnet.version } else { 'no' }), Python $(if ($state.tools.python.ok) { 'yes' } else { 'no' }), winget $(if ($state.tools.winget.ok) { 'yes' } else { 'no' })"
     $parts = New-Object 'Collections.Generic.List[string]'
+    $run = Get-LastRun; $crashed = Get-LastRun -Crashed
+    $played = if ($crashed) { $crashed } else { $run }
+    if ($played) { $race = Get-RaceLine $played ([bool]$crashed); if ($race) { $lines = @($lines[0], $race) + @($lines | Select-Object -Skip 1) } }
     $parts.Add($lines -join "`r`n")
     # A name, a file, and how much of its beginning and of its end.
     $files = @(@('What went wrong last', $FailureFile, 0, 3KB), @('build_failure.txt', (Join-Path $Logs 'build_failure.txt'), 0, 14KB), @('End of build_steps.txt', (Join-Path $Logs 'build_steps.txt'), 0, 8KB))
-    $run = Get-LastRun; $crashed = Get-LastRun -Crashed
-    $played = if ($crashed) { $crashed } else { $run }
     if ($played) {
         $settings = Get-Settings (Get-StagePath $played.id)
         if ($settings) { $parts.Add("--- Settings of $(Split-Path -Leaf (Get-StagePath $played.id)) now ---`r`n$settings") }

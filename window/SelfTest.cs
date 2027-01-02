@@ -278,7 +278,14 @@ namespace Mkw100.Window
                     Wait(() => called == 1, "the first window to be called");
                     using (SingleCopy other = SingleCopy.Take(scratch + "2", delegate { })) Must(other != null, "another folder has its own window");
                 }
-                using (SingleCopy again = SingleCopy.Take(scratch, delegate { })) Must(again != null, "after the first is closed");
+                int shown = 0, reports = 0;
+                using (SingleCopy again = SingleCopy.Take(scratch, delegate { shown++; }, delegate { reports++; }))
+                {
+                    Must(again != null, "after the first is closed");
+                    Must(SingleCopy.Take(scratch, delegate { }, delegate { }, true) == null, "a start for a report must give up too");
+                    Wait(() => reports == 1, "the first window to be asked for a report");
+                    Must(shown == 0, "only the report was asked for");
+                }
             });
             foreach (string name in new[] { "plain", "two words", "a [1] b", "a [z-a] b", "it's `here`", "a & b (c) %x% !", Accents })
                 Test("scripts run from a folder called " + name, delegate

@@ -61,6 +61,7 @@
 #include "abi_bridge.h"
 #include "audio_backend.h"
 #include "crash_text.h"
+#include "race_note.h"
 #include "boot_race.h"
 #include "local_vs.h"
 #include "hle/netplay.h"
@@ -990,6 +991,8 @@ void WriteCrashSummary(std::string_view category, std::string_view details) {
     AppendJsonString(json, words.happened);
     json.append(",\"advice\":");
     AppendJsonString(json, words.advice);
+    json.append(",\"race\":");
+    AppendJsonString(json, RaceNote::Line());
     json.append(",\"gameId\":");
     const char* gameId = GuestRegion::CurrentFacts().gameId;
     AppendJsonString(json, gameId != nullptr ? std::string_view(gameId) : std::string_view());
@@ -1002,6 +1005,44 @@ void WriteCrashSummary(std::string_view category, std::string_view details) {
 }
 
 } // namespace
+
+#if defined(_WIN32)
+namespace {
+
+// What opens the MKW100 window of this folder (window/Program.cs) and has it copy the report: the program when the window was made
+// before, else MKW100.cmd, which makes it. Empty when the game does not lie in an MKW100 folder.
+std::wstring ReportCommand() {
+    std::wstring self(32768, L'\0');
+    self.resize(::GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+    const std::filesystem::path folder = std::filesystem::path(self).parent_path().parent_path();
+    std::error_code error;
+    std::filesystem::path program;
+    std::filesystem::file_time_type newest{};
+    for (std::filesystem::directory_iterator it(folder / L"build-window", error), end; !error && it != end; it.increment(error)) {
+        const std::filesystem::path one = it->path() / L"MKW100.exe";
+        std::error_code missing;
+        const auto made = std::filesystem::last_write_time(one, missing);
+        if (!missing && (program.empty() || made > newest)) { program = one; newest = made; }
+    }
+    if (!program.empty()) return L"\"" + program.wstring() + L"\" --report";
+    program = folder / L"MKW100.cmd";
+    if (!std::filesystem::exists(program, error) || !std::filesystem::exists(folder / L"scripts" / L"mkw100" / L"build-window.ps1", error)) return {};
+    return L"cmd.exe /d /s /c \"\"" + program.wstring() + L"\" --report\"";
+}
+
+void OpenReport(std::wstring command) {
+    STARTUPINFOW start{};
+    start.cb = sizeof start;
+    PROCESS_INFORMATION started{};
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    if (::CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &start, &started)) {
+        ::CloseHandle(started.hThread);
+        ::CloseHandle(started.hProcess);
+    }
+}
+
+} // namespace
+#endif
 
 void ShowRuntimeFatalPopup(std::string_view category, std::string_view details) noexcept {
     if (g_fatalPopupShown.exchange(true, std::memory_order_acq_rel)) {
@@ -1019,7 +1060,13 @@ void ShowRuntimeFatalPopup(std::string_view category, std::string_view details) 
 
     try {
 #if defined(_WIN32)
-        const std::string message = CrashText::Window(category, details);
+        std::wstring report;
+        try {
+            if (CrashText::For(category, details).report) report = ReportCommand();
+        } catch (...) {
+            // Then the window says how to do it by hand.
+        }
+        const std::string message = CrashText::Window(category, details, !report.empty());
         if (FatalPopupSuppressedByLauncher()) {
             RT_LOGF(RT_TAG_RUNTIME, "fatal dialog (shown by the launcher instead): %s\n", message.c_str());
         } else {
@@ -1028,8 +1075,9 @@ void ShowRuntimeFatalPopup(std::string_view category, std::string_view details) 
                 ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
                 return wide;
             };
-            ::MessageBoxW(nullptr, widen(message).c_str(), widen(CrashText::Title(kMkw100Version)).c_str(),
-                          MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TASKMODAL);
+            const int answer = ::MessageBoxW(nullptr, widen(message).c_str(), widen(CrashText::Title(kMkw100Version)).c_str(),
+                                             (report.empty() ? MB_OK : MB_YESNO) | MB_ICONERROR | MB_SETFOREGROUND | MB_TASKMODAL);
+            if (answer == IDYES) OpenReport(std::move(report));
         }
 #else
         // The shipped product is Windows-first. Keep non-Windows builds safe

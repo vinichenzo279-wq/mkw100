@@ -80,7 +80,7 @@ The window of **MKW100.cmd** installs, plays and updates MKW100:
 - It says when there is a newer version, and can go back to the one before.
 - It also opens the windows for starting a race, your own Mii and Gecko codes, and the folders with your saves and recordings.
 - If something goes wrong, it says what happened and what to do. **Copy report** puts everything we need to help you into one text, without your user name. Paste it into [a new report](https://github.com/vinichenzo279-wq/mkw100/issues/new/choose); **Help**, **Write to us** opens that page too.
-- When the game itself had to close, the window shows why, with the button that helps. **Repair** (also under **Versions**) checks your game files and installs the same version again; your saves stay.
+- When the game itself had to close, it says why and can copy the report for you. The MKW100 window shows it too, with the button that helps. **Repair** (also under **Versions**) checks your game files and installs the same version again; your saves stay.
 
 Create a new licence in the game's menus on the first launch.
 

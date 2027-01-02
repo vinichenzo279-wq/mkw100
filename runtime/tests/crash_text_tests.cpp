@@ -14,6 +14,9 @@ static void Check(std::string_view kind, std::string_view category, std::string_
         if (text.find(part) == std::string::npos) throw std::runtime_error(std::string(category) + ": missing in the window: " + std::string(part));
     }
     if ((text.find("github.com/") != std::string::npos) != words.report) throw std::runtime_error(std::string(category) + ": the report");
+    const std::string asks = CrashText::Window(category, details, true);
+    if ((asks.find("Copy the report now?") != std::string::npos) != words.report) throw std::runtime_error(std::string(category) + ": the question");
+    if (words.report && asks.find("MKW100.cmd, press Copy report") != std::string::npos) throw std::runtime_error(std::string(category) + ": two ways at once");
     if (words.advice.empty() || (words.happened.empty() != kind.empty())) throw std::runtime_error(std::string(category) + ": no words");
 }
 

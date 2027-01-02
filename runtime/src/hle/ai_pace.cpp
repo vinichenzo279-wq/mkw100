@@ -9,9 +9,9 @@
 //
 // In three races of 12 (three tracks, 50cc and 150cc; 02.01.2027) the quarter in front drove 2 to 4 above its base speed, the others 2 to
 // 15 below it, more towards the back; each one changed between both all the time. A race of more than 12 computer racers does the same
-// without the distances, which mean nothing in a field that is longer than a lap: a share of the brake that grows from the first place to
-// the last, and a slow wave for each racer, so that they pass each other. The first computer racer drives its base speed as before, and
-// the two extras for a human who leads (0x80742944, 0x807434D0) come on top as before.
+// without the distances, which mean nothing in a field that is longer than a lap: a little above the base speed in front, more and more
+// below it towards the back, and a slow wave for each racer, so that they pass each other. The first computer racer drives its base speed
+// as before, and the two extras for a human who leads (0x80742944, 0x807434D0) come on top as before.
 //
 // With 12 computer racers or fewer the game's function runs unchanged. Online the game has no such places at all (0x807397BC).
 
@@ -20,6 +20,7 @@
 #include "guest_abi/wide_bytes.h"
 #include "memory.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -31,13 +32,15 @@ constexpr uint32_t kPaceRaceinfo = 0x809BD730;  // Raceinfo*, steps since the ra
 constexpr uint32_t kPaceGameRacers = 12;
 constexpr float kPaceRoom = 4800.0f;            // units too close or too far for all of the brake or of the extra speed
 
-struct PaceShape { float back = 0.45f, wave = 0.35f; bool game = false; };
+// In the game's speed: a kart's top speed is about 65 to 85. What the racers right behind the first one get on top of their base speed, how
+// much less the last one gets, and how far the wave goes up and down.
+struct PaceShape { float front = 3.0f, back = 14.0f, wave = 6.0f; bool game = false; };
 
-// MKW100_TEST_CPU_PACE: "game" for the game's own rule, or "back,wave" to try other numbers.
+// MKW100_TEST_CPU_PACE: "game" for the game's own rule, or "front,back,wave" to try other numbers.
 const PaceShape& Shape() {
     static const PaceShape shape = [] {
         PaceShape s;
-        if (const char* text = std::getenv("MKW100_TEST_CPU_PACE")) s.game = std::sscanf(text, "%f,%f", &s.back, &s.wave) != 2;
+        if (const char* text = std::getenv("MKW100_TEST_CPU_PACE")) s.game = std::sscanf(text, "%f,%f,%f", &s.front, &s.back, &s.wave) != 3;
         return s;
     }();
     return shape;
@@ -70,8 +73,14 @@ extern "C" void AIPace_WantedGap_80743f1c(CpuContext* ctx) {
     const uint32_t settings = Memory::Read32(Memory::Read32(Memory::Read32(Memory::Read32(rank + 4))));  // as 0x8073F4D4 and 0x80590A5C
     const uint32_t racer = WideBytes::Read(settings + 0x10);
     const float behind = place <= 1 ? 0.0f : place >= racers ? 1.0f : float(place - 1) / float(racers - 1);
-    // +1 is the whole brake, -1 the whole extra speed: the caller takes the racer's own distance off again.
-    const float share = shape.back * behind + shape.wave * Wave(racer, Memory::Read32(info + 0x20));
+    const float want = shape.front - shape.back * behind + shape.wave * Wave(racer, Memory::Read32(info + 0x20));
+    // The caller takes the racer's own distance off again. Then +4,800 is the whole brake, down to the class's slow speed, and -4,800 all
+    // of the extra speed: as much of either as `want` needs.
+    const uint32_t self = ctx->gpr[3];
+    const float base = Memory::ReadFloat32(self + 0x28) + Memory::ReadFloat32(self + 0xC) + Memory::ReadFloat32(self + 0x10);
+    const float most = want < 0.0f ? base - Memory::ReadFloat32(Memory::Read32(self + 8) + 8) : Memory::ReadFloat32(self + 0x1C);
+    const float share = most > 0.0f ? std::clamp(-want / most, -1.0f, 1.0f) : 0.0f;
     ctx->fpr[1].d = double(Memory::ReadFloat32(rank + 0x24) + kPaceRoom * share);
 }
+MKW_NATIVE_KEEPS_FPRS(AIPace_WantedGap_80743f1c);
 REGISTER_NATIVE_WRAPPER_AS(0x80743F1C, AIPace_WantedGap_80743f1c, "AIPace_WantedGap_80743f1c");
