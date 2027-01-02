@@ -697,8 +697,8 @@ exit 0
 '@
     Put (Join-Path $repo 'play\UserData\Config.toml') "# mine`r`n[paths]`r`ndvd_root = `"$($real.Replace('\', '/'))/GameAssets/DATA`"`r`nnand_root = `"x`"`r`n"
     Put (Join-Path $repo 'play-rr\MyStuff\Race\Course\castle_course.szs') 'my track'        # put there before there was a button for it
-    Put (Join-Path $repo 'play-ikw\portable.txt') ''; Put (Join-Path $repo 'play-ikw\OldMod.exe') 'x'
-    $tracks = 'play: -, play-if: -, play-ikw: none, play-rr: castle_course.szs=my track'
+    Put (Join-Path $repo 'play-old\portable.txt') ''; Put (Join-Path $repo 'play-old\OldMod.exe') 'x'
+    $tracks = 'play: -, play-if: -, play-old: none, play-rr: castle_course.szs=my track'
     $ran = Invoke-Job $repo 'install' @{ wiicompiled = $moved; editions = @('rr', 'if'); folders = @{ rr = $Mods; if = (Join-Path $Mods 'IF') } }
     $options = Get-Options $repo
     Check ($ran.code -eq 0 -and (Get-Text (Join-Path $repo 'play-rr\RetroRewind.exe')) -eq 'RetroRewind.exe' -and (Get-Text (Join-Path $repo 'play-if\ItemFever.exe')) -eq 'RetroRewind.exe') 'the window and the real installer' (Show-Ran $ran)
