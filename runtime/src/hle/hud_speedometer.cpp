@@ -24,6 +24,7 @@
 #include "guest_abi/array_overflow.h"
 #include "guest_abi/player_slots.h"
 #include "guest_function_imports.h"
+#include "hle/base_skins.h"
 #include "hle/tv_camera.h"
 #include "local_vs.h"
 #include "guest_abi/wide_bytes.h"
@@ -34,6 +35,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
@@ -87,6 +89,8 @@ constexpr uint32_t kPaneNames = kScratch + 0x280;      // speed0..speed6, kmh (0
 constexpr uint32_t kMaxSpeedos = 4;
 
 std::array<uint32_t, kMaxSpeedos> gSpeedos{};          // our controls in the current race HUD
+
+std::atomic<bool> gOfMod{false};                       // HudSpeedometerOfMod, looked up by the game's thread
 
 bool SpeedoProduct() { return !RuntimeProduct::IsRetroRewind(); }
 
@@ -206,6 +210,7 @@ struct RegisterSpeedoAssets {
 
 // ArchivesHolder::ArchivesHolder(this, u16 archiveCount): the UI holder gets a third archive.
 extern "C" void HudSpeedo_ArchivesHolderCtor_8052a538(CpuContext* ctx) {
+    if (!SpeedoProduct()) gOfMod = MKW100_DvdPathExists("/RaceAssets.szs");
     if (ctx->lr == 0x8052A190 && (ctx->gpr[4] & 0xFFFF) == 2 && SpeedoProduct()) {
         ctx->gpr[4] = 3;
         RT_LOGF("speedometer", "UI archive holder: 3 archives\n");
@@ -286,5 +291,8 @@ bool HudSpeedoInitControlGroup(CpuContext* ctx) {
     RT_LOGF("speedometer", "race HUD: %u speedometer(s) added\n", extra);
     return true;
 }
+
+// Retro Rewind and Item Fever: a pack with Pulsar's RaceAssets.szs has Pulsar's own speedometer, and a setting for it in its menus.
+bool HudSpeedometerOfMod() { return gOfMod.load(); }
 
 bool HudSpeedometerNative() { return SpeedoProduct() && gSpeedos[0] != 0; }
