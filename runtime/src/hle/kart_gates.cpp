@@ -14,10 +14,12 @@
 #include "runtime_log.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -408,6 +410,9 @@ constexpr struct { uint32_t is, end, controllers[kMaxControllers]; } kFloorKinds
     {0x80802D98, 0x104, {0xAC}},
     {0x8086BB34, 0x104, {0xAC}},                       // the roulette wheel
 };
+// The star gate of missions, also on some custom tracks: a hit changes fields past the end that kFloorKinds has for it (0x8086DEF0), which
+// would be lost in a copy.
+constexpr uint32_t kStarGate = 0x808DC148;
 constexpr uint32_t kNoLists = 0x80682914;   // vtable +0xE0 of the classes that make none: a function that only returns
 // More of those classes, by vtable. Any other without lists is asked in the game's order.
 //  - Ghost Valley 2's blocks are one floor with a grid. A question looks at the blocks in the nine cells around the kart. It moves a shape
@@ -423,44 +428,68 @@ constexpr uint32_t kBlockSphere = 0xB0, kSphereSize = 0x58;  // pointer to the s
 // the usual sizes no kart asks with 1. A tiny one does (Chaos: 2 % with a body sphere of 50). Then all karts ask the blocks in the game's
 // order, as before. Lightning still halves the size, and the smallest spheres are far bigger than 1 / kTiny.
 constexpr float kTiny = 0.4f;
-constexpr uint32_t kFree[] = {0x808D43D8, 0x808D4508, 0x808D4638, 0x808D52D8};  // BeltCurveA, BeltCrossing, BeltEasy, the bridge
+// BeltCurveA, BeltCrossing, BeltEasy, the bridge, and the quicksand of a battle arena (0x24), on which most karts stand.
+// The quicksand's questions write one shared number, 0x808D5E68: the old one held between two fixed bounds, so the same for every kart.
+constexpr uint32_t kFree[] = {0x808D43D8, 0x808D4508, 0x808D4638, 0x808D52D8, 0x808D5E90};
 constexpr uint32_t kPlaceSize = 0x68;       // of a controller: its matrices and scale; its lists' KCLController* is at +0
 constexpr uint32_t kControllerSize = 0x74;  // with the way it moves in this frame
 constexpr uint32_t kListsSize = 0x2A4;      // KCLController
 constexpr uint32_t kFloorFrom = 0x2C, kFloorMostEnd = 0x16C;
 constexpr uint32_t kFloorUnit = 0x24, kUnitFlags = 0xC;  // its entry in the EntityManager: a VolcanoPiece takes itself out of the searches
 
+constexpr uint32_t kFloorCopies = 0xF0400000, kCopiesEach = 0x80000, kCopySize = 0x2000;  // the threads' copies, see UseCopy
+constexpr size_t kMostCopies = 48;
+constexpr uint32_t kOwnBlocks = 0x60000, kOwnSphere = 0x70000;  // behind them: Ghost Valley 2's, see NoBlocks
 struct Floor {
     KartWorkers::Turn turn;  // all below is for its holder
     uint32_t address = 0;
     uint32_t end = 0;        // kFloorKinds
+    uint32_t size = 0;       // of the object, 0: not known, no copies of it
     int count = 0;           // of controllers
     uint32_t vtable = 0;
     uint32_t controllers[kMaxControllers] = {}, lists[kMaxControllers] = {};
-    bool placed = false, scaled = false;  // a question of this loop has worked it out, or would find it as it is
+    std::atomic<bool> placed{false}, scaled{false};  // a question of this loop has worked it out, or would find it as it is
+    bool copied = false;     // threads have copies (FloorCopy): the floor itself stays as it is until the loop ends
+    uint32_t index = 0;
+    std::mutex adding;
     std::vector<uint32_t> karts;          // those that made lists, in no order, and their lists. Entry 0: none, before the loop
-    std::vector<uint8_t> kept;
+    std::deque<std::array<uint8_t, kMaxControllers * kListsSize>> kept;  // stay where they are as more come
     size_t inside = 0, last = 0;          // whose lists are in the floor; the highest kart's
 
+    uint8_t* Kept(size_t entry, int i) {
+        std::lock_guard<std::mutex> lock(adding);
+        return kept[entry].data() + size_t(i) * kListsSize;
+    }
     void Copy(size_t entry, bool out) {
-        const size_t each = size_t(count) * kListsSize;
-        if (kept.size() < (entry + 1) * each) kept.resize(2 * (entry + 1) * each);
         for (int i = 0; i < count; ++i) {
-            uint8_t* const mine = kept.data() + entry * each + size_t(i) * kListsSize;
+            uint8_t* const mine = Kept(entry, i);
             uint8_t* const floor = Memory::GetPointer(lists[i], kListsSize);
             std::memcpy(out ? mine : floor, out ? floor : mine, kListsSize);
         }
     }
+    bool Still() const { return size != 0 && placed && scaled; }
     void LayIn(size_t entry) {
         if (inside == entry) return;
         Copy(inside, true);
         Copy(entry, false);
         inside = entry;
     }
-    size_t Add(uint32_t kart) {
+    size_t NewEntry(uint32_t kart) {
+        std::lock_guard<std::mutex> lock(adding);
         const size_t entry = karts.size();
         karts.push_back(kart);
+        if (kept.size() < karts.size()) kept.emplace_back();
         if (last == 0 || kart > karts[last]) last = entry;
+        return entry;
+    }
+    size_t Before(uint32_t kart) {  // the entry of the last kart before it that made lists
+        std::lock_guard<std::mutex> lock(adding);
+        size_t entry = 0;
+        for (size_t i = 1; i < karts.size(); ++i) if (karts[i] < kart && (entry == 0 || karts[i] > karts[entry])) entry = i;
+        return entry;
+    }
+    size_t Add(uint32_t kart) {
+        const size_t entry = NewEntry(kart);
         // The same start for all, so that no result depends on which thread came first.
         LayIn(0);
         Copy(0, true);
@@ -469,8 +498,24 @@ struct Floor {
     }
 };
 std::deque<Floor> g_floors;
+
+// Once a floor is where it belongs in this frame, a question changes nothing in it that another kart would see: it works out the same
+// place again, and the lists are the kart's own. So from then on each thread asks a copy of its own, and nobody waits for the floor.
+// The copy is in the game's memory (region MKW100_KART_FLOORS in memory.cpp): the floor, its controllers and their lists one behind the
+// other, with the pointers between them set to the copy's.
+// The wheel that fills a battle arena (0x22) is larger than any other floor with copies, and all karts ask it. Its class answers with the
+// common functions only, which note nothing past kFloorKinds' end.
+constexpr uint32_t kWheel = 0x808DBE88;
+constexpr uint32_t kCopiedFloor = 0x400, kCopiedWheel = 0xA00, kCopyControllers = 0xA00, kCopyLists = 0xC00, kCopyListsEach = 0x2C0;
+static_assert(kMaxControllers * 0x80 <= kCopyLists - kCopyControllers && kCopyLists + kMaxControllers * kCopyListsEach <= kCopySize);
+static_assert(kControllerSize <= 0x80 && kListsSize <= kCopyListsEach && kFloorMostEnd < kCopiedFloor && kCopiedWheel <= kCopyControllers);
+uint32_t g_floorLoop = 0;  // counts the loops: a copy is of one of them
+bool g_floorsRun = false;  // in one of them
+struct FloorCopy { uint32_t loop = 0, kart = ~0u; };  // the kart that asks it
+FloorCopy g_floorCopies[KartWorkers::kMaxThreads][kMostCopies];
 // Per kart, only for the thread that runs it: the floors it made lists of in this loop, and which entry they are there.
 std::vector<std::vector<std::pair<Floor*, size_t>>> g_kartFloors;
+std::vector<std::vector<std::pair<Floor*, size_t>>> g_kartBorrowed;  // the floors it asked with an earlier kart's lists
 
 Floor* FindFloor(uint32_t address) {
     for (Floor& f : g_floors) if (f.address == address) return &f;
@@ -482,11 +527,105 @@ size_t EntryOf(const Floor& f, uint32_t kart) {  // 0: none
     return 0;
 }
 
+uint32_t CopyOf(const Floor& f, int thread) { return kFloorCopies + kCopiesEach * uint32_t(thread) + kCopySize * f.index; }
+
+// The lists of an entry into a thread's copy of a floor or out of it. Kept lists have the floor's own pointers.
+void MoveLists(Floor& f, uint32_t copy, size_t entry, bool out) {
+    for (int i = 0; i < f.count; ++i) {
+        const uint32_t to = copy + kCopyLists + kCopyListsEach * uint32_t(i);
+        uint8_t* const lists = Memory::GetPointer(to, kListsSize);
+        uint8_t* const mine = f.Kept(entry, i);
+        std::memcpy(out ? mine : lists, out ? lists : mine, kListsSize);
+        const uint32_t from = out ? to : f.lists[i], now = out ? f.lists[i] : to;
+        for (const uint32_t at : {0x68u, 0x28Cu, 0x290u}) {  // pointers into itself
+            uint32_t word;
+            std::memcpy(&word, lists + at, 4);
+            const uint32_t inside = __builtin_bswap32(word) - from;
+            word = __builtin_bswap32(now + inside);
+            if (inside < kListsSize) std::memcpy((out ? mine : lists) + at, &word, 4);
+        }
+    }
+}
+
+void TakeFloor(Floor& f);
+void LeaveFloor();
+// The running thread's copy of a floor that is where it belongs, made when the thread first asks for it in a loop.
+uint32_t UseCopy(Floor& f) {
+    const int thread = KartWorkers::CurrentThread();
+    FloorCopy& c = g_floorCopies[thread][f.index];
+    const uint32_t copy = CopyOf(f, thread);
+    if (c.loop == g_floorLoop) return copy;
+    TakeFloor(f);  // nobody is at the floor itself
+    if (!f.copied) {
+        f.Copy(f.inside, true);
+        f.copied = true;
+    }
+    std::memcpy(Memory::GetPointer(copy, f.size), Memory::GetPointer(f.address, f.size), f.size);
+    const auto moved = [&](uint32_t pointer) {
+        for (int i = 0; i < f.count; ++i) {
+            if (pointer - f.controllers[i] < kControllerSize) return pointer - f.controllers[i] + copy + kCopyControllers + 0x80 * uint32_t(i);
+            if (pointer - f.lists[i] < kListsSize) return pointer - f.lists[i] + copy + kCopyLists + kCopyListsEach * uint32_t(i);
+        }
+        if (pointer - f.address < f.size) return pointer - f.address + copy;
+        return pointer;
+    };
+    for (uint32_t at = 0; at < f.size; at += 4) {
+        if (const uint32_t word = Memory::Read32(copy + at); moved(word) != word) Memory::Write32(copy + at, moved(word));
+    }
+    for (int i = 0; i < f.count; ++i) {
+        const uint32_t to = copy + kCopyControllers + 0x80 * uint32_t(i);
+        std::memcpy(Memory::GetPointer(to, kControllerSize), Memory::GetPointer(f.controllers[i], kControllerSize), kControllerSize);
+        for (uint32_t at = 0; at < kControllerSize; at += 4) {
+            if (const uint32_t word = Memory::Read32(to + at); moved(word) != word) Memory::Write32(to + at, moved(word));
+        }
+    }
+    LeaveFloor();
+    c = {g_floorLoop, ~0u};
+    return copy;
+}
+
+// Ghost Valley 2's blocks for a question far from all of them: only its shape is moved, so each thread has its own, with an empty grid.
+uint32_t g_noBlocksLoop[KartWorkers::kMaxThreads];
+uint32_t NoBlocks(const Floor& f) {
+    constexpr uint32_t kBehind = kBlockGrid + 4 * kBlockColumns * kBlockRows;
+    const int thread = KartWorkers::CurrentThread();
+    const uint32_t own = kFloorCopies + kCopiesEach * uint32_t(thread), copy = own + kOwnBlocks;
+    if (std::exchange(g_noBlocksLoop[thread], g_floorLoop) == g_floorLoop) return copy;
+    const auto take = [](uint32_t to, uint32_t from, uint32_t size) { std::memcpy(Memory::GetPointer(to, size), Memory::GetPointer(from, size), size); };
+    take(copy, f.address, kBlockGrid);
+    take(copy + kBehind, f.address + kBehind, f.size - kBehind);
+    take(own + kOwnSphere, Memory::Read32(f.address + kBlockSphere), kSphereSize);
+    Memory::Write32(copy + kBlockSphere, own + kOwnSphere);
+    return copy;
+}
+
+// After the loop: what the questions noted in the copies goes to the floor, for the game to go on from. They all note the same.
+void TakeBack(Floor& f) {
+    uint8_t before[kFloorMostEnd + kMaxControllers * kControllerSize];
+    std::memcpy(before, Memory::GetPointer(f.address, f.end), f.end);
+    for (int i = 0; i < f.count; ++i) std::memcpy(before + f.end + size_t(i) * kControllerSize, Memory::GetPointer(f.controllers[i], kControllerSize), kControllerSize);
+    for (int thread = 0; thread < KartWorkers::kMaxThreads; ++thread) {  // the recorder runs on one thread and numbers two
+        if (g_floorCopies[thread][f.index].loop != g_floorLoop) continue;
+        const uint32_t copy = CopyOf(f, thread);
+        const auto back = [&](uint32_t from, uint32_t to, const uint8_t* was, uint32_t size) {
+            for (uint32_t at = 0; at < size; at += 4) {
+                const uint8_t* const word = Memory::GetPointer(from + at, 4);
+                if (std::memcmp(word, was + at, 4) == 0 || Memory::Read32(from + at) - copy < kCopySize) continue;  // or a pointer between its parts
+                std::memcpy(Memory::GetPointer(to + at, 4), word, 4);
+            }
+        };
+        back(copy + kFloorFrom, f.address + kFloorFrom, before + kFloorFrom, f.end - kFloorFrom);
+        for (int i = 0; i < f.count; ++i) {
+            back(copy + kCopyControllers + 0x80 * uint32_t(i), f.controllers[i], before + f.end + size_t(i) * kControllerSize, kControllerSize);
+        }
+    }
+}
+
 // One kart at a time has a floor. The recorder of what karts share (kart_access_trace.cpp) has to know.
 void TakeFloor(Floor& f) {
     KartWorkers::TakeTurn(f.turn);
     if constexpr (!AccessTrace::kEnabled) return;
-    std::pair<uint32_t, uint32_t> memory[1 + 2 * kMaxControllers] = {{f.address, f.end}};
+    std::pair<uint32_t, uint32_t> memory[1 + 2 * kMaxControllers] = {{f.address + 4, f.end != 0 ? f.end - 4 : 0}};  // behind its class, which anybody may read
     int count = 1;
     if (f.vtable == kBlocks) memory[count++] = {Memory::Read32(f.address + kBlockSphere), kSphereSize};
     for (int i = 0; i < f.count; ++i) {
@@ -502,6 +641,7 @@ void LeaveFloor() {
 
 thread_local uint32_t t_askedAt = 0;  // the running question: pointer to where the kart is
 thread_local float t_askedRadius = 0.0f;  // and how far around it
+thread_local uint32_t t_knownFloor = 0;   // the running question began with this floor itself, not with a copy
 
 bool g_tinyKarts = false;  // for the loop that runs
 
@@ -519,55 +659,120 @@ bool BlockAround(uint32_t floor, uint32_t position) {
 
 // The running kart is about to ask `f`. A kart that made no lists of it in this loop finds those of the last kart that did: only that
 // one has to wait for all karts before it.
-void AskFloor(Floor& f) {
+uint32_t AskFloor(Floor& f) {
     if (f.vtable == kBlocks && t_askedAt != 0) {
         if (g_tinyKarts || t_askedRadius == 1.0f || BlockAround(f.address, t_askedAt)) KartWorkers::WaitForEarlier();
+        else if (f.size != 0) return NoBlocks(f);
         TakeFloor(f);
-        return;
+        return f.address;
     }
-    if (std::ranges::count(kFree, f.vtable) != 0) return;
-    if (f.count == 0) { KartWorkers::WaitForEarlier(); return; }  // of a class not above: in the game's order, as before
-    TakeFloor(f);
+    if (std::ranges::count(kFree, f.vtable) != 0) return f.address;
+    if (f.count == 0) { KartWorkers::WaitForEarlier(); return f.address; }  // of a class not above: in the game's order, as before
     const uint32_t kart = KartWorkers::CurrentKart();
     size_t entry = EntryOf(f, kart);
+    // An earlier kart may still be the one that puts it where it belongs, and then asks a copy.
+    if (entry == 0 && !f.Still()) KartWorkers::WaitForEarlier();
+    if (f.address != t_knownFloor && f.Still()) {
+        FloorCopy& c = g_floorCopies[KartWorkers::CurrentThread()][f.index];
+        const uint32_t copy = UseCopy(f);
+        if (c.kart == kart) return copy;
+        if (entry == 0) {
+            KartWorkers::WaitForEarlier();
+            entry = f.Before(kart);
+            if (entry != 0) g_kartBorrowed[kart].push_back({&f, entry});  // those from before the loop stay as they are
+        }
+        MoveLists(f, copy, entry, false);
+        c.kart = kart;
+        return copy;
+    }
+    TakeFloor(f);
     if (entry == 0) {
         KartWorkers::WaitForEarlier();
-        for (size_t i = 1; i < f.karts.size(); ++i) {
-            if (f.karts[i] < kart && (entry == 0 || f.karts[i] > f.karts[entry])) entry = i;
-        }
+        entry = f.Before(kart);
     }
     f.LayIn(entry);
+    return f.address;
 }
 
 // The running kart is about to make its lists of `f` (UpdateKCL), where the last question left the floor. In the game's order the first
 // karts of a frame still find a floor that moves where it was a frame ago, the ones from the first question on where it is now. So a kart
 // before which nobody has asked yet waits for the earlier ones, to see whether one of them does.
-void ListFloor(Floor& f) {
-    if (f.count == 0) { KartWorkers::WaitForEarlier(); return; }
-    TakeFloor(f);
-    if (!f.placed || !f.scaled) KartWorkers::WaitForEarlier();
+uint32_t ListFloor(Floor& f) {
+    if (f.count == 0) { KartWorkers::WaitForEarlier(); return f.address; }
     const uint32_t kart = KartWorkers::CurrentKart();
+    if (!f.placed || !f.scaled) KartWorkers::WaitForEarlier();  // one that stands still but gets no copies is asked in any order too
+    if (f.Still()) {
+        FloorCopy& c = g_floorCopies[KartWorkers::CurrentThread()][f.index];
+        const uint32_t copy = UseCopy(f);
+        size_t entry = EntryOf(f, kart);
+        if (entry == 0) {  // the same start for all, so that no result depends on which thread came first
+            entry = f.NewEntry(kart);
+            g_kartFloors[kart].push_back({&f, entry});
+            std::erase_if(g_kartBorrowed[kart], [&](const auto& lent) {
+                if (lent.first != &f) return false;
+                if (c.kart == kart) MoveLists(f, copy, lent.second, true);
+                return true;
+            });
+            MoveLists(f, copy, 0, false);
+        } else if (c.kart != kart) {
+            MoveLists(f, copy, entry, false);
+        }
+        c.kart = kart;
+        return copy;
+    }
+    TakeFloor(f);
     if (const size_t entry = EntryOf(f, kart); entry != 0) f.LayIn(entry);
     else g_kartFloors[kart].push_back({&f, f.Add(kart)});
+    return f.address;
 }
 
 thread_local int t_floorQuestions = 0;
 thread_local bool t_listsFloors = false;
 
+// The floor that an address inside a thread's copies stands for; any other address as it is.
+uint32_t FloorOf(uint32_t address) {
+    const uint32_t inside = address - kFloorCopies;
+    if (inside >= kCopiesEach * KartWorkers::kMaxThreads) return address;
+    const uint32_t at = inside % kCopiesEach;
+    for (const Floor& f : g_floors) {
+        if (at >= kOwnBlocks ? f.vtable == kBlocks : at / kCopySize == f.index) return f.address;
+    }
+    return address;
+}
+
+// A floor that is hit notes itself in the kart's record. If that was a copy, the kart gets the floor.
+void ForgetCopy(uint32_t hits) {
+    const uint32_t record = hits != 0 ? Memory::Read32(hits + 0x58) : 0;
+    if (record == 0) return;
+    const uint32_t noted = Memory::Read32(record + 4), floor = FloorOf(noted);
+    if (floor != noted) Memory::Write32(record + 4, floor);
+}
+
 struct FloorQuestion {
     explicit FloorQuestion(const CpuContext* ctx, bool knownFirst) : outer(std::exchange(t_askedAt, ctx->gpr[4])),
-        outerRadius(std::exchange(t_askedRadius, float(ctx->fpr[1].d))) {
+        outerRadius(std::exchange(t_askedRadius, float(ctx->fpr[1].d))), outerKnown(std::exchange(t_knownFloor, 0u)) {
         ++t_floorQuestions;
+        if (KartWorkers::CurrentThread() >= 0 && knownFirst) hits = ctx->gpr[7];
         if (!knownFirst || KartWorkers::CurrentThread() < 0 || Memory::Read16(ctx->gpr[3] + 4) == 0 || ctx->gpr[7] == 0) return;
         const uint32_t known = Memory::Read32(ctx->gpr[7] + 0x58);
         if (known == 0 || (Memory::Read32(known) & 0x100) == 0) return;
-        const uint32_t floor = Memory::Read32(known + 4);
-        if (Floor* f = FindFloor(floor)) AskFloor(*f);
-        else if (floor != 0) KartWorkers::WaitForEarlier();
+        const uint32_t floor = FloorOf(Memory::Read32(known + 4));  // a copy if one question asks another
+        if (Floor* f = g_floorsRun ? FindFloor(floor) : nullptr) {
+            const uint32_t asked = AskFloor(*f);
+            if (asked == floor) { t_knownFloor = floor; return; }
+            // The question takes the floor from here, and passes over it when it comes to it again.
+            Memory::Write32(known + 4, asked);
+        } else if (floor != 0) {
+            KartWorkers::WaitForEarlier();
+        }
     }
     const uint32_t outer;
     const float outerRadius;
+    const uint32_t outerKnown;
+    uint32_t hits = 0;  // what the kart gets to know: a pointer to the floor it touches most is at +0x58 -> +4
     ~FloorQuestion() {
+        ForgetCopy(hits);
+        t_knownFloor = outerKnown;
         t_askedAt = outer;
         t_askedRadius = outerRadius;
         if (--t_floorQuestions == 0) LeaveFloor();
@@ -575,7 +780,7 @@ struct FloorQuestion {
 };
 
 // After a question worked something out.
-void NoteFloor(uint32_t address, bool Floor::*what) {
+void NoteFloor(uint32_t address, std::atomic<bool> Floor::*what) {
     if (KartWorkers::CurrentThread() < 0) return;
     if (Floor* f = FindFloor(address)) f->*what = true;
 }
@@ -593,7 +798,7 @@ void LookWhetherItMoves(CpuContext* ctx, Floor& f) {
         return true;
     };
     const CpuContext start = *ctx;
-    bool* const found[] = {&f.placed, &f.scaled};
+    std::atomic<bool>* const found[] = {&f.placed, &f.scaled};
     for (const uint32_t function : {0x120u, 0x124u}) {
         ctx->gpr[3] = f.address;
         ctx->gpr[4] = 0;  // frames back
@@ -613,11 +818,18 @@ void KartGates_BeginFloors(CpuContext* ctx, uint32_t karts) {
     const uint32_t count = Memory::IsObjectRam(floors) ? Memory::Read16(manager + 4) : 0;
     if (g_floors.size() != count) g_floors.clear(), g_floors.resize(count);
     g_tinyKarts = Chaos::SmallestSize() < kTiny;
-    g_kartFloors.resize(karts);
-    for (auto& k : g_kartFloors) k.clear();
+    for (auto* const floorsOf : {&g_kartFloors, &g_kartBorrowed}) {
+        floorsOf->resize(karts);
+        for (auto& k : *floorsOf) k.clear();
+    }
+    ++g_floorLoop;
+    g_floorsRun = true;
     for (uint32_t i = 0; i < count; ++i) {
         Floor& f = g_floors[i];
         f.address = Memory::Read32(floors + 4 * i);
+        f.index = i;
+        f.copied = f.placed = f.scaled = false;
+        if (f.kept.empty()) f.kept.emplace_back();
         f.end = 0;
         f.count = 0;
         f.karts.assign(1, 0);
@@ -625,21 +837,30 @@ void KartGates_BeginFloors(CpuContext* ctx, uint32_t karts) {
         const uint32_t vtable = f.vtable = Memory::Read32(f.address), makes = Memory::Read32(vtable + 0xE0);
         for (const auto& kind : kFloorKinds) {
             if (kind.is != vtable && kind.is != makes) continue;
+            if (vtable == kStarGate) break;
             f.end = kind.end;
             for (const uint32_t field : kind.controllers) {
                 const uint32_t controller = field != 0 ? Memory::Read32(f.address + field) : 0;
-                if (controller == 0) continue;
+                // A piece that falls has one of them in two fields. Counted twice, its lists from before the loop would end up as the last kart's.
+                if (controller == 0 || std::count(f.controllers, f.controllers + f.count, controller) != 0) continue;
                 f.controllers[f.count] = controller;
                 f.lists[f.count++] = Memory::Read32(controller);
             }
             break;
         }
+        // The game's heap keeps a block's size in front of it, behind the letters "UD".
+        const uint32_t size = Memory::Read16(f.address - 0x10) == 0x5544 ? Memory::Read32(f.address - 0xC) : 0;
+        f.size = f.vtable == kBlocks ? (size <= kOwnSphere - kOwnBlocks ? size : 0) : i < kMostCopies && f.end <= size && size <= (f.vtable == kWheel ? kCopiedWheel : kCopiedFloor) ? size : 0;
         if (f.count != 0) LookWhetherItMoves(ctx, f);
     }
 }
 // A floor is left with the lists of the last kart that made some.
 void KartGates_EndFloors() {
-    for (Floor& f : g_floors) f.LayIn(f.last);
+    g_floorsRun = false;
+    for (Floor& f : g_floors) {
+        if (f.copied) TakeBack(f), f.Copy(f.inside = f.last, false);
+        else f.LayIn(f.last);
+    }
 }
 
 // A floor works out its place (vtable +0x120) and its scale (+0x124): the functions of all classes above.
@@ -690,14 +911,26 @@ REGISTER_NATIVE_WRAPPER_AS(0x8081B7CC, KartGate_ListFloors_8081b7cc, "KartGate_L
 
 // From entity_manager.cpp: the running kart has found a floor near it and goes on to it, in a question or in UpdateKCL. Nothing else
 // looks for floors.
-void KartGates_FoundFloor(uint32_t address) {
-    if (KartWorkers::CurrentThread() < 0) return;
+// Returns what it is to go on to: the floor or the thread's copy of it.
+uint32_t KartGates_FoundFloor(uint32_t address) {
+    if (KartWorkers::CurrentThread() < 0) return address;
     // A floor without lists (Ghost Valley 2's blocks, the belts of Toad's Factory): what it is called for is empty.
-    if (t_listsFloors && Memory::Read32(Memory::Read32(address) + 0xE0) == kNoLists) return;
-    Floor* const f = FindFloor(address);
-    if (f == nullptr) { KartWorkers::WaitForEarlier(); return; }  // not one of the manager's
-    if (t_listsFloors) ListFloor(*f);
-    else AskFloor(*f);
+    if (t_listsFloors && Memory::Read32(Memory::Read32(address) + 0xE0) == kNoLists) return address;
+    Floor* const f = g_floorsRun ? FindFloor(address) : nullptr;
+    if (f == nullptr) { KartWorkers::WaitForEarlier(); return address; }  // not one of the manager's, or in another loop
+    return t_listsFloors ? ListFloor(*f) : AskFloor(*f);
+}
+
+// From kart_loops.cpp: a kart is through. A later one may ask with its lists.
+void KartGates_KeepLists(int thread, uint32_t kart) {
+    if (kart >= g_kartFloors.size()) return;
+    for (const auto* const floorsOf : {&g_kartFloors[kart], &g_kartBorrowed[kart]}) {
+        for (const auto& [f, entry] : *floorsOf) {
+            if (f->index >= kMostCopies) continue;
+            const FloorCopy& c = g_floorCopies[thread][f->index];
+            if (c.loop == g_floorLoop && c.kart == kart) MoveLists(*f, CopyOf(*f, thread), entry, true);
+        }
+    }
 }
 
 extern "C" void KartGate_Floor_8081b870(CpuContext* ctx) {

@@ -78,6 +78,7 @@ void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std
 void KartGates_BeginFloors(CpuContext* ctx, uint32_t karts);
 void KartGates_NoteClouds(uint32_t karts);
 void KartGates_EndFloors();
+void KartGates_KeepLists(int thread, uint32_t kart);
 void KartSums_Note(uint32_t phase, uint32_t players, uint32_t count);  // kart_sums.cpp, tests only
 void ScnGroups_Check();                                                 // scene_groups.cpp, tests only
 
@@ -458,6 +459,7 @@ void KartLoops_Kart(void*, int thread, uint32_t kart) {
     ctx->lr = g_kartLoop.returnAddress;
     if (g_kartRecord) AccessTrace::KartBegin(int(kart));
     g_kartLoop.call(ctx);
+    KartGates_KeepLists(thread, kart);
     if (g_kartRecord) AccessTrace::KartEnd();
     if (g_kartRoutes.holder != 0) g_kartRoutes.after[kart] = KartLoops_ReadRoute(g_kartRoutes.controllers[kart]);
 }

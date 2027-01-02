@@ -668,6 +668,13 @@ Memory::Config Memory::Config::WiiDefaults() {
         .sizeBytes = 32 * 0x20000,
     });
 
+    // mkw100 each of those threads' copies of the course's moving floors (hle/kart_gates.cpp, kFloorCopies).
+    config.regions.push_back(RegionConfig{
+        .name = "MKW100_KART_FLOORS",
+        .baseAddress = 0xF0400000,
+        .sizeBytes = 32 * 0x80000,
+    });
+
     // Locked cache (THP decoder fast RAM) is really 16KB at 0xE0000000, but a sub-page mapping can
     // never enter the coarse 1MiB bias tables, forcing every THP load/store through the checked
     // fallback (the dominant cost of THP-heavy screens). Back a full 1MiB page plus the successor
