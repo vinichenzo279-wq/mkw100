@@ -70,8 +70,6 @@ struct RuntimeUserConfig {
     std::optional<bool> localVsPlaceSound;               // the sound when your place changes (default true)
     std::optional<uint32_t> localVsCpuDifficulty;        // 0: the rules page, 1..5 Easy..Impossible
     std::optional<uint32_t> localVsVeryHardBoost;        // CPU speed added above Hard (40)
-    std::optional<uint32_t> localVsImpossibleBoost;      // (80)
-    std::optional<uint32_t> localVsImpossibleCatchUp;    // more still for those behind the best human (20)
     std::optional<uint32_t> localVsLapKoPerLap;          // 0: Retro Rewind's setting, else 1..25
     std::optional<bool> localVsImpossibleCpus;
     std::optional<std::string> localVsScoring;           // "steps" (default), "classic_spread", "classic_top12", "linear"
@@ -591,8 +589,6 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsViewLabel = FindConfigValue<std::string>(document, "local_vs", "view_label");
     config.localVsCpuDifficulty = FindConfigUint(document, "local_vs", "cpu_difficulty");
     config.localVsVeryHardBoost = FindConfigUint(document, "local_vs", "very_hard_boost");
-    config.localVsImpossibleBoost = FindConfigUint(document, "local_vs", "impossible_boost");
-    config.localVsImpossibleCatchUp = FindConfigUint(document, "local_vs", "impossible_catch_up");
     config.localVsLapKoPerLap = FindConfigUint(document, "local_vs", "lap_ko_per_lap");
     config.localVsImpossibleCpus = FindConfigValue<bool>(document, "local_vs", "impossible_cpus");
     config.localVsMinimap = FindConfigValue<bool>(document, "local_vs", "minimap");

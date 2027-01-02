@@ -85,9 +85,7 @@ bool ImpossibleCpus();  // CpuTier() > 0
 int CpuTier();
 bool CpuDifficultyChosen();  // in F10, which goes before the rules page and the class of a Grand Prix
 void SetCpuTier(int tier);
-// The CPU speed added above Hard (ai_impossible.cpp) for tier 1 (Very Hard) and 2 (Impossible), F10.
-int CpuSpeedBoost(int tier);
-int ImpossibleCatchUp();  // and how much more Impossible racers behind the best human get (ai_pace.cpp)
+int VeryHardBoost();  // the CPU speed added above Hard for tier 1 (F10); tier 2 has a fixed one (ai_pace.h)
 // Retro Rewind Lap KO past 12 racers: knockouts per lap, 1-25, or 0 for Retro Rewind's own setting (F10).
 int LapKoPerLap();  // --race-very-hard / --race-impossible, for this run only
 // Racers for the next single-player VS series, 1..PlayerSlots::kMaxPlayers (F10 and the VS rules page).

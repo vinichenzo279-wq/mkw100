@@ -17,23 +17,23 @@
 // With 12 computer racers or fewer the game's function runs unchanged. Online the game has no such places at all (0x807397BC).
 //
 // All of that is Hard and below. Very Hard and Impossible (ai_impossible.cpp; the user's choice, 02.01.2027) do not look at places: every
-// racer drives the speed of its slider, give or take the wave, with any number of racers. The game's brakes and its two extras for a human
+// racer drives the speed of its difficulty, give or take the wave, with any number of racers. The game's brakes and its two extras for a human
 // who leads are worked out as before and then not used (AIPace_Drive_80743fb8). One of them (0x807434D0) held the first three computer
-// racers at the human's own speed for about a minute, which made Impossible easier than its slider says.
+// racers at the human's own speed for about a minute, which made Impossible easier than it should be.
 //
-// Impossible has a rubber band on top: who is behind the best human drives faster, all of [local_vs] impossible_catch_up from 12,000 units
-// (about two and a half seconds) on, and the game's highest speed for karts goes up by as much, because at +80 everybody is at that already.
+// Impossible has a rubber band on top: who is behind the best human drives faster, all of kImpossibleCatchUp from 12,000 units (about two
+// and a half seconds) on, and the game's highest speed for karts goes up by as much, because at +80 everybody is at that already.
 
 #include "ai_pace.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "guest_abi/wide_bytes.h"
-#include "local_vs.h"
 #include "memory.h"
 #include "save_state.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -90,10 +90,12 @@ MKW_SAVE_STATE(g_paceBand);
 void AIPace::NewRace() { g_paceBand = {}; }
 
 void AIPace::Note(bool human, float at) {
+    // For tests: another number, and everybody far behind.
     static const char* const tuned = std::getenv("MKW100_TEST_CPU_CATCHUP");
+    static const bool everybody = std::getenv("MKW100_TEST_CPU_ALL_BEHIND") != nullptr;
     PaceBand band;
     band.tier = Shape().game ? 0 : Tier();
-    if (band.tier >= 2 && human) band.most = tuned ? float(std::atof(tuned)) : float(LocalVs::ImpossibleCatchUp()), band.human = at;
+    if (band.tier >= 2 && human) band.most = tuned ? float(std::atof(tuned)) : kImpossibleCatchUp, band.human = everybody ? 1.0e9f : at;
     g_paceBand = band;
 }
 
@@ -106,9 +108,12 @@ extern "C" void AIPace_Drive_80743fb8(CpuContext* ctx) {
     if (band.tier == 0 || info == 0) return;
     const uint32_t rank = Memory::Read32(self + 0x14);
     const uint32_t pointers = Memory::Read32(Memory::Read32(Memory::Read32(self + 4)));
-    const uint32_t movement = Memory::Read32(pointers + 0x28), state = Memory::Read32(Memory::Read32(pointers + 4) + 0xC);
+    const uint32_t movement = Memory::Read32(pointers + 0x28), kart = Memory::Read32(pointers + 4), state = Memory::Read32(kart + 0xC);
     const float behind = band.human - Memory::ReadFloat32(rank + 0x20);
-    const float pull = band.most * std::clamp((behind - kPaceBandFrom) / (kPaceBandAll - kPaceBandFrom), 0.0f, 1.0f);
+    // Less of it the more the kart steers (its stick, -1 to 1), none from two thirds on: at full pull through the bends too, they fell off
+    // Ghost Valley 2 so often that they were slower than with a quarter of it.
+    const float straight = std::max(1.0f - 1.5f * std::fabs(Memory::ReadFloat32(kart + 0x88)), 0.0f);
+    const float pull = band.most * std::clamp((behind - kPaceBandFrom) / (kPaceBandAll - kPaceBandFrom), 0.0f, 1.0f) * straight;
     const float wave = Shape().wave * Wave(AIPace::RacerOf(rank), Memory::Read32(info + 0x20));
     float want = Memory::ReadFloat32(self + 0x28) + wave + pull;
     if (state & 0x10000000) want *= 0.8f;  // as the game does

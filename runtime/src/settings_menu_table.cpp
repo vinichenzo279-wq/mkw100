@@ -37,14 +37,6 @@ const std::vector<SettingsMenu::Row>& SettingsMenu::Table() {
         {.group = Race, .advanced = true, .key = "local_vs.very_hard_boost", .kind = Slider, .label = "Very Hard speed",
          .help = "Added to the speed of Hard racers (Hard is 3 to 10 above Normal). Very Hard racers also always drift, mini-turbo and trick, and never wait for you. From the next race.",
          .format = "+%d", .words = "cpu difficulty"},
-        {.group = Race, .advanced = true, .key = "local_vs.impossible_boost", .kind = Slider, .label = "Impossible speed",
-         .help = "Added to the speed of Hard racers. Impossible racers also always drift, mini-turbo and trick. From about +50 on they are as fast as a kart can be, and "
-                 "only the next setting makes them faster. From the next race.",
-         .format = "+%d", .words = "cpu difficulty"},
-        {.group = Race, .advanced = true, .key = "local_vs.impossible_catch_up", .kind = Slider, .label = "Impossible catch-up",
-         .help = "Impossible racers behind you get up to this much more speed, the farther back the more. Nobody in front of you gets any. With several players: behind the "
-                 "best of you. Hardly any effect in 200cc, where they are as fast as a kart can be already. Counts at once.",
-         .format = "+%d", .least = "Off", .words = "cpu difficulty rubber band rubberbanding"},
         {.group = Race, .advanced = true, .key = "local_vs.loose_blocks", .kind = Slider, .label = "Ghost Valley 2: loose blocks",
          .help = "The blocks at the edges of SNES Ghost Valley 2. In a big race most of them are knocked off in the first seconds, and without them those seconds run faster. Offline, from the next race.",
          .format = "Up to %d racers", .most = "Always", .step = 50, .logarithmic = true, .words = "sgv2 snes fps performance track"},

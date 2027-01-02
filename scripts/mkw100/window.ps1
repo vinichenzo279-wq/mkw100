@@ -1370,6 +1370,7 @@ function Get-Settings([string]$Stage) {
     foreach ($line in $all) {
         if ($line -match '^\s*\[\s*(\w+)\s*\]') { $group = $Matches[1]; continue }
         if ($group -cnotin 'local_vs', 'chaos', 'video', 'audio', 'controller', 'save_states' -or $line -notmatch '^\s*(\w+)\s*=\s*(.+?)\s*$') { continue }
+        if ($Matches[1] -cin 'impossible_boost', 'impossible_catch_up') { continue }  # no settings since 1.3.3, and the file of an earlier version still has them
         $one = "$($Matches[1]) = $(if ($Matches[2] -match '[\\/]') { '(a folder)' } else { $Matches[2] })"
         $groups[$group] = $(if ($groups.Contains($group)) { $groups[$group] + ', ' } else { '' }) + $one
     }

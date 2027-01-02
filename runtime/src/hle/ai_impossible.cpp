@@ -34,9 +34,8 @@ constexpr uint32_t kImpossibleRacedata = 0x809BD728;  // RaceConfig::spInstance
 constexpr uint32_t kImpossibleCpuMode = 0x20 + 0xB48 + 0x14;  // races scenario settings cpuMode
 constexpr uint32_t kImpossibleHard = 2;
 constexpr uint32_t kImpossibleGameMode = 0x20 + 0xB48 + 0x8;  // races scenario settings gameMode (0 GP)
-// Hard - Normal is 3 to 10 across the tables. Very Hard and Impossible add LocalVs::CpuSpeedBoost
-// (F10, [local_vs] very_hard_boost / impossible_boost, 40 and 80 by default); MKW100_TEST_CPU_STEP
-// overrides Impossible's for tuning.
+// Hard - Normal is 3 to 10 across the tables. Very Hard adds LocalVs::VeryHardBoost (F10, [local_vs] very_hard_boost, 40 by default),
+// Impossible always AIPace::kImpossibleSpeed; MKW100_TEST_CPU_STEP overrides that for tuning.
 constexpr uint32_t kImpossibleActionBytes = 12 * 8;
 
 int ImpossibleTier(uint32_t racedata) {
@@ -59,9 +58,9 @@ extern "C" void AIParams_Load_8073aca8(CpuContext* ctx) {
     const int tier = ImpossibleTier(Memory::Read32(kImpossibleRacedata));
     if (params == 0 || tier == 0) return;
     static const char* const tuned = std::getenv("MKW100_TEST_CPU_STEP");
-    const float step = tier >= 2 && tuned ? float(std::atof(tuned)) : float(LocalVs::CpuSpeedBoost(tier));
-    RT_LOGF("ai", "CPU tier %d (%s), speed +%.0f, catch-up +%d\n", tier, LocalVs::CpuTier() < tier ? "200cc Grand Prix" : "CPU row", step,
-            tier >= 2 ? LocalVs::ImpossibleCatchUp() : 0);
+    const float step = tier < 2 ? float(LocalVs::VeryHardBoost()) : tuned ? float(std::atof(tuned)) : AIPace::kImpossibleSpeed;
+    RT_LOGF("ai", "CPU tier %d (%s), speed +%.0f, catch-up +%.0f\n", tier, LocalVs::CpuTier() < tier ? "200cc Grand Prix" : "CPU row", step,
+            tier >= 2 ? AIPace::kImpossibleCatchUp : 0.0f);
     const uint32_t speed = Memory::Read32(params + 0x4);
     if (speed != 0) Memory::WriteFloat32(speed, Memory::ReadFloat32(speed) + step);
     const uint32_t actions = Memory::Read32(params + 0x8);

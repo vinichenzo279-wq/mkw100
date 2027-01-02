@@ -95,13 +95,9 @@ std::atomic<int> bootLaps{0};  // --race-laps
 // [local_vs] cpu_difficulty (F10): 0 the rules page's CPU row, 1 Easy, 2 Normal, 3 Hard, 4 Very Hard,
 // 5 Impossible.
 std::atomic<int> cpuDifficulty{0};
-// [local_vs] very_hard_boost / impossible_boost (F10): the speed ai_impossible.cpp adds above Hard.
+// [local_vs] very_hard_boost (F10): the speed ai_impossible.cpp adds above Hard. Impossible has no setting (AIPace::kImpossibleSpeed).
 constexpr int kMaxCpuBoost = 200;
 std::atomic<int> veryHardBoost{40};
-std::atomic<int> impossibleBoost{80};
-// [local_vs] impossible_catch_up (F10): how much faster still Impossible racers behind the best human drive (ai_pace.cpp).
-constexpr int kMaxImpossibleCatchUp = 60, kImpossibleCatchUp = 20;
-std::atomic<int> impossibleCatchUp{kImpossibleCatchUp};
 // [local_vs] lap_ko_per_lap (F10, Retro Rewind): Lap KO knockouts per lap past 12 racers; 0 its own setting.
 constexpr int kMaxLapKoPerLap = 25;
 std::atomic<int> lapKoPerLap{0};
@@ -250,8 +246,6 @@ void TakeRaceSettings() {
     local_vs_detail::laps = std::clamp(int(c.localVsLaps.value_or(0)), 0, 99);
     local_vs_detail::cpuDifficulty = std::clamp(int(c.localVsCpuDifficulty.value_or(0)), 0, 5);
     local_vs_detail::veryHardBoost = std::clamp(int(c.localVsVeryHardBoost.value_or(40)), 0, local_vs_detail::kMaxCpuBoost);
-    local_vs_detail::impossibleBoost = std::clamp(int(c.localVsImpossibleBoost.value_or(80)), 0, local_vs_detail::kMaxCpuBoost);
-    local_vs_detail::impossibleCatchUp = std::clamp(int(c.localVsImpossibleCatchUp.value_or(local_vs_detail::kImpossibleCatchUp)), 0, local_vs_detail::kMaxImpossibleCatchUp);
     local_vs_detail::lapKoPerLap = std::clamp(int(c.localVsLapKoPerLap.value_or(0)), 0, local_vs_detail::kMaxLapKoPerLap);
     local_vs_detail::scoring = local_vs_detail::ParseKey(c.localVsScoring, local_vs_detail::scoringKeys);
     local_vs_detail::itemDistribution = c.localVsItemDistribution
@@ -294,8 +288,7 @@ int CpuTier() { return std::max(local_vs_detail::cpuTier.load(), local_vs_detail
 bool ImpossibleCpus() { return CpuTier() > 0; }
 void SetCpuTier(int tier) { local_vs_detail::bootTier = tier; }
 int LapKoPerLap() { return local_vs_detail::lapKoPerLap.load(); }
-int CpuSpeedBoost(int tier) { return tier >= 2 ? local_vs_detail::impossibleBoost.load() : local_vs_detail::veryHardBoost.load(); }
-int ImpossibleCatchUp() { return local_vs_detail::impossibleCatchUp.load(); }
+int VeryHardBoost() { return local_vs_detail::veryHardBoost.load(); }
 ItemCycler CurrentItemCycler() { return ItemCycler(local_vs_detail::itemCycler.load()); }
 ItemDistribution CurrentItemDistribution() { return ItemDistribution(local_vs_detail::itemDistribution.load()); }
 bool ShowMinimap() { return local_vs_detail::minimap.load(); }
@@ -682,7 +675,7 @@ std::string DifficultyNote() {
         "Normal: the middle level of the original game.",
         "Hard: as in the original game.",
         "Very Hard: faster than Hard, always drifting and doing tricks. Their speed does not depend on you or on their place.",
-        "Impossible: faster still, and whoever is behind you speeds up until they have caught you."}};
+        "Impossible: the ultimate challenge. As fast as they can drive, and whoever is behind you gets faster still. Nothing makes it easier."}};
     return kHelp[size_t(std::clamp(local_vs_detail::cpuDifficulty.load(), 0, int(kHelp.size()) - 1))];
 }
 std::string DistributionNote() {
@@ -785,8 +778,6 @@ void BindSettings() {
     difficulty.note = DifficultyNote;
     bind("cpu_difficulty", difficulty);
     bind("very_hard_boost", NumberSetting(veryHardBoost, "very_hard_boost", 40, 0, kMaxCpuBoost));
-    bind("impossible_boost", NumberSetting(impossibleBoost, "impossible_boost", 80, 0, kMaxCpuBoost));
-    bind("impossible_catch_up", NumberSetting(impossibleCatchUp, "impossible_catch_up", kImpossibleCatchUp, 0, kMaxImpossibleCatchUp));
     bind("loose_blocks", {.get = [] { return int(LooseBlocks::KeepUpTo()); },
                           .set = [](int to) { LooseBlocks::SetKeepUpTo(uint32_t(to)); SaveSetting("loose_blocks", std::to_string(to)); },
                           .normal = int(LooseBlocks::kKeepUpTo), .low = 12, .high = int(PlayerSlots::kMaxPlayers)});

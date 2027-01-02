@@ -32,8 +32,6 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 |  | Full results of the last race | none | Local VS, at the bottom | shown after a race |
 | Advanced | Computer racers drive more carefully | `[local_vs] careful_cpus` | Local VS | at once |
 | Advanced | Very Hard speed | `[local_vs] very_hard_boost` | Local VS | next race |
-| Advanced | Impossible speed | `[local_vs] impossible_boost` | Local VS | next race |
-| Advanced | Impossible catch-up | `[local_vs] impossible_catch_up` | new in 1.3.3 | at once |
 | Advanced | Ghost Valley 2: loose blocks | `[local_vs] loose_blocks` | new in 1.3.3 | next race |
 | Advanced | Use several CPU cores for the karts | `[local_vs] several_cores` | Local VS | at once |
 | Advanced | Finish this race or battle now | none | Local VS, debug button | at once |
@@ -273,8 +271,6 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Race | Full results of the last race | - | after a race: everybody is in the list, you are marked |
 | Race | Computer racers drive more carefully | `true` | switch it on during a race on Rainbow Road: fewer fall from then on |
 | Race | Very Hard speed | `60` | 0, difficulty Very Hard: slower racers from the next race |
-| Race | Impossible speed | `120` | 200, difficulty Impossible: faster racers from the next race |
-| Race | Impossible catch-up | `30` | 60, difficulty Impossible, in first place: who is behind you comes closer at once |
 | Race | Ghost Valley 2: loose blocks | `200` | 50, a race of 100 on Ghost Valley 2: no blocks at the edges; with 24 racers they are there |
 | Race | Use several CPU cores for the karts | `false` | switch it during a race of 255: the FPS change |
 | Race | Finish this race or battle now | - | in a race: it ends with everyone in place |
