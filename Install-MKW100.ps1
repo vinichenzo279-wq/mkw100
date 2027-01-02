@@ -186,6 +186,14 @@ if ($ItemFeverItems) {
         throw $reason
     }
 }
+if ($RetroRewind -and ($python = Find-Python)) {
+    Invoke-Kept $python @('-I',(Join-Path $Repo 'scripts\mkw100\stage_rr_item_fever.py'),'--check','--rr-pack',$RetroRewind) | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        $reason = 'A menu file of your Retro Rewind is not the right one. Install Retro Rewind again with Wheel Wizard, then try once more.'
+        Save-BuildFailure (Join-Path $Repo 'build-logs') $reason (Get-BuildTitle $Repo 'Retro Rewind')
+        throw $reason
+    }
+}
 
 if (!$PreflightOnly) {
     # Said now, not after the whole build.
