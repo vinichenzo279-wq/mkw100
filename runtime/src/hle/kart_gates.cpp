@@ -7,6 +7,7 @@
 #include "fall_trace.h"
 #include "guest_abi/access_trace.h"
 #include "guest_function_imports.h"
+#include "hle/bullet_bill.h"
 #include "kart_workers.h"
 #include "memory.h"
 #include "start_grid.h"
@@ -304,6 +305,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8059D97C, KartGate_KillerSetup_8059d97c, "KartGate_
 
 extern "C" void KartGate_KillerCancel_8059c118(CpuContext* ctx) {
     KartWorkers::WaitForEarlier();
+    BulletBill::Ends(ctx->gpr[3]);
     MKW_GUEST_NEXT(8059C118)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8059C118, KartGate_KillerCancel_8059c118, "KartGate_KillerCancel_8059c118");

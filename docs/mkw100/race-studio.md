@@ -138,6 +138,8 @@ in `[chaos]`. With everything at its normal value the game is not touched: the t
 | `off_road` | 0, 1 | 1 | 0: grass and sand do not slow you down |
 | `item` | -2 to 18 | -1 | what item boxes give: -2 completely random, -1 as usual, else one item only, with enough of it for everybody (up to 255 at once) |
 | `bullets` | 0 to 5000 | 0 | Bullet Bills at once: item boxes give them until so many racers are in one. 0 is the game's own rule, none while anybody is in one |
+| `bullet_places` | 1 to 100 % | 50 | how much of the field a Bullet Bill passes before it ends. Up to 12 racers 50 is the original's own table |
+| `bullet_seconds` | 1 to 60 s | 8 | it ends after this time in any case, and after 3 seconds at the earliest once it has its places. Short times end it earlier. With hundreds of racers this is what ends it |
 | `everyone` | 0 to 3 | 0 | everybody starts with a star, a mega or a Bullet Bill |
 | `everyone_first` | 0 to 120 s | 0 | the first time this many seconds after GO |
 | `everyone_again` | 0 to 120 s | 0 | and again after so many seconds. With Bullet Bills, a racer who is jammed for 4 seconds goes back with Lakitu |

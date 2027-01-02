@@ -775,7 +775,7 @@ friend room's page) until the race was over. Now it watches the race:
   about half the field), which it copies to its stack frame and indexes with the kart count less 1.
   Past 12 karts that reads the stack past the copy, whatever earlier code left there, and the live
   view runs other camera code before. Now in netplay races past 12 karts a wrapper
-  (`Netplay_KillerActivate_8059b7b8`) sets that rank from the table's own pattern, (karts - 1) / 2
+  (`BulletBill_Start_8059b7b8`, bullet_bill.cpp) sets that rank from the table's own pattern, (karts - 1) / 2
   places (11 of 24), the same on every game; the log says "racer N's Bullet Bill at race frame F
   runs from rank A to rank B (the game's read past its 12-kart table: rank C)". fix-1b-a (rep-1b-c
   again with the fix): racer 8's read gave rank 5342 and 5502 on the two racers (both past its

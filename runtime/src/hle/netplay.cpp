@@ -2275,42 +2275,6 @@ extern "C" void Netplay_RandomNext_80555578(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80555578, Netplay_RandomNext_80555578, "Netplay_RandomNext_80555578");
 
-// The Bullet Bill (Kart::Killer::Activate, called by Kart::Movement::ActivateBullet) sets the rank it
-// runs to (Killer +0x14: after 180 frames it ends at that rank or better, after 480 frames anyway): the
-// racer's rank less an entry of a 12-entry s16 table by kart count (0x80891FB0: 1, 1, 1, 1, 2, 2, 3, 3,
-// 4, 4, 5, 5, about half the field), which it copies to its stack frame and indexes with the kart count
-// less 1. Past 12 karts that reads the stack past the copy: whatever earlier code left there. A live
-// view watcher runs other camera code, so its Bullet Bills ran to other ranks than the racers' (rep-1b-b
-// and rep-1b-c: racer 8's, from rank 22, ended at rank 11 at race frame 2174 on the racers' games and
-// ran on to rank 3 on the watchers'; the relay saw the watchers' DESYNC at 2280). In netplay races past
-// 12 karts the entry continues the table, (karts - 1) / 2: every game the same.
-extern "C" void Netplay_KillerActivate_8059b7b8(CpuContext* ctx) {
-    const uint32_t killer = ctx->gpr[3];
-    KartWorkers::WaitForEarlier();  // the item choice asks every kart for its Bullet Bill
-    MKW_GUEST_NEXT(8059B7B8)(ctx);
-    if (!g_netplayRequested || !NetplayGuestRam(killer)) return;
-    const uint32_t manager = Memory::Read32(0x809C18F8);  // Kart::Manager
-    const uint32_t raceinfo = Memory::Read32(0x809BD730);
-    if (!NetplayGuestRam(manager) || !NetplayGuestRam(raceinfo)) return;
-    const uint32_t karts = Memory::Read8(manager + 0x24);
-    if (karts <= 12) return;
-    const uint32_t pointers = Memory::Read32(killer);  // Kart::Link: the kart's pointers
-    const uint32_t settings = NetplayGuestRam(pointers) ? Memory::Read32(pointers) : 0;
-    const uint32_t players = Memory::Read32(raceinfo + 0x0C);
-    if (!NetplayGuestRam(settings) || !NetplayGuestRam(players)) return;
-    const uint32_t racer = Memory::Read8(settings + 0x10);
-    const uint32_t player = Memory::Read32(players + racer * 4);
-    if (!NetplayGuestRam(player)) return;
-    const int32_t rank = Memory::Read8(player + 0x20);
-    const int32_t target = std::max<int32_t>(1, rank - int32_t((karts - 1) / 2));
-    const int32_t game = int16_t(Memory::Read16(killer + 0x14));
-    Memory::Write16(killer + 0x14, uint16_t(target));
-    RT_LOGF("netplay", "racer %u's Bullet Bill at race frame %u runs from rank %d to rank %d (the game's read past its "
-                       "12-kart table: rank %d)\n",
-            racer, Memory::Read32(raceinfo + 0x20), rank, target, game);
-}
-REGISTER_NATIVE_WRAPPER_AS(0x8059B7B8, Netplay_KillerActivate_8059b7b8, "Netplay_KillerActivate_8059b7b8");
-
 void NetplayVotePick(CpuContext* ctx, uint32_t voters);  // netplay_wfc.cpp
 extern "C" void Netplay_RandomNextLimited_805555cc(CpuContext* ctx) {
     KartWorkers::WaitForEarlier();  // karts may run on several threads (kart_loops.cpp): in the game's order

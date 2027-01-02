@@ -83,6 +83,8 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 | Advanced | Item waiting times | `[local_vs] item_waits` | Local VS | next race; not in Retro Rewind |
 | Advanced | Lightning lasts | `[chaos] lightning_length` | Chaos | next race |
 | Advanced | Bullet Bills at once | `[chaos] bullets` | Chaos | next race |
+| Advanced | Places a Bullet Bill gains | `[chaos] bullet_places` | new in 1.3.3 | next race |
+| Advanced | Longest time in a Bullet Bill | `[chaos] bullet_seconds` | new in 1.3.3 | next race |
 | Advanced | Size of Bullet Bills | `[chaos] bullet_size` | Chaos | next race |
 | Advanced | Size of explosions | `[chaos] explosions` | Chaos | next race |
 | Advanced | Item cycler | `[local_vs] item_cycler` | Local VS | at once |

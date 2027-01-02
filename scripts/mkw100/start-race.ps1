@@ -65,7 +65,7 @@ $options = @(
     @('size_mix', 0, 1, 0, 'Every kart another size'), @('size_wave', 0, 60, 0, 'Grow and shrink, seconds'), @('bullet_size', 0, 1000, 0, 'Bullet Bill size % (0: as kart)'), @('gravity', 5, 1000, 100, 'Gravity %'),
     @('weight', 1, 1000, 100, 'Weight %'), @('my_weight', 0, 1000, 0, 'Your weight % (0: same)'), @('handling', 10, 500, 100, 'Handling %'), @('acceleration', 5, 1000, 100, 'Acceleration %'),
     @('grip', 5, 200, 100, 'Grip in turns %'), @('off_road', 0, 1, 1, 'Off-road slows karts down'), @('item', -2, 18, -1, 'Item boxes', $items),
-    @('bullets', 0, 5000, 0, 'Bullet Bills at once (0: one)'),
+    @('bullets', 0, 5000, 0, 'Bullet Bills at once (0: one)'), @('bullet_places', 1, 100, 50, 'Bullet Bill gains places, %'), @('bullet_seconds', 1, 60, 8, 'Bullet Bill, seconds at most'),
     @('everyone', 0, 3, 0, 'Everybody starts with', @('Nothing', 'A star', 'A Mega Mushroom', 'A Bullet Bill')),
     @('everyone_first', 0, 120, 0, '... first after, seconds (0: at GO)'), @('everyone_again', 0, 120, 0, '... again every, seconds'), @('everyone_who', 0, 3, 0, '... who gets it', @('Everybody', 'Light characters', 'Medium characters', 'Heavy characters')), @('items_every', 0, 600, 0, 'Items for all, seconds'), @('item_rain', 0, 60, 0, 'Item rain, a second'), @('all_land', -1, 1, -1, 'Every item can lie on the road', @('With more than 12 racers', 'No', 'Yes, with fewer too')), @('rain_cloud', 0, 1, 0, 'Item rain with Thunder Clouds'), @('rain_power', 0, 100, 20, '... stars, megas and Bullet Bills %'), @('lightning', 0, 600, 0, 'Lightning every, seconds'), @('lightning_length', 10, 2000, 100, 'Lightning lasts %'),
     @('explosions', 10, 2000, 100, 'Size of explosions %'), @('blue_shells', 0, 300, 0, 'Blue shells a minute'),

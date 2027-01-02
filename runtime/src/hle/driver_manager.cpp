@@ -88,7 +88,7 @@ constexpr uint32_t kFinishKartManager = 0x809C18F8;  // Kart::Manager*, u8 playe
 constexpr uint32_t kFinishKartCount = 0x24;
 constexpr uint32_t kFinishRaceinfo = 0x809BD730;     // Raceinfo*, RaceinfoPlayer*[] at +0xC
 constexpr uint32_t kFinishRaceinfoPlayers = 0xC;
-constexpr uint32_t kFinishRaceinfoPosition = 0x20;  // u8 race position of a RaceinfoPlayer
+constexpr uint32_t kFinishRaceinfoPosition = 0x20;  // u8 (wide past 255) race position of a RaceinfoPlayer
 constexpr uint32_t kFinishOnline = 0x809C38B9;      // bool, online race
 constexpr uint32_t kRacePositions = 0x161;          // u8 racePositions[12], online only
 constexpr uint32_t kFinishMode = 0xB70;             // RaceConfig race scenario game mode
@@ -250,7 +250,7 @@ uint32_t DriverFinishTypeOfKart(CpuContext* ctx, uint32_t racedata, uint32_t pla
 uint32_t DriverFinishTypeByPosition(CpuContext* ctx, uint32_t self, uint32_t player, uint32_t count) {
     const uint32_t raceinfo = Memory::Read32(kFinishRaceinfo);
     const uint32_t entry = Memory::Read32(Memory::Read32(raceinfo + kFinishRaceinfoPlayers) + player * 4);
-    uint32_t position = Memory::Read8(entry + kFinishRaceinfoPosition);
+    uint32_t position = WideBytes::Read(entry + kFinishRaceinfoPosition);  // as a byte 2,369th was 65th, and won
     // Online the game takes the larger of it and racePositions[player], which Update keeps for
     // players 0..11 only (see the header).
     if (Memory::Read8(kFinishOnline) != 0 && DriverCallGuest(ctx, kOnlineCheck, raceinfo, 4) == 0 &&

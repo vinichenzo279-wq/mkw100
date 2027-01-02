@@ -15,6 +15,7 @@
 //  - Weight and the rest: the kart's stats after Kart::ComputeStats (cc200.cpp).
 
 #include "hle/base_skins.h"
+#include "hle/bullet_bill.h"
 #include "hle/chaos.h"
 #include "save_state.h"
 #include "settings_menu.h"
@@ -59,6 +60,8 @@ const std::array<Chaos::Entry, Chaos::kOptions> Chaos::kEntries{{
     {"size_mix", 0, 1, 0, "Every kart another size", "From half to twice the size above."},
     {"size_wave", 0, 60, 0, "Karts grow and shrink, seconds", "0: they do not."},
     {"bullet_size", 0, 1000, 0, "Size of Bullet Bills %", "0: as big as the kart. What it hits goes by it too."},
+    {"bullet_places", 1, 100, 50, "Places a Bullet Bill gains, % of the field", "50: as in the original, half of the racers there are."},
+    {"bullet_seconds", 1, 60, 8, "A Bullet Bill ends after, seconds", "Or before that, once it has gained its places."},
     {"weight", 1, 1000, 100, "Weight %", "How hard karts push each other. Everybody gets it, so the light ones stay the light ones."},
     {"my_weight", 0, 1000, 0, "Weight of your kart %", "0: like the others. Low: everybody pushes you around."},
     {"handling", 10, 500, 100, "Handling %", ""},
@@ -399,6 +402,7 @@ void Chaos::OnInitRace(uint32_t racedata) {
     g_chaosRandom = 0x2545F491 ^ BootRace::RaceNumberMix();
     if (g_chaosRandom == 0) g_chaosRandom = 1;  // it would stay 0
     g_chaosBombs = 0;
+    BulletBill::NewRace();  // the game's own time, for a race without these options
     if (racedata == 0 || Netplay::Active()) return;
     const uint32_t net = Memory::Read32(kChaosNet);
     if (net != 0 && Memory::Read32(net + 0xE8) != 0) return;
@@ -413,6 +417,7 @@ void Chaos::OnInitRace(uint32_t racedata) {
         text += std::string(text.empty() ? "" : ", ") + kEntries[i].key + " " + std::to_string(g_chaos[i]);
     }
     if (g_chaosOn) RT_LOGF("chaos", "this race: %s\n", text.c_str());
+    BulletBill::NewRace();
     Knockout::PlanLaps(racedata);
 }
 
