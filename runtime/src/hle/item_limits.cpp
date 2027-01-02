@@ -52,6 +52,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -284,6 +285,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80790FB8, ItemObjProperties_ComputeCapacities_80790
 // the game would hang it goes another way. Item rain and the course objects ask for room, and a thunder cloud is let go at once.
 namespace {
 constexpr uint32_t kItemHolderPool = 0x8, kItemHolderOut = 0x10, kItemHolderLetGo = 0x14;  // Item::ObjHolder
+constexpr uint32_t kItemHolderList = 0x4, kItemObjectId = 0x8;  // the objects: first those let go, then those held, then the free ones; u16 of an object
 constexpr uint32_t kItemUsable = 0x0, kItemUse = 0x14, kItemIds = 20;  // in the item table: u8, and 0 for an item that makes no object as it is used
 constexpr uint32_t kItemPlayerItem = 0x8C, kItemPlayerItems = 0x90;    // Item::Player: the item in hand and how many, in its inventory at +0x88
 
@@ -302,6 +304,49 @@ bool SpawnHangs(uint32_t item, uint32_t count) {
 }
 } // namespace
 
+// An object that is let go a second time, or taken back a second time, is not where the game looks for it. The game does not expect that: it
+// counts it once more all the same, and writes it in the place behind the last one. Each time the list says more than there is, and once it says
+// more than the list is long, the game reads what lies behind it as items: 907 Golden Mushrooms in a list of 856 after 20 minutes with 5,120
+// racers (issue 90). True: the object is in the part of the list from `from` to `to`.
+namespace {
+bool InItemList(uint32_t holder, uint32_t object, uint32_t from, uint32_t to) {
+    const uint32_t list = Memory::Read32(holder + kItemHolderList);
+    for (uint32_t i = from; i < to; ++i) {
+        if (Memory::Read32(list + 4 * i) == object) return true;
+    }
+    return false;
+}
+void NoteTwice(const char* what, uint32_t holder, uint32_t object, uint32_t caller) {
+    static std::atomic<uint32_t> times{0};
+    if (const uint32_t n = ++times; n <= 10 || n % 1000 == 0) {
+        RT_LOGF("item-limits", "object %u of kind %u is %s twice, from 0x%08X: left alone (%u times so far)\n", Memory::Read16(object + kItemObjectId),
+                Memory::Read32(holder), what, caller, n);
+    }
+}
+} // namespace
+
+// Item::ObjHolder, an object leaves a racer's hand (holder, object).
+extern "C" void ItemLimits_LetGo_807961f0(CpuContext* ctx) {
+    const uint32_t holder = ctx->gpr[3], object = ctx->gpr[4];
+    if (!InItemList(holder, object, Memory::Read32(holder + kItemHolderLetGo), Memory::Read32(holder + kItemHolderOut))) {
+        NoteTwice("let go", holder, object, ctx->lr);
+        return;
+    }
+    MKW_GUEST_NEXT(807961F0)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807961F0, ItemLimits_LetGo_807961f0, "ItemLimits_LetGo_807961f0");
+
+// Item::ObjHolder::OnObjKillFinish(this, object): it goes back to the free ones.
+extern "C" void ItemLimits_TakeBack_80795f68(CpuContext* ctx) {
+    const uint32_t holder = ctx->gpr[3], object = ctx->gpr[4];
+    if (!InItemList(holder, object, 0, Memory::Read32(holder + kItemHolderOut))) {
+        NoteTwice("taken back", holder, object, ctx->lr);
+        return;
+    }
+    MKW_GUEST_NEXT(80795F68)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80795F68, ItemLimits_TakeBack_80795f68, "ItemLimits_TakeBack_80795f68");
+
 // Item::PlayerObj::UseItem(this, online): it stays in the hand until there is room.
 extern "C" void ItemLimits_UseItem_80791910(CpuContext* ctx) {
     static const bool ours = GuestFunctions::NextTranslation(MKW_GADDR(80791910)) == GuestFunctions::BaseTranslation(MKW_GADDR(80791910));
@@ -315,6 +360,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80791910, ItemLimits_UseItem_80791910, "ItemLimits_
 
 // Item::PlayerInventory::EjectItems(this): a racer who was hit drops what they hold. Without room it is gone.
 extern "C" void ItemLimits_EjectItems_807bc350(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();  // whether there is room is asked in the game's order: after a hit that was refused (the propellers of Koopa Cape) nobody has waited yet
     static const bool ours = GuestFunctions::NextTranslation(MKW_GADDR(807BC350)) == GuestFunctions::BaseTranslation(MKW_GADDR(807BC350));
     if (ours && SpawnHangs(Memory::Read32(ctx->gpr[3] + 0x4), Memory::Read32(ctx->gpr[3] + 0x8))) {
         InvokeIndirectCpu(0x807BC9C0, ctx);  // Item::PlayerInventory::ClearAll(this)
