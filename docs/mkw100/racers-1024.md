@@ -907,7 +907,7 @@ held the front at 80 to 96 where the slider alone gives 120.
 **Impossible has a rubber band on purpose.** Nobody in front of the best human gets anything; who is behind gets up to `impossible_catch_up` (20)
 more, growing from 1,000 to 12,000 units of distance. A kart's highest speed is 120 (`0x808B59F4`, kept per kart at movement +0x2C), and with
 +80 all computer racers are at it anyway, so for who is behind that limit goes up as well, to 200 at most, the game's own for 200cc.
-`MKW100_TEST_CPU_CATCHUP` overrides the number, `MKW100_TEST_CPU_PACE_LOG=1` writes what the racers want every 600 steps.
+`MKW100_TEST_CPU_CATCHUP` overrides the number, `MKW100_TEST_CPU_PACE_LOG=600` writes what the racers want every 600 steps.
 
 ## Finding sites
 

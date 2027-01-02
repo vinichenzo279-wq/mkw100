@@ -114,10 +114,10 @@ static void AIRankBestHuman(uint32_t self) {
         if (Netplay::IsRemoteHuman(AIPace::RacerOf(rank))) look(rank);
     }
     AIPace::Note(any, best);
-    // MKW100_TEST_CPU_PACE_LOG: what speed the computer racers wanted in the last step, and their highest.
-    static const bool log = std::getenv("MKW100_TEST_CPU_PACE_LOG") != nullptr;
+    // MKW100_TEST_CPU_PACE_LOG=<n>: every n steps, what speed the computer racers wanted in the last step, and their highest.
+    static const uint32_t log = [] { const char* t = std::getenv("MKW100_TEST_CPU_PACE_LOG"); return t ? uint32_t(std::max(1, std::atoi(t))) : 0u; }();
     const uint32_t step = Memory::Read32(info + 0x20);
-    if (!log || step % 600 != 0 || cpus == 0 || cpus > ArrayOverflow::kMaxPlayers) return;
+    if (log == 0 || step == 0 || step % log != 0 || cpus == 0 || cpus > ArrayOverflow::kMaxPlayers) return;
     struct Part { uint32_t racers = 0; float least = 1e9f, most = -1e9f, sum = 0, top = 0; };
     std::array<Part, 2> parts{};  // ahead of the best human (or all, without one), behind
     for (uint32_t i = 0; i < cpus; ++i) {
