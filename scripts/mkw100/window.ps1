@@ -587,6 +587,12 @@ function Set-SettingFolder([string]$Stage, $One, [string]$Folder) {
     $text = [IO.File]::ReadAllText($config)
     [IO.File]::WriteAllText($config, $text.Substring(0, $One.at) + '"' + $Folder.Replace('\', '/') + '"' + $text.Substring($One.at + $One.length), $Utf8)
 }
+# Where the game looks for the player's own tracks, textures and music (runtime/src/hle/my_stuff.cpp).
+function Get-MyStuff([string]$Stage) {
+    $named = Get-SettingFolder $Stage (Get-Setting $Stage 'paths' 'my_stuff')
+    if ($named) { return $named }
+    return Join-Path $Stage 'MyStuff'
+}
 # The folder a stage keeps its races in that were saved to disk.
 function Get-SavedRaces([string]$Stage) {
     $folder = Get-Setting $Stage 'save_states' 'folder'
@@ -1291,7 +1297,7 @@ function Start-Previous($Asked) {
 
 function Start-Open($Asked) {
     $what = [string](Get-Value $Asked 'what')
-    if ($what -notin 'saves', 'recordings', 'logs', 'folder') { Stop-Called "there is nothing called '$what' to open." }
+    if ($what -notin 'saves', 'recordings', 'logs', 'folder', 'mystuff') { Stop-Called "there is nothing called '$what' to open." }
     $id = Get-OneEdition $Asked
     $stage = Get-StagePath $id
     $path = switch ($what) {
@@ -1299,11 +1305,14 @@ function Start-Open($Asked) {
         'recordings' { Join-Path $stage 'UserData\Recordings' }
         'logs' { $game = Join-Path $stage 'UserData\Logs'; if ((Test-Path -LiteralPath $game) -or !(Test-Path -LiteralPath $Logs)) { $game } else { $Logs } }
         'folder' { $stage }
+        'mystuff' { Add-MyStuff $Repo; Get-MyStuff $stage }     # also one that the player has deleted
     }
     $problem = $null
     if (!(Test-Path -LiteralPath $path -PathType Container)) {
+        $mine = if (!(Get-GameExe $id)) { "$((Get-Edition $id).title) is not installed." } elseif ($path -eq (Join-Path $stage 'MyStuff')) { "The folder could not be made: $path" }
+            else { "The settings of the game name another folder for My Stuff, and it is not there: $path" }
         $path = $null
-        $problem = @{ saves = 'There are no saves yet. Start the game once first.'; recordings = 'There are no recordings yet. F10 in the game can turn them on.'; logs = 'There are no logs yet.'; folder = "$((Get-Edition $id).title) is not installed." }[$what]
+        $problem = @{ mystuff = $mine; saves = 'There are no saves yet. Start the game once first.'; recordings = 'There are no recordings yet. F10 in the game can turn them on.'; logs = 'There are no logs yet.'; folder = "$((Get-Edition $id).title) is not installed." }[$what]
     }
     Send ([ordered]@{ event = 'state'; what = $what; edition = $id; path = $path; problem = $problem })
     exit 0

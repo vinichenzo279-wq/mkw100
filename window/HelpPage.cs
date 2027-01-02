@@ -29,6 +29,7 @@ namespace Mkw100.Window
             Folder("Saves", "saves");
             Folder("Recordings", "recordings");
             Folder("Game logs", "logs");
+            Folder("My Stuff", "mystuff");
             Folder("Game folder", "folder");
             Add(folderButtons, Ui.Button("LineButton", "Shortcut on the desktop", delegate { Shell.Go("shortcut", Shell.AddShortcut); }, "Make a shortcut on the desktop"));
             folderButtons.Margin = new Thickness(0, -8, 0, 0);
@@ -39,6 +40,7 @@ namespace Mkw100.Window
 
             Body.Children.Add(Ui.Text("H2", "Good to know"));
             Body.Children.Add(Ui.Text("P", "*F10* in the game opens the menu for racers, items and everything else.\n"
+                + "Your own tracks, textures and music go into the folder *My Stuff*, with the names of the game's files. The game uses them from its next start on.\n"
                 + "Start with about 100 racers. More need a faster PC.\n"
                 + "The first start after an installation takes one to three minutes.\n"
                 + "In the game, first create a licence. Your saves from Dolphin are not changed.\n"

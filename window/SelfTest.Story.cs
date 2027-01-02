@@ -400,6 +400,10 @@ namespace Mkw100.Window
                 Shows("There are no recordings yet.");
                 Press("OK");
                 Settle();
+                Press("Open the folder: My Stuff");
+                Settle();
+                Same(Path.Combine(target, @"play\MyStuff"), host.Opened.LastOrDefault(), "My Stuff");
+                Must(Directory.Exists(Path.Combine(target, @"play-rr\MyStuff")) && Directory.Exists(Path.Combine(target, @"play-ss8\MyStuff")), "each version has one");
             });
             Test("Gecko codes", delegate
             {
