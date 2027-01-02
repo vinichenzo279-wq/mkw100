@@ -101,6 +101,7 @@ namespace Mkw100.Window
         static int RunTests(string[] arguments)
         {
             TextWriter output = Output();
+            Places.Desktop = () => "";          // no test may ever write to the desktop of the PC it runs on
             try
             {
                 // With a folder: the story of SelfTest.Story.cs, which scripts\mkw100\test-window.ps1 prepares.

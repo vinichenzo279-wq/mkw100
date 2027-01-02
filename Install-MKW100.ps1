@@ -426,5 +426,5 @@ $launchers = if ($RetroRewind -and $ItemFeverItems) { 'Play-MKW100.cmd or Play-R
              elseif ($SplitScreen8) { 'Play-MKW100.cmd or Play-SplitScreen8.cmd' }
              elseif ($GeckoCodes) { 'Play-MKW100.cmd or Play-GeckoCodes.cmd' } else { 'Play-MKW100.cmd' }
 Write-Host "Installed. Run $launchers. Settings and saves are kept on updates (Update-MKW100.cmd). Your own Mii: My-Mii.cmd."
-Write-Host 'Or double-click MKW100.cmd: one window for playing, updating, your Mii and more versions of the game.'
+Write-Host 'Or double-click MKW100.cmd: one window for playing, updating, your Mii and more versions of the game. Under Help there it puts a shortcut on your desktop.'
 Get-RetiredNotes $Repo | ForEach-Object { Write-Host $_ }

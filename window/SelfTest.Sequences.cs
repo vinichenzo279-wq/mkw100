@@ -79,6 +79,7 @@ namespace Mkw100.Window
                 Wait(() => shell.View == View.Working, "the working page");
                 Work work = shell.Work;
                 Wait(delegate { back |= work.Fraction < last; last = work.Fraction; return !shell.IsBusy("main"); }, "the installation");
+                if (repo != null) Answer(ShortcutQuestion, "No, thanks");
                 Must(!back, "the bar went back");
                 Must(ReferenceEquals(work, shell.Work), "the second click started a second job");
                 Same(View.Ready, shell.View, "page");
@@ -429,6 +430,7 @@ namespace Mkw100.Window
                 Open("newer-wii");
                 ShowsNot("Get WiiCompiled");
                 Press("Update MKW100");
+                if (repo != null) Answer(ShortcutQuestion, "No, thanks");
                 Settle();
                 Must(shell.Work.Log.All.Contains("\"editions\":[\"base\",\"rr\"]"), "what was chosen is updated: " + shell.Work.Log.All);
             });

@@ -91,6 +91,7 @@ namespace Mkw100.Window
             Picture("16-ready-update", delegate(Shell s) { s.News = Newer(); s.Pose(View.Ready, Made("installed saved-race")); });
             Picture("17-ready-alone-first-start", s => s.Pose(View.Ready, Made("only-base")));
             Picture("18-ready-after-install", delegate(Shell s) { s.Notice = "*MKW100 1.3 is ready.* The first start takes one to three minutes. In the game, first create a licence."; s.Pose(View.Ready, Made("only-base")); });
+            Picture("18-ready-after-install-shortcut-smallest", delegate(Shell s) { s.Notice = "*MKW100 1.3 is ready.* The first start takes one to three minutes. In the game, first create a licence.\nThe shortcut *MKW100* is on your desktop."; s.Pose(View.Ready, Made("only-base")); }, Smallest);
             Picture("18-ready-crash", s => s.Pose(View.Ready, Made("installed crash")));
             Picture("18-ready-crash-graphics-smallest", s => s.Pose(View.Ready, Made("installed crash:graphics")), Smallest);
             Picture("18-ready-crash-game-files", s => s.Pose(View.Ready, Made("installed crash:game-files")));
@@ -127,6 +128,8 @@ namespace Mkw100.Window
             Picture("32-versions-offline-smallest", delegate(Shell s) { s.News = new News { Problem = "GitHub could not be reached. Check that you are online.", Notes = new List<string>() }; s.Pose(View.Ready, Made("everything"), "Versions"); }, Smallest);
             Picture("33-help", s => s.Pose(View.Ready, Made("installed"), "Help"));
             Picture("34-help-copied", delegate(Shell s) { s.Pose(View.Ready, Made("installed"), "Help"); s.ReportNote = "*Copied.* Now press *Write to us* and paste it there with Ctrl+V."; s.Refresh(); });
+            Picture("34-help-shortcut-smallest", delegate(Shell s) { s.Pose(View.Ready, Made("installed"), "Help"); s.ShortcutNote = "*Done.* The shortcut *MKW100* is on your desktop."; s.Refresh(); }, Smallest);
+            Picture("35-question-shortcut", delegate(Shell s) { s.Notice = "*MKW100 1.3 is ready.* The first start takes one to three minutes. In the game, first create a licence."; s.Pose(View.Ready, Made("only-base")); Later(s.AskForShortcut()); });
             Picture("35-question-stop", delegate(Shell s) { Working(s); s.Pose(View.Working, Made("installed")); Later(s.Ask("Stop now?", "The game you have now stays as it is. You can start again at any time.", "Go on working", "Stop")); });
             Picture("36-question-news", delegate(Shell s) { s.News = Newer(); s.Pose(View.Ready, Made("installed")); Later(s.ShowNews()); });
             Picture("36-question-news-long-smallest", delegate(Shell s) { s.News = NewerLong(); s.Pose(View.Ready, Made("installed")); Later(s.ShowNews()); }, Smallest);
