@@ -285,8 +285,10 @@ function Write-DefaultConfig([string]$Stage, [int]$Players, [string]$ExtraPaths)
         $line = [regex]::Match($own, '(?m)^[ \t]*dvd_root[ \t]*=[ \t]*"((?:[^"\\\r\n]|\\.)*[\\/]GameAssets[\\/]+DATA)[\\/]*"')
         $named = if ($line.Success) { $line.Groups[1].Value -replace '\\(.)', '$1' } else { '' }
         # Gone, or of another region: the game would stop at its start.
-        $other = if ($named) { Get-MkwDiscHeader $named } else { $null }
-        if ($named -and (!(Test-Path -LiteralPath $named) -or ($other -and $other.GameId -cmatch '^RMC[A-Z]' -and $other.GameId -cnotmatch '^RMCP'))) {
+        # (Only Test-Path copes with a drive that is not there.)
+        $gone = $named -and !(Test-Path -LiteralPath $named)
+        $other = if ($named -and !$gone) { Get-MkwDiscHeader $named } else { $null }
+        if ($named -and ($gone -or ($other -and $other.GameId -cmatch '^RMC[A-Z]' -and $other.GameId -cnotmatch '^RMCP'))) {
             $own = $own.Substring(0, $line.Index) + "dvd_root = `"$(TomlPath $dvd)`"" + $own.Substring($line.Index + $line.Length)
             [IO.File]::WriteAllText($config, $own, (New-Object Text.UTF8Encoding $false))
             Write-Host "$config now names the new place of your game files."

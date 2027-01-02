@@ -187,14 +187,7 @@ try {
         Require (Join-Path $OriginalWorkspace 'aurora-main\CMakeLists.txt') 'Aurora source (run "git submodule update --init" in the repo, or keep the install''s BuildWorkspace)'
     }
     # Game files that the window unpacked into this folder count before WiiCompiled's.
-    $ownGame = Get-OwnGame $Repo
-    if ($ownGame) {
-        New-Item -ItemType Directory -Path (Join-Path $Repo 'Assets') -Force | Out-Null
-        foreach ($file in @('sys\main.dol', 'files\rel\StaticR.rel')) {
-            $copy = Join-Path $Repo "Assets\$(Split-Path -Leaf $file)"
-            if (!(Test-Path -LiteralPath $copy) -and (Test-Path -LiteralPath (Join-Path $ownGame $file))) { Copy-Item -LiteralPath (Join-Path $ownGame $file) -Destination $copy }
-        }
-    }
+    Copy-OwnPrograms $Repo
     # The checkout keeps its own copies in Assets\ (copied below on the first build, hash-checked);
     # only a checkout without them needs the install's.
     if (-not (Test-Path -LiteralPath (Join-Path $Repo 'Assets\main.dol'))) { Require (Join-Path $OriginalWorkspace 'Assets\main.dol') 'user-owned main.dol' }

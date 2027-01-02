@@ -224,7 +224,9 @@ Part 'the European game from a file' {
     Put (Join-Path $disc 'sys\fst.bin') 'list'
     Check (@(Get-ChildItem -LiteralPath $own -Force).Count -eq 0 -and !(Test-Path -LiteralPath (Join-Path $repo 'Assets'))) 'nothing stays behind of what went wrong' "$(Get-ChildItem -LiteralPath $own -Recurse | Out-String)"
 
-    # An installed game that still names the American files, and one that names good ones of its own.
+    # An installed game that still names the American files, one that names good ones of its own, and one on a drive that is gone.
+    $drive = @('Q', 'X', 'Y', 'B' | Where-Object { !(Test-Path -LiteralPath "${_}:\") })[0]
+    Put (Join-Path $repo 'play-if\UserData\Config.toml') "[paths]`r`ndvd_root = `"${drive}:/mkw100/game-files/GameAssets/DATA`"`r`n"
     $good = Join-Path $Work 'good disc'
     foreach ($one in @(@('sys\boot.bin', ('RMCP01' + [char]0 + [char]0)), @('sys\fst.bin', 'list'), @('files\a.szs', 'file'))) { Put (Join-Path $good $one[0]) $one[1] }
     Put (Join-Path $repo 'play\UserData\Config.toml') "[paths]`r`ndvd_root = `"$($us.Replace('\', '/'))/GameAssets/DATA`"`r`n[x]`r`n"
@@ -236,6 +238,7 @@ Part 'the European game from a file' {
     Check ((Get-Text (Join-Path $us 'GameAssets\DATA\sys\boot.bin')).StartsWith('RMCE01') -and (Get-Text (Join-Path $us 'BuildWorkspace\Assets\main.dol')) -eq 'american') '... and WiiCompiled stays as it is'
     Check ((Get-Text (Join-Path $repo 'play\UserData\Config.toml')) -eq "[paths]`r`ndvd_root = `"$($data.Replace('\', '/'))`"`r`n[x]`r`n") 'the installed game finds them' (Get-Text (Join-Path $repo 'play\UserData\Config.toml'))
     Check ((Get-Text (Join-Path $repo 'play-rr\UserData\Config.toml')) -match 'good disc') '... and one with good files of its own keeps those'
+    Check ((Get-Text (Join-Path $repo 'play-if\UserData\Config.toml')) -eq "[paths]`r`ndvd_root = `"$($data.Replace('\', '/'))`"`r`n") '... also one that names a drive that is not there' (Get-Text (Join-Path $repo 'play-if\UserData\Config.toml'))
     Check ($ran.log -notmatch [regex]::Escape('My games')) 'the log does not say in which folder the file is' $ran.log
     $calls = Get-Text (Join-Path $tool 'nodtool.calls')
     Check ($calls -match [regex]::Escape("extract $game $own\new\DATA -q")) 'the tool gets both paths whole' $calls
@@ -245,6 +248,9 @@ Part 'the European game from a file' {
     Check ($found.ok -and !$found.wrong_disc) 'this WiiCompiled is all right now' ($found | ConvertTo-Json)
     $ran = Invoke-Job $repo 'install' @{ wiicompiled = $us; editions = @('base') }
     Check ($ran.code -eq 0) 'and the installation goes on' (Show-Ran $ran)
+    [IO.File]::Delete((Join-Path $repo 'Assets\main.dol'))
+    $state = Get-Event (Invoke-Job $repo 'state') 'state'
+    Check ($state.disc.ok -and (Get-Text (Join-Path $repo 'Assets\main.dol')) -eq 'dol') 'a folder that came here without Assets is still the right game' ($state.disc | ConvertTo-Json)
 
     # Once more, with what an earlier try left; then one that is stopped in the middle.
     Put (Join-Path $own 'new\DATA\half') 'x'; Put (Join-Path $disc 'files\a.szs') 'file two'
@@ -253,6 +259,13 @@ Part 'the European game from a file' {
     [IO.Directory]::Move((Join-Path $own 'GameAssets'), (Join-Path $own 'old')); Put (Join-Path $own 'new\DATA\half') 'x'
     $ran = Invoke-Job $repo 'game-file' @{ clean = $true }
     Check ($ran.code -eq 0 -and (Get-Text (Join-Path $data 'files\a.szs')) -eq 'file two' -and (@(Get-ChildItem -LiteralPath $own -Force) -join ' ') -eq 'GameAssets') 'cleaning up: the earlier files are back, the half ones are gone' (Show-Ran $ran)
+    # One that is newer than this MKW100 as well: the update that helps with that stops at the American game, so this must go first.
+    $newer = Join-Path $Work 'us wii, newer'
+    New-Wii $newer 'RMCE01' '3.6.0' 'american'
+    Get-ChildItem -LiteralPath $tool -Filter 'nodtool*' | Copy-Item -Destination (Join-Path $newer 'Toolkit')
+    Check ((Get-Event (Invoke-Job $repo 'check-folder' @{ kind = 'wiicompiled'; folder = $newer }) 'state').problem -match 'newer') 'a WiiCompiled that is newer than this MKW100 ...'
+    $ran = Invoke-Job $repo 'game-file' @{ game = $game; wiicompiled = $newer }
+    Check ($ran.code -eq 0) '... unpacks the game all the same' (Show-Ran $ran)
     [IO.File]::Delete((Join-Path $tool 'nodtool.exe'))
     Check-Failed (& $take) 'wiicompiled-incomplete' 'get_wiicompiled' 'not complete' 'a WiiCompiled without the tool'
 }
@@ -681,6 +694,9 @@ exit 0
     $ran = & $repair 'saves'
     Check ($ran.code -eq 0 -and (Get-Text $config) -eq "[paths]`r`ndvd_root = `"x`"`r`nnand_root = `"$($nand.Replace('\', '/'))`" # mine`r`n[video]`r`nvsync = false`r`n" -and !(Test-Path -LiteralPath "$env:SystemDrive/not there") -and (Get-Event $ran 'done').note -eq 'It has your saves again.') 'repair: MKW100 was moved, and its settings find the saves again' "$(Get-Text $config)`n$(Show-Ran $ran)"
     $drive = @('Q', 'X', 'Y', 'B' | Where-Object { !(Test-Path -LiteralPath "${_}:\") })[0]
+    Put $config "[paths]`r`ndvd_root = `"${drive}:/game-files/GameAssets/DATA`"`r`nnand_root = `"$($nand.Replace('\', '/'))`"`r`n"; & $ended 'game-files'
+    $ran = & $repair 'game-files'
+    Check ($ran.code -eq 0 -and (Get-Text $config).Contains("dvd_root = `"$($moved.Replace('\', '/'))/GameAssets/DATA`"")) 'repair: the game files were on a drive that is not there now' "$(Get-Text $config)`n$(Show-Ran $ran)"
     Put $config "[paths]`r`ndvd_root = `"x`"`r`nnand_root = `"${drive}:/NAND`"`r`n"; & $ended 'saves'
     Check-Failed (& $repair 'saves') 'saves-drive' 'none' 'drive with your saves is not connected' 'repair: the drive with the saves is not connected'
     Check ((Get-Text $config) -match "${drive}:/NAND") '... and the settings keep it'

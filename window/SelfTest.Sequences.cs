@@ -344,6 +344,7 @@ namespace Mkw100.Window
                 Press("Choose your European game file");
                 Settle();
                 Shows("Your game was not unpacked");
+                ShowsNot("Other WiiCompiled");
                 host.Games.Enqueue(@"D:\right one.iso");
                 Press("Choose your European game file");
                 Settle();
@@ -357,13 +358,46 @@ namespace Mkw100.Window
                 host.Games.Enqueue(@"D:\right one.iso");
                 Press("Choose the WiiCompiled folder");
                 Wait(() => shell.IsAsking, "the question");
-                Shows("Your WiiCompiled has another version of the game", "your WiiCompiled stays as it is");
+                Shows("This WiiCompiled does not have the right game", "your WiiCompiled stays as it is");
                 Press("Choose your European game file");
                 Settle();
                 Same(View.SetUp, shell.View, "page");
                 Must(shell.Work.Log.All.Contains("\"wiicompiled\":\"D:\\\\American"), "options: " + shell.Work.Log.All);
                 Same(@"D:\American\WiiCompiled", shell.Choice.WiiCompiled, "folder");
                 Must(shell.GameFound && shell.GameRight, "both are right now");
+            });
+            Test("a WiiCompiled that can't unpack the game: another folder is chosen, and it goes on with that one", delegate
+            {
+                Open("no-wii foreign-wii");
+                host.Folders.Enqueue(@"D:\broken\WiiCompiled");
+                host.Games.Enqueue(@"D:\right one.iso");
+                Press("Choose the WiiCompiled folder");
+                Wait(() => shell.IsAsking, "the question");
+                Press("Choose your European game file");
+                Settle();
+                Shows("Your game was not unpacked", "Your WiiCompiled is not complete.");
+                host.Folders.Enqueue(@"D:\American\WiiCompiled");
+                host.Games.Enqueue(@"D:\right one.iso");
+                Press("Choose the WiiCompiled folder");
+                Wait(() => shell.IsAsking, "the question");
+                Press("Choose your European game file");
+                Settle();
+                Same(View.SetUp, shell.View, "page");
+                Same(@"D:\American\WiiCompiled", shell.Choice.WiiCompiled, "folder");
+                Must(shell.GameFound && shell.GameRight, "both are right now");
+            });
+            Test("closing the window while the game is unpacked clears the half away first", delegate
+            {
+                Open("wrong-disc hang");
+                host.Games.Enqueue(@"D:\right one.iso");
+                Press("Choose your European game file");
+                int[] ids = Hanging();
+                Must(!shell.MayClose(), "it must ask first");
+                Pump.Once();
+                Press("Stop and close");
+                Wait(() => host.Closed, "the window to close");
+                Must(!ids.Any(IsRunning), "nothing may still run");
+                Must(Directory.GetFiles(scratch, "cleaned.txt", SearchOption.AllDirectories).Length == 1, "the job must have been told to clear up");
             });
             Test("stopping while the game is unpacked clears the half away", delegate
             {

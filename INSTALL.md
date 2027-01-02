@@ -38,6 +38,8 @@ MKW100 only works with the European one. If you also have your European disc as 
 2. Choose the file. Its name ends in .iso, .wbfs, .rvz, .wia, .ciso, .gcm or .gcz. MKW100 looks at it first and says so if it is another version.
 3. Wait a minute or two, then press **Install**. The unpacked game takes 2.5 GB in the folder `game-files` of MKW100. It is only on your PC.
 
+**No such button?** Then your MKW100 is older than 1.3.2. Close its window, double-click **Update-MKW100.cmd** in the MKW100 folder and answer `y`. It gets the new version first. When it then asks for your WiiCompiled folder, or stops because of your disc, close the black window and double-click **MKW100.cmd**: now the button is there.
+
 You want WiiCompiled itself to have the European game as well, or you install [without the window](#without-the-window)? Then WiiCompiled has to be installed once more with it:
 
 1. Open Wheel Wizard, **Settings**, and there the page **Wheel Wizard**. Under "Mario Kart Wii Game File" choose your European (PAL) file.

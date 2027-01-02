@@ -7,6 +7,7 @@
 #       installed      the normal game and Retro Rewind are there, and an older Item Fever
 #       crash  crash:<kind>   the last game had to close (the kinds of runtime/include/crash_text.h)
 #       foreign-wii    a WiiCompiled that is chosen has the American game (a game file with "wrong" in its name is one as well)
+#                      (and with "broken" in its name it can't unpack a game file)
 #       no-wii  half-wii  newer-wii  wrong-disc  no-python  full-disk  saved-race  unknown-version  wrong-folder  no-folder
 #       update         a newer version is out        offline   looking for one fails
 #       fail:<action>  installing and updating fail with this action of the contract; game-broken: and the game with it
@@ -177,6 +178,7 @@ switch ($Job) {
     'game-file' {
         if ($o.PSObject.Properties['clean']) { Add-Content -LiteralPath (Join-Path (Split-Path -Parent $memory) 'cleaned.txt') 'x'; Send @{ event = 'state' }; exit 0 }
         Say "[fake] options: $($o | ConvertTo-Json -Compress -Depth 5)"
+        if ($o.wiicompiled -like '*broken*') { Stop-Job 'wiicompiled-incomplete' 'Your WiiCompiled is not complete.' 'Install WiiCompiled again with Wheel Wizard.' 'get_wiicompiled' }
         if ($o.game -like '*wrong*') { Stop-Job 'wrong-game' 'This file is the American version. MKW100 needs the European one (PAL, RMCP01).' 'Choose the file of your European Mario Kart Wii.' 'choose_game' }
         Invoke-LongJob @('check|Check your game file', 'files|Unpack your game', 'finish|Check what was unpacked') { $known.ownGame = $true; Save-Known }
     }

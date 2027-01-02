@@ -500,6 +500,7 @@ function Find-WiiCompiled($Saved, [string]$Chosen = '') {
 }
 function Get-DiscState([string]$WiiCompiled) {
     $data = Get-GameData $Repo $WiiCompiled
+    try { Copy-OwnPrograms $Repo } catch { Write-Log "Assets: $($_.Exception.Message)" }
     $header = Get-MkwDiscHeader $data
     if ($header -and $header.GameId -cmatch '^RMC[A-Z]' -and $header.GameId -cnotmatch '^RMCP') { return @{ ok = $false; problem = (New-DiscProblem "Another version: the disc is $(Get-MkwVersionName $header.GameId).") } }
     # The build needs only the two program files, but the game stops at its start without these.
@@ -688,6 +689,7 @@ function Test-Ready([string[]]$Ids, $Saved, [string]$WiiCompiled, $Folders, [boo
     $cpu = Get-CpuProblem
     if ($cpu) { Stop-Job (Get-Problem $cpu) }
     if (Test-GameRunning (@('base') + $Ids)) { Stop-Job $CloseGame }
+    Remove-HalfGame
     $space = Get-SpaceProblem $Repo (Get-NeededSpace $Repo)
     if ($space) { Stop-Job (Get-Problem $space) }
     $wii = Find-WiiCompiled $Saved $WiiCompiled
@@ -910,7 +912,8 @@ function Move-Aside([IO.FileInfo]$Damaged) {
 }
 # What the game itself asks of its files at the start (runtime/src/hle/storage/dvd.cpp).
 function Test-GameData([string]$Folder) {
-    if (!$Folder -or !(Test-Path -LiteralPath (Join-Path $Folder 'files') -PathType Container) -or !(Test-Path -LiteralPath (Join-Path $Folder 'sys\fst.bin') -PathType Leaf)) { return $false }
+    # First the folder itself: Join-Path ends with an error when there is no such drive.
+    if (!$Folder -or !(Test-Path -LiteralPath $Folder) -or !(Test-Path -LiteralPath (Join-Path $Folder 'files') -PathType Container) -or !(Test-Path -LiteralPath (Join-Path $Folder 'sys\fst.bin') -PathType Leaf)) { return $false }
     $header = Get-MkwDiscHeader $Folder
     return $null -ne $header -and $header.GameId -cmatch '^RMCP'
 }
@@ -993,7 +996,6 @@ function Start-Install($Asked) {
     Start-Steps ($steps + @(Get-BuildSteps $runs))
     Start-Step 'check'
     Show-Progress 0 'Checking your game files'
-    Remove-HalfGame
     $ready = Test-Ready $ids $saved ([string](Get-Value $Asked 'wiicompiled')) (Get-Value $Asked 'folders') $false
     if ($library) {
         Start-Step 'download'
@@ -1126,7 +1128,7 @@ function Start-CheckFolder($Asked) {
 # are whole and the right ones, so nothing changes when it is stopped; clean = true then removes what it left.
 $GameSize = 2.5GB
 function Remove-HalfGame {
-    $own = Join-Path $Repo $OwnGame
+    $own = Get-OwnGameFolder $Repo
     $old = Join-Path $own 'old'
     if ((Test-Path -LiteralPath $old) -and !(Test-Path -LiteralPath (Join-Path $own 'GameAssets'))) { Wait-FolderFree { [IO.Directory]::Move($old, (Join-Path $own 'GameAssets')) } }
     foreach ($half in @($old, (Join-Path $own 'new'))) { if (Test-Path -LiteralPath $half) { Wait-FolderFree { Remove-Item -LiteralPath $half -Recurse -Force -ErrorAction Stop } } }
@@ -1140,7 +1142,9 @@ function Start-GameFile($Asked) {
     Show-Progress 0 'Checking your game file'
     if (Test-GameRunning @($Editions | ForEach-Object { $_.id })) { Stop-Job $CloseGame }
     $wii = Find-WiiCompiled (Get-Saved) ([string](Get-Value $Asked 'wiicompiled'))
-    if ($wii.problem) { Stop-Job $wii.problem }
+    # Only its tool is needed here. One that is too new or too old for this MKW100 has it as well, and the update that would help
+    # with that asks for the right game first.
+    if ($wii.problem -and $wii.problem.id -notin 'wiicompiled-newer', 'wiicompiled-old') { Stop-Job $wii.problem }
     $tool = Join-Path $wii.path 'Toolkit\nodtool.exe'
     if (!(Test-Path -LiteralPath $tool)) { Write-Log "Missing: $tool"; Stop-Job (New-Problem 'wiicompiled-incomplete' 'Your WiiCompiled is not complete.' $GetWiiCompiled 'get_wiicompiled') }
 
@@ -1164,7 +1168,7 @@ function Start-GameFile($Asked) {
     if ($space) { Stop-Job (Get-Problem $space) }
 
     Start-Step 'files'
-    $own = Join-Path $Repo $OwnGame
+    $own = Get-OwnGameFolder $Repo
     $new = Join-Path $own 'new'
     $data = Join-Path $new 'DATA'
     [IO.Directory]::CreateDirectory($new) | Out-Null
@@ -1205,12 +1209,19 @@ function Start-GameFile($Asked) {
     }
     # The build's own copies of the two program files, then all files at once.
     $assets = Join-Path $Repo 'Assets'
-    [IO.Directory]::CreateDirectory($assets) | Out-Null
-    foreach ($one in @('main.dol', 'StaticR.rel')) { Copy-Item -LiteralPath (Join-Path $programs $one) -Destination $assets -Force }
-    [IO.Directory]::Delete($programs, $true)
     $place = Join-Path $own 'GameAssets'
-    if (Test-Path -LiteralPath $place) { Wait-FolderFree { [IO.Directory]::Move($place, (Join-Path $own 'old')) } }
-    Wait-FolderFree { [IO.Directory]::Move($new, $place) }
+    try {
+        [IO.Directory]::CreateDirectory($assets) | Out-Null
+        foreach ($one in @('main.dol', 'StaticR.rel')) { Copy-Item -LiteralPath (Join-Path $programs $one) -Destination $assets -Force }
+        Wait-FolderFree { Remove-Item -LiteralPath $programs -Recurse -Force -ErrorAction Stop }
+        if (Test-Path -LiteralPath $place) { Wait-FolderFree { [IO.Directory]::Move($place, (Join-Path $own 'old')) } }
+        Wait-FolderFree { [IO.Directory]::Move($new, $place) }
+    } catch {
+        # Another program holds a file, or the drive is full. The files of before get their place back.
+        $reason = $_
+        try { Remove-HalfGame } catch { Write-Log "Left in $own : $($_.Exception.Message)" }
+        throw $reason
+    }
     Remove-HalfGame
     # An installed game that still looks for its files in the other version's.
     $data = Get-OwnGame $Repo

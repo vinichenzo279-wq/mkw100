@@ -65,7 +65,7 @@ namespace Mkw100.Window
             }
             what.Children.Clear();
             what.Children.Add(Ui.Row(Mark.None, failure.Title, failure.Hint));
-            string foot = failure.Action + "|" + failure.GameOk + "|" + installed + "|" + (Shell.CanGoBack ?? "") + "|" + string.Join(" ", Shell.UpdateRest);
+            string foot = failure.Id + "|" + failure.Action + "|" + failure.GameOk + "|" + installed + "|" + (Shell.CanGoBack ?? "") + "|" + string.Join(" ", Shell.UpdateRest);
             if (foot != shownFoot) { shownFoot = foot; BuildFoot(failure); }
             Ui.Write(copied, Shell.ReportNote);
             copied.Visibility = string.IsNullOrEmpty(Shell.ReportNote) ? Visibility.Collapsed : Visibility.Visible;

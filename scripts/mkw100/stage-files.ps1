@@ -82,9 +82,10 @@ function Get-TypedPath([string]$Path) {
 
 # The game files: the ones that the button "Choose your European game file" of the window unpacked into this folder, or else
 # WiiCompiled's. With files of its own here, WiiCompiled may have been installed with any version of the game.
-$OwnGame = 'game-files'
+# (Functions and no variables: the scripts that use this file have names of their own.)
+function Get-OwnGameFolder([string]$Repo) { return Join-Path $Repo 'game-files' }
 function Get-OwnGame([string]$Repo) {
-    $data = Join-Path $Repo "$OwnGame\GameAssets\DATA"
+    $data = Join-Path (Get-OwnGameFolder $Repo) 'GameAssets\DATA'
     if (Test-Path -LiteralPath (Join-Path $data 'sys\fst.bin')) { return $data }
     return ''
 }
@@ -92,6 +93,17 @@ function Get-GameData([string]$Repo, [string]$InstallRoot) {
     $own = Get-OwnGame $Repo
     if ($own) { return $own }
     return Join-Path $InstallRoot 'GameAssets\DATA'
+}
+# The build takes the two programs of the game from Assets\. Where they are missing, they come from the files unpacked here.
+function Copy-OwnPrograms([string]$Repo) {
+    $data = Get-OwnGame $Repo
+    if (!$data) { return }
+    foreach ($file in @('sys\main.dol', 'files\rel\StaticR.rel')) {
+        $copy = Join-Path $Repo "Assets\$(Split-Path -Leaf $file)"
+        if ((Test-Path -LiteralPath $copy) -or !(Test-Path -LiteralPath (Join-Path $data $file))) { continue }
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $copy)) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $data $file) -Destination $copy
+    }
 }
 
 # The Retro Rewind folder the WiiCompiled installer recorded, if any.
