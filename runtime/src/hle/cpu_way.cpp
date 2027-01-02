@@ -16,6 +16,8 @@
 //  - one that has stood at a wall for kGiveUp seconds goes back with Lakitu, as after a fall;
 //  - one that is about to leave the road (no floor where it is in kSoon frames) drives to the middle of the route, not to its own
 //    side of it. Pushes and jumps stay: it only steers.
+// After the finish (any size, offline GP and VS) the game drives the player's kart on. See DriveOn.
+//
 // MKW100_TEST_DRIVERS=1 counts falls and the seconds spent standing, by route point, with the option on or off ([drivers] in the log
 // every 30 seconds of the race and a table of the worst points).
 
@@ -158,10 +160,10 @@ float ToLine(const StartGrid::Place& at) {
     return line;
 }
 
-// The point to drive to from `at` instead of `target`: the next one ahead with a free way, else the nearest behind. -1: none.
-int32_t Reachable(CpuContext* ctx, const StartGrid::Place& at, uint32_t target) {
+// The point to drive to from `at`: the next one ahead with a free way, else the nearest behind. -1: none.
+int32_t Reachable(CpuContext* ctx, const StartGrid::Place& at) {
     const float here = ToLine(at);
-    if (here >= kNoWay || g_points[target].toLine >= kNoWay || Further(g_points[target].toLine, here) > 0.3f * g_lap) return -1;
+    if (here >= kNoWay) return -1;
     std::vector<std::pair<float, uint32_t>> points;
     for (uint32_t i = 0; i < g_points.size(); ++i) {
         const Point& p = g_points[i];
@@ -176,6 +178,13 @@ int32_t Reachable(CpuContext* ctx, const StartGrid::Place& at, uint32_t target) 
         if (StartGrid::WayFree(ctx, at, g_points[points[k].second].at)) return int32_t(points[k].second);
     }
     return -1;
+}
+
+// The same instead of `target`; none for a racer who is far past it.
+int32_t Reachable(CpuContext* ctx, const StartGrid::Place& at, uint32_t target) {
+    const float here = ToLine(at);
+    if (here >= kNoWay || g_points[target].toLine >= kNoWay || Further(g_points[target].toLine, here) > 0.3f * g_lap) return -1;
+    return Reachable(ctx, at);
 }
 
 struct Kart { uint32_t state = 0, physics = 0, collision = 0, tracker = 0, controller = 0; };
@@ -202,6 +211,99 @@ StartGrid::Place PlaceOf(const Kart& k) {
     return {Memory::ReadFloat32(k.physics + 0x68), Memory::ReadFloat32(k.physics + 0x6C), Memory::ReadFloat32(k.physics + 0x70)};
 }
 constexpr uint32_t kOnFloor = 0x40000, kWithLakitu = 0x10;  // Kart::State +4
+
+void SetPoint(CpuContext* ctx, uint32_t controller, uint32_t point) {
+    const CpuContext saved = *ctx;
+    ctx->gpr[1] -= 0x40;
+    ctx->gpr[3] = controller;
+    ctx->gpr[4] = ctx->gpr[1] + 0x10;
+    Memory::Write8(ctx->gpr[4] + 0x28, uint8_t(point));
+    InvokeIndirectCpu(kSetPoint, ctx);
+    *ctx = saved;
+}
+void ToLakitu(CpuContext* ctx, uint32_t collision) {
+    const CpuContext saved = *ctx;
+    ctx->gpr[1] -= 0x40;
+    ctx->gpr[3] = collision;
+    ctx->gpr[4] = ctx->gpr[5] = ctx->gpr[6] = ctx->gpr[7] = 0;
+    InvokeIndirectCpu(kLeaveCourse, ctx);
+    *ctx = saved;
+}
+
+// After the finish the game drives the player's kart on (AI::Player::UpdatePostRaceDriving, 0x80732DE0), along the computer racers' route.
+// The kart's place on that route has stood at point 0, right behind the start line, for the whole race. That is the next point for
+// whoever drives over the line. But a race also ends for a player who is still on the road, when everybody else is in or some time after
+// the winner, and then the kart went straight for the start line and stood at the first wall in between, for good: with 12 racers on
+// Peach Beach it moved 41 units in 30 seconds (the user, 02.01.2027: on nearly every track, in races of any size). So it gets the next
+// point ahead that it can drive to. If it stands at a wall later on, it gets another one, and after that Lakitu helps.
+// The race is over for everybody in the first case, so no result changes. MKW100_TEST_DRIVE_ON=0 leaves it to the game.
+constexpr uint32_t kMostPlayers = 4;
+struct After { bool over = false; float x = 0, z = 0; uint32_t slow = 0; };
+std::array<After, kMostPlayers> g_after{};
+uint32_t g_afterRace = 0;
+MKW_SAVE_STATE(g_after, g_afterRace);
+
+void DriveOn(CpuContext* ctx, uint32_t raceinfo) {
+    static const bool off = [] { const char* t = std::getenv("MKW100_TEST_DRIVE_ON"); return t && t[0] == '0'; }();
+    const uint32_t stage = Memory::Read32(raceinfo + 0x28);
+    if (stage < 2) { g_after = {}; g_afterRace = 0; return; }
+    const uint32_t racedata = Memory::Read32(kRacedata), players = Memory::Read32(raceinfo + 0xC);
+    if (off || Netplay::Active() || !Ram(racedata) || !Ram(players) || Memory::Read32(racedata + 0x20 + 0xB50) > 1) return;
+    const uint32_t racers = WideBytes::Read(racedata + 0x24), frame = Memory::Read32(raceinfo + 0x20);
+    std::optional<KartScratch::Kept> kept;  // the game does not ask about these ways
+    for (uint32_t i = 0; i < std::min(racers, kMostPlayers); ++i) {
+        const uint32_t player = Memory::Read32(players + 4 * i);
+        After& after = g_after[i];
+        if (!Ram(player) || (Memory::Read32(player + 0x38) & 2) == 0) continue;
+        if (Memory::Read32(PlayerSlots::PlayerAddress(racedata, racedata + 0x20, i) + 0x10) != 0 || Knockout::Out(i)) continue;  // 0: a player here
+        const bool first = !after.over;
+        if (!first && frame % kEvery != 0) continue;
+        const uint32_t ai = Memory::Read32(kAiManager), manager = Memory::Read32(kKartManager);
+        const uint32_t holder = Ram(ai) ? Memory::Read32(ai + 0x88) : 0, karts = Ram(manager) ? Memory::Read32(manager + 0x20) : 0;
+        if (!Ram(holder) || Memory::Read32(holder + 0x34) != racers || !Ram(karts)) return;
+        const Kart k = KartOf(karts, holder, i);
+        if (k.state == 0 || k.tracker == 0) continue;
+        if (g_afterRace != raceinfo) {
+            if (!LoadPoints()) { g_points.clear(); return; }
+            g_afterRace = raceinfo;
+        }
+        const StartGrid::Place at = PlaceOf(k);
+        const uint32_t flags = Memory::Read32(k.state + 4), point = Memory::Read8(k.tracker + 0xA);
+        const bool drives = (flags & kOnFloor) != 0 && (flags & kWithLakitu) == 0 && (Memory::Read32(k.state + 0xC) & 0x08002000) == 0;
+        if (point >= g_points.size()) continue;
+        if (!first) {
+            after.slow = std::hypot(at.x - after.x, at.z - after.z) < kSlow ? after.slow + 1 : 0;
+            after.x = at.x;
+            after.z = at.z;
+            if (after.slow < 2 || !drives) continue;
+        }
+        if (!kept) kept.emplace();
+        int32_t other = -1;
+        if (first) {
+            after = {true, at.x, at.z, 0};
+            const float here = ToLine(at), further = here >= kNoWay || g_points[point].toLine >= kNoWay ? kNoWay : Further(here, g_points[point].toLine);
+            if (further > -3000.0f && further < 12000.0f && StartGrid::WayFree(ctx, at, g_points[point].at)) continue;  // over the line, as usual
+            other = Reachable(ctx, at);
+            if (other < 0) {  // in the air, or off the road: the closest one
+                float best = kNoWay;
+                for (uint32_t p = 0; p < g_points.size(); ++p) {
+                    const StartGrid::Place& to = g_points[p].at;
+                    const float away = Flat(to, at) + std::fabs(to.y - at.y);
+                    if (g_points[p].usable && away < best) { best = away; other = int32_t(p); }
+                }
+            }
+        } else if (after.slow >= kGiveUp && after.slow % kGiveUp == 0) {
+            RT_LOGF("cpu-way", "frame %u: your kart still stands at (%.0f, %.0f, %.0f) after the finish: Lakitu helps\n", frame, at.x, at.y, at.z);
+            if (Ram(k.collision)) ToLakitu(ctx, k.collision);
+            continue;
+        } else if (after.slow % 2 == 0) {
+            other = Reachable(ctx, at);
+        }
+        if (other < 0 || uint32_t(other) == point) continue;
+        SetPoint(ctx, k.controller, uint32_t(other));
+        RT_LOGF("cpu-way", "frame %u: player %u's race is over at (%.0f, %.0f, %.0f): from route point %u to %d\n", frame, i + 1, at.x, at.y, at.z, point, other);
+    }
+}
 
 // Tests: falls and standing, by the route point ahead.
 struct Count { uint32_t falls = 0, stood = 0; };
@@ -381,6 +483,7 @@ void RaceFrame(CpuContext* ctx, uint32_t raceinfo) {
     static const bool none = [] { const char* t = std::getenv("MKW100_TEST_CPU_WAY"); return t && t[0] == 'n'; }();
     static const bool counts = std::getenv("MKW100_TEST_DRIVERS") != nullptr;
     if (Memory::Read32(raceinfo + 0x28) != 2) cw::g_ownStuck.reset();  // from an earlier race
+    cw::DriveOn(ctx, raceinfo);
     const bool careful = LocalVs::CarefulCpus() && !Netplay::Active();
     if ((!WideBytes::Enabled() || none) && !careful && !counts) return;
     if (Memory::Read32(raceinfo + 0x28) != 2) { cw::g_raceinfo = 0; return; }
@@ -437,12 +540,7 @@ void RaceFrame(CpuContext* ctx, uint32_t raceinfo) {
         ++cw::g_behindWall;
         if (off) continue;
         if (careful && !(i == 0 && BootRace::CpuDriven()) && ++racer.wall >= 2 && racer.slow >= cw::kGiveUp && frame > 600 && cw::Ram(k.collision) && cw::IsCpu(racedata, i)) {
-            const CpuContext saved = *ctx;
-            ctx->gpr[1] -= 0x40;
-            ctx->gpr[3] = k.collision;
-            ctx->gpr[4] = ctx->gpr[5] = ctx->gpr[6] = ctx->gpr[7] = 0;
-            InvokeIndirectCpu(cw::kLeaveCourse, ctx);
-            *ctx = saved;
+            cw::ToLakitu(ctx, k.collision);
             racer = {};
             ++cw::g_backs;
             continue;
@@ -451,13 +549,7 @@ void RaceFrame(CpuContext* ctx, uint32_t raceinfo) {
         const int32_t other = cw::Reachable(ctx, at, point);
         if (other < 0 || uint32_t(other) == point) continue;
         ++cw::g_given;
-        const CpuContext saved = *ctx;
-        ctx->gpr[1] -= 0x40;
-        ctx->gpr[3] = controller;
-        ctx->gpr[4] = ctx->gpr[1] + 0x10;
-        Memory::Write8(ctx->gpr[4] + 0x28, uint8_t(other));
-        InvokeIndirectCpu(cw::kSetPoint, ctx);
-        *ctx = saved;
+        cw::SetPoint(ctx, controller, uint32_t(other));
         if (cw::g_given <= 12) {
             RT_LOGF("cpu-way", "frame %u: racer %u at (%.0f, %.0f, %.0f) headed for route point %u behind a wall, now for %d\n", frame, i, at.x, at.y, at.z, point, other);
         }
