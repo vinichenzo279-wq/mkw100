@@ -178,7 +178,16 @@ Installed. Run Play-MKW100.cmd. Settings and saves are kept on updates.
 
 ## Your own Mii
 
-Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-Mii.cmd**. Pick your Mii and click **Use this Mii**. It lists the Miis Dolphin has on this PC, and opens Wii Mii files (`.mii`, `.miigx`, `.mae`, `.rsd`, `RFL_DB.dat`). Then choose it in the game: licence settings, Change Mii. Dolphin's and WheelWizard's files are only read. Miis from a 3DS, Wii U or Switch don't work.
+Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-Mii.cmd**. Pick your Mii and click **Use this Mii**. Then choose it in the game: licence settings, Change Mii.
+
+The list has the Miis of Dolphin and WheelWizard on this PC. **Open Mii files** adds Wii Mii files (`.mii`, `.miigx`, `.mae`, `.rsd`, `RFL_DB.dat`), and **Open a folder** all Mii files of a folder. For a portable Dolphin choose the folder that `Dolphin.exe` is in. Miis that the game can't use are named below the list, each with the reason. Two Miis with the same ID are one for the game: the one copied last replaces the other.
+
+**Copy all of them** takes the whole list at once:
+
+- **For the computer racers**: into `UserData\Miis` of the normal game, up to 2,000. Then press F10 in the game: Racers, Computer racers as Miis.
+- **For me, into the game**: to the Miis you can choose from in the licence settings. The game has room for 100. Close the game first.
+
+It says how many were copied, how many were there already and how many did not fit. Dolphin's and WheelWizard's files are only read, and the game's list as it was before stays beside the new one as `RFL_DB.dat.bak`. Miis from a 3DS, Wii U or Switch don't work.
 
 ## If something goes wrong
 
