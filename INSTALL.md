@@ -247,7 +247,7 @@ curl -fsSL "https://github.com/encounter/nod/releases/download/v2.0.0-alpha.12/n
 chmod +x nodtool
 ```
 
-**4. Build.** Put the path of your disc image after `--game`:
+**4. Build.** Put the path of your disc image after `--game`. It may also be a .wbfs file:
 
 ```bash
 Launcher/local-build-macos.command --output-dir build-macos/Products --game /path/to/RMCP01.iso --nodtool ./nodtool

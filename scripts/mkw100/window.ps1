@@ -1396,7 +1396,7 @@ function Start-Report {
     if ($mods.Count -gt 0) { $lines += "Mods on this PC: $($mods -join '; ')" }
     try { $lines += "PC: $(Get-PcLine)" } catch { $lines += 'PC: unknown' }
     $lines += "Free space: $($state.disk.free_gb) GB; processor $(if ($state.cpu_ok) { 'good enough' } else { 'without AVX2' }); Smart App Control $(if ($state.smart_app_control) { 'on' } else { 'off' })"
-    $lines += "WiiCompiled: $(if ($state.wiicompiled.found) { 'found' } else { 'not found' })$(if ($state.wiicompiled.problem) { ". $($state.wiicompiled.problem)" }); disc: $(if ($state.disc.ok) { 'right' } elseif ($state.disc.problem) { $state.disc.problem } else { 'not checked' })"
+    $lines += "WiiCompiled: $(if ($state.wiicompiled.found) { 'found' } else { 'not found' })$(if ($state.wiicompiled.problem) { ". $($state.wiicompiled.problem)" }); disc: $(if ($state.disc.own) { 'unpacked by MKW100, ' })$(if ($state.disc.ok) { 'right' } elseif ($state.disc.problem) { $state.disc.problem } else { 'not checked' })"
     $lines += "Programs: git $(if ($state.tools.git.ok) { 'yes' } else { 'no' }), .NET SDK $(if ($state.tools.dotnet.version) { $state.tools.dotnet.version } else { 'no' }), Python $(if ($state.tools.python.ok) { 'yes' } else { 'no' }), winget $(if ($state.tools.winget.ok) { 'yes' } else { 'no' })"
     $parts = New-Object 'Collections.Generic.List[string]'
     $run = Get-LastRun; $crashed = Get-LastRun -Crashed
