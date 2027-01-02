@@ -1009,14 +1009,19 @@ void WriteCrashSummary(std::string_view category, std::string_view details) {
 #if defined(_WIN32)
 namespace {
 
-// What opens the MKW100 window of this folder (window/Program.cs) and has it copy the report: the program when the window was made
-// before, else MKW100.cmd, which makes it. Empty when the game does not lie in an MKW100 folder.
+// What opens the MKW100 window of this folder (window/Program.cs) and has it copy the report: MKW100.cmd, which first makes the window of
+// this version if that is not there yet (after Update-MKW100.cmd there is only the old version's, which knows nothing of this). Without
+// that file the newest window there is. Empty when the game does not lie in an MKW100 folder.
 std::wstring ReportCommand() {
     std::wstring self(32768, L'\0');
     self.resize(::GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
     const std::filesystem::path folder = std::filesystem::path(self).parent_path().parent_path();
     std::error_code error;
-    std::filesystem::path program;
+    std::filesystem::path program = folder / L"MKW100.cmd";
+    if (std::filesystem::exists(program, error) && std::filesystem::exists(folder / L"scripts" / L"mkw100" / L"build-window.ps1", error)) {
+        return L"cmd.exe /d /s /c \"\"" + program.wstring() + L"\" --report\"";
+    }
+    program.clear();
     std::filesystem::file_time_type newest{};
     for (std::filesystem::directory_iterator it(folder / L"build-window", error), end; !error && it != end; it.increment(error)) {
         const std::filesystem::path one = it->path() / L"MKW100.exe";
@@ -1024,10 +1029,7 @@ std::wstring ReportCommand() {
         const auto made = std::filesystem::last_write_time(one, missing);
         if (!missing && (program.empty() || made > newest)) { program = one; newest = made; }
     }
-    if (!program.empty()) return L"\"" + program.wstring() + L"\" --report";
-    program = folder / L"MKW100.cmd";
-    if (!std::filesystem::exists(program, error) || !std::filesystem::exists(folder / L"scripts" / L"mkw100" / L"build-window.ps1", error)) return {};
-    return L"cmd.exe /d /s /c \"\"" + program.wstring() + L"\" --report\"";
+    return program.empty() ? std::wstring() : L"\"" + program.wstring() + L"\" --report";
 }
 
 void OpenReport(std::wstring command) {

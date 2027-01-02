@@ -12,6 +12,7 @@ careful_cpus = true
 very_hard_boost = 60
 impossible_boost = 120
 impossible_catch_up = 30
+loose_blocks = 200
 lap_ko_per_lap = 7
 several_cores = false
 diverse_roster = false

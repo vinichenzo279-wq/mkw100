@@ -26,6 +26,7 @@
 #include "guest_abi/wide_bytes.h"
 #include "guest_function_imports.h"
 #include "hle/knockout.h"
+#include "hle/item_own_limits.h"
 #include "hle/landing_items.h"
 #include "hle/netplay.h"
 #include "hle/race_moments.h"
@@ -521,7 +522,7 @@ void Chaos::RacerFrame(CpuContext* ctx, uint32_t player) {
             g_chaosShellsDue += double(g_chaos[kBlueShells]) / 3600.0;
             while (g_chaosShellsDue >= 1) {
                 g_chaosShellsDue -= 1;
-                if (!ChaosBlueShell(ctx, manager, raceinfo)) break;
+                if (ItemOwnLimits::Of(5) == 0 || !ChaosBlueShell(ctx, manager, raceinfo)) break;  // none at all, if the player wants none
             }
         }
         if (ChaosIs(kRain)) {
@@ -548,7 +549,8 @@ void Chaos::RacerFrame(CpuContext* ctx, uint32_t player) {
             uint32_t pick = (racer + 1) * 2654435761u ^ ((since - turn) / period) * 0x9E3779B1u;
             pick = (pick ^ (pick >> 15)) * 0x85EBCA6Bu;
             const uint32_t players = Memory::Read32(raceinfo + 0xC), state = Memory::IsObjectRam(players) ? Memory::Read32(players + 4 * racer) : 0;
-            if ((pick >> 16) % 100 < uint32_t(g_chaos[kBombsRacers]) && Memory::IsObjectRam(state) && (Memory::Read32(state + 0x38) & 2) == 0 && !Knockout::Out(racer) &&
+            const int most = ItemOwnLimits::Of(9);  // the player's own limit, -1 without one: no more in a wave than can be on the road
+            if ((pick >> 16) % 100 < uint32_t(g_chaos[kBombsRacers]) && (most < 0 || g_chaosBombs < uint32_t(most)) && Memory::IsObjectRam(state) && (Memory::Read32(state + 0x38) & 2) == 0 && !Knockout::Out(racer) &&
                 Memory::Read32(player + 0x58) == 0 && Memory::Read32(player + 0x8C) == kChaosNoItem) {
                 const CpuContext saved = *ctx;
                 ChaosCall(ctx, kChaosSetItem, player + 0x88, kChaosBobomb);

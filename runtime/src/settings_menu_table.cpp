@@ -43,10 +43,10 @@ const std::vector<SettingsMenu::Row>& SettingsMenu::Table() {
          .format = "+%d", .words = "cpu difficulty"},
         {.group = Race, .advanced = true, .key = "local_vs.impossible_catch_up", .kind = Slider, .label = "Impossible catch-up",
          .help = "Impossible racers behind you get up to this much more speed, the farther back the more. Nobody in front of you gets any. With several players: behind the "
-                 "best of you. Counts at once.",
+                 "best of you. Hardly any effect in 200cc, where they are as fast as a kart can be already. Counts at once.",
          .format = "+%d", .least = "Off", .words = "cpu difficulty rubber band rubberbanding"},
         {.group = Race, .advanced = true, .key = "local_vs.loose_blocks", .kind = Slider, .label = "Ghost Valley 2: loose blocks",
-         .help = "The blocks at the edges of SNES Ghost Valley 2. In a big race they are knocked off at once anyway, and without them it runs faster. Offline, from the next race.",
+         .help = "The blocks at the edges of SNES Ghost Valley 2. In a big race most of them are knocked off in the first seconds, and without them those seconds run faster. Offline, from the next race.",
          .format = "Up to %d racers", .most = "Always", .step = 50, .logarithmic = true, .words = "sgv2 snes fps performance track"},
         {.group = Race, .advanced = true, .key = "local_vs.several_cores", .label = "Use several CPU cores for the karts",
          .help = "Offline, with more than 12 racers. Faster on nearly every PC.", .words = "threads performance fps"},

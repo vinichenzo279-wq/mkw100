@@ -208,8 +208,10 @@ std::string FileName(const fs::path& path) {
     return std::string(text.begin(), text.end());
 }
 
-void Skip(Pool& pool, const std::string& file, const std::string& why) {
+// `name`: the Mii's. Not for the log, which players put on the web: many a Mii has the name of somebody in the family.
+void Skip(Pool& pool, std::string file, const std::string& why, const std::string& name = {}) {
     if (++pool.skipped <= 50) RT_LOGF("mii-racers", "skipped %s: %s\n", file.c_str(), why.c_str());
+    if (!name.empty()) file += " " + name;
     if (pool.skipped > kReasonsShown) return;
     size_t size = std::min<size_t>(file.size(), 36);
     while (size > 0 && size < file.size() && (uint8_t(file[size]) & 0xC0) == 0x80) --size;  // not in the middle of a UTF-8 letter
@@ -241,15 +243,15 @@ std::vector<uint8_t> ReadFile(const fs::path& path, uintmax_t size) {
 }
 
 // Adds a Mii of 74 raw bytes when it is sound and not in the pool yet. False: it was skipped.
-bool Add(Pool& pool, std::set<StoreData>& seen, const uint8_t* raw, const std::string& file) {
+bool Add(Pool& pool, std::set<StoreData>& seen, const uint8_t* raw, const std::string& file, const std::string& name = {}) {
     if (const char* problem = Problem(raw)) {
-        Skip(pool, file, std::string("not a valid Wii Mii (") + problem + ")");
+        Skip(pool, file, std::string("not a valid Wii Mii (") + problem + ")", name);
         return false;
     }
     const StoreData store = WithChecksum(raw);
     if (seen.count(store) != 0) return true;
     if (pool.miis.size() >= kMaxPool) {
-        Skip(pool, file, "no more than " + std::to_string(kMaxPool) + " Miis are read");
+        Skip(pool, file, "no more than " + std::to_string(kMaxPool) + " Miis are read", name);
         return false;
     }
     seen.insert(store);
@@ -300,8 +302,7 @@ void ReadPool() {
             const uint8_t* raw = data.data() + 4 + i * kRawSize;
             // An empty place has no ID and no name; a Mii that only lacks its ID is skipped with that reason.
             if (std::all_of(raw + 0x18, raw + 0x1C, [](uint8_t b) { return b == 0; }) && U16(raw, 0x02) == 0) continue;
-            const std::string name = Name(raw);
-            found += Add(pool, seen, raw, file + " Mii " + std::to_string(i + 1) + (name.empty() ? "" : " " + name));
+            found += Add(pool, seen, raw, file + " Mii " + std::to_string(i + 1), Name(raw));
         }
         RT_LOGF("mii-racers", "%s: %u Miis\n", file.c_str(), found);
     }

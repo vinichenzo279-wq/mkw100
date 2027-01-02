@@ -517,7 +517,7 @@ Part 'report and open' {
     $log = Join-Path $repo 'play\UserData\Logs\2027-01-01_12-00-00'
     Put (Join-Path $repo 'play\UserData\online-server.txt') 'my.secret-host.example:7777'
     $words = @(1..4000 | ForEach-Object { 'the game says ' + ([string]$_ -replace '0', 'a' -replace '1', 'b' -replace '2', 'c' -replace '3', 'd' -replace '4', 'e' -replace '5', 'f' -replace '6', 'g' -replace '7', 'h' -replace '8', 'i' -replace '9', 'j') })
-    Put (Join-Path $log 'console.log') ((@('the first line') + $words + @(1..900 | ForEach-Object { "left out ${_}000 so far" }) -join "`n") + "`n[race] 12 racers, Moo Moo Meadows, VS race, offline`n[race] 1000 racers, Luigi Circuit, VS race, offline`nC:\Users\$env:USERNAME\Games and somebody@mail.example`nconnect to my.secret-host.example and 203.0.113.7:7777`nmain.cpp:120: std::vector at 12:30:15`nthe last line $Accent")
+    Put (Join-Path $log 'console.log') ((@('the first line') + $words[0..1999] + '[riivolution] overlay root (test): the mod' + $words[2000..3999] + @(1..900 | ForEach-Object { "left out ${_}000 so far" }) -join "`n") + "`n[race] 12 racers, Moo Moo Meadows, VS race, offline`n[race] 1000 racers, Luigi Circuit, VS race, offline`nC:\Users\$env:USERNAME\Games and somebody@mail.example`nconnect to my.secret-host.example and 203.0.113.7:7777`nmain.cpp:120: std::vector at 12:30:15`nthe last line $Accent")
     Put (Join-Path $log 'crash_summary.json') '{ "reason": "made up" }'
     Put (Join-Path $repo 'build-logs\build_failure.txt') 'BUILD_FAILED: an old one'
     # Its folders are on a drive that is not connected: that stopped the whole window in 1.3.0.
@@ -530,6 +530,7 @@ Part 'report and open' {
     Check ($report.text -match 'main\.cpp:120: std::vector at 12:30:15') '... and code and times are left alone'
     Check ($report.text -match '--- Settings of play now ---\s+local_vs: players = 10000, cpu_miis = "all"\s+save_states: folder = \(a folder\), autosave_minutes = 5' -and $report.text -notmatch 'secret') '... and the settings, without folders and names'
     Check ($report.text -match 'the first line\s' -and $report.text -match 'left out 1000 so far\s+\[898 more like these\]\s+left out 900000 so far') '... and how the log begins; lines that repeat are counted'
+    Check ($report.text -match '\[\.\.\.\]\s+\[riivolution\] overlay root \(test\): the mod\s+\[\.\.\.\]') '... and which mod folders the game found'
     Check ((Get-Text $report.file) -eq $report.text) '... and is in the file'
     Check ($report.text -match '^.*MKW100 report of .*\r\nLast race: 1000 racers, Luigi Circuit, VS race, offline\r\nVersion: ') '... and the race is in its second line'
     Put (Join-Path $log 'crash_summary.json') '{ "reason": "made up", "race": "10000 racers, Coconut Mall, VS race, offline; 12 seconds into the race" }'
@@ -537,9 +538,10 @@ Part 'report and open' {
     Put (Join-Path $log 'crash_summary.json') '{ "reason": "made up" }'
     # Played on after the crash: a newer run of another version, in which all was well.
     (Get-Item -LiteralPath $log).LastWriteTime = (Get-Date).AddHours(-5)
-    Put (Join-Path $repo 'play-rr\UserData\Logs\2027-01-01_18-00-00\console.log') 'a good evening'
+    Put (Join-Path $repo 'play-rr\UserData\Logs\2027-01-01_18-00-00\console.log') "a good evening`n[race] 24 racers, Moo Moo Meadows, VS race, offline"
     $later = (Get-Event (Invoke-Job $repo 'report') 'state').text
     Check ($later -match '--- Crash of the game, play of .* ---\s+\{ "reason": "made up" \}' -and $later -match '--- Log of that crash, play of ' -and $later -match "the last line $Accent" -and $later -match "newest log, play-rr of .* ---\s+a good evening") 'the report still has a crash from before the newest start'
+    Check ($later -match '^.*MKW100 report of .*\r\nLast race: 24 racers, Moo Moo Meadows, VS race, offline\r\nBefore that, \d{4}-\d\d-\d\d \d\d:\d\d: Last race: 1000 racers, Luigi Circuit, VS race, offline\r\nVersion: ') '... and the newest race comes first'
     $open = { param($What, $Edition) Get-Event (Invoke-Job $repo 'open' @{ what = $What; edition = $Edition }) 'state' }
     Check ((& $open 'folder' 'base').path -eq (Join-Path $repo 'play') -and (& $open 'logs' 'base').path -eq (Join-Path $repo 'play\UserData\Logs')) 'open: folder and logs'
     $none = & $open 'recordings' 'base'

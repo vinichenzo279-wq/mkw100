@@ -1097,6 +1097,7 @@ void PrepareRace(uint32_t rd) {
         const char* cc = std::getenv("MKW100_TEST_MENU_CC");
         const uint32_t engineClass = cc ? std::min<uint32_t>(uint32_t(std::atoi(cc)), 2) : 2;
         Memory::Write32(menu+0xB4C, engineClass);
+        if (Memory::Read32(menu+0xB50) == 0) Memory::Write32(menu+0xB5C, engineClass);  // as the Grand Prix' class page does
     }
     // The CPU row reads, by the game's stored option (vs_racers_option.cpp relabels the buttons):
     //   1P (3 buttons, 0-2):    Hard, Very Hard, Impossible
@@ -1114,12 +1115,17 @@ void PrepareRace(uint32_t rd) {
     // course intro, or whenever the value is not the one written here (the rules page set it).
     static uint32_t written = ~0u;
     static uint32_t keptShown = 1;
+    // A Grand Prix has no rules page: its class page writes the original's computer racers there (0x808AD180: 50cc Easy, 100cc Normal,
+    // 150cc and Mirror Hard). Read as the row, 100cc was Very Hard and 150cc Impossible (1.1.0 to 1.3.2).
+    static uint32_t keptClass = 2;
+    const bool grandPrix = Memory::Read32(menu+0xB50) == 0;
     const bool fresh = cpuOption != written || (Memory::Read8(menu+0xB6C) == 0 && Memory::Read32(menu+0xB54) == 5);
-    if (fresh) keptShown = humans<=1 ? std::min<uint32_t>(cpuOption, 2) + 1 : std::min<uint32_t>(cpuOption, 3);
+    if (fresh && grandPrix) keptClass = std::min<uint32_t>(cpuOption, 2);
+    else if (fresh) keptShown = humans<=1 ? std::min<uint32_t>(cpuOption, 2) + 1 : std::min<uint32_t>(cpuOption, 3);
     // shown: 0 Normal, 1 Hard, 2 Very Hard, 3 Impossible
     const uint32_t shown = keptShown;
-    cpuTier = shown >= 2 ? int(shown) - 1 : 0;
-    uint32_t engine = shown == 0 ? 1u : 2u;  // the game's value: 0 Easy, 1 Normal, 2 Hard
+    cpuTier = !grandPrix && shown >= 2 ? int(shown) - 1 : 0;
+    uint32_t engine = grandPrix ? keptClass : shown == 0 ? 1u : 2u;  // the game's value: 0 Easy, 1 Normal, 2 Hard
     // F10 "CPU difficulty" overrides the row: 1 Easy, 2 Normal, 3 Hard, 4 Very Hard, 5 Impossible.
     if (const int f10 = cpuDifficulty.load(); f10 > 0) {
         engine = uint32_t(std::min(f10 - 1, 2));

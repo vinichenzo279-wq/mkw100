@@ -34,6 +34,7 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 | Advanced | Very Hard speed | `[local_vs] very_hard_boost` | Local VS | next race |
 | Advanced | Impossible speed | `[local_vs] impossible_boost` | Local VS | next race |
 | Advanced | Impossible catch-up | `[local_vs] impossible_catch_up` | new in 1.3.3 | at once |
+| Advanced | Ghost Valley 2: loose blocks | `[local_vs] loose_blocks` | new in 1.3.3 | next race |
 | Advanced | Use several CPU cores for the karts | `[local_vs] several_cores` | Local VS | at once |
 | Advanced | Finish this race or battle now | none | Local VS, debug button | at once |
 
@@ -274,6 +275,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Race | Very Hard speed | `60` | 0, difficulty Very Hard: slower racers from the next race |
 | Race | Impossible speed | `120` | 200, difficulty Impossible: faster racers from the next race |
 | Race | Impossible catch-up | `30` | 60, difficulty Impossible, in first place: who is behind you comes closer at once |
+| Race | Ghost Valley 2: loose blocks | `200` | 50, a race of 100 on Ghost Valley 2: no blocks at the edges; with 24 racers they are there |
 | Race | Use several CPU cores for the karts | `false` | switch it during a race of 255: the FPS change |
 | Race | Finish this race or battle now | - | in a race: it ends with everyone in place |
 | Racers | Varied characters, karts and bikes | `false` | off with more than 12 racers: every character has one vehicle only, and the log's "menu race" line says `kinds=` 25 at most; on: the field is mixed again in the next series |

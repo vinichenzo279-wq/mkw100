@@ -1348,7 +1348,12 @@ function Get-Ends([string]$File, [int]$First, [int]$Last) {
     } finally { $stream.Dispose() }
     if ($texts.Count -eq 1 -and $texts[0].Length -le $First + $Last) { return $texts[0] -replace "`n", "`r`n" }
     $begin = $texts[0].Substring(0, [Math]::Min($First, $texts[0].Length))
-    if ($First -gt 0) { $begin = $begin.Substring(0, [Math]::Max(0, $begin.LastIndexOf("`n"))) + "`n[...]`n" }
+    if ($First -gt 0) {
+        $begin = $begin.Substring(0, [Math]::Max(0, $begin.LastIndexOf("`n")))
+        # Which mod folders and files of one's own the game found comes after the start, and explains most of what is wrong in the menus.
+        $mods = @($texts[0].Substring($begin.Length) -split "`n" | Where-Object { $_ -match '^\[(riivolution|my-stuff|dvd)\] ' } | Select-Object -First 15)
+        $begin += "`n[...]`n" + $(if ($mods) { ($mods -join "`n") + "`n[...]`n" } else { '' })
+    }
     $end = $texts[-1].Substring([Math]::Max(0, $texts[-1].Length - $Last))
     return ($begin + $end.Substring($end.IndexOf("`n") + 1)) -replace "`n", "`r`n"
 }
@@ -1410,7 +1415,12 @@ function Start-Report {
     $parts = New-Object 'Collections.Generic.List[string]'
     $run = Get-LastRun; $crashed = Get-LastRun -Crashed
     $played = if ($crashed) { $crashed } else { $run }
-    if ($played) { $race = Get-RaceLine $played ([bool]$crashed); if ($race) { $lines = @($lines[0], $race) + @($lines | Select-Object -Skip 1) } }
+    # The race of the newest start, and of a crash before that with its day.
+    $races = @(if ($crashed -and (!$run -or $crashed.folder.FullName -eq $run.folder.FullName)) { Get-RaceLine $crashed $true } else {
+        if ($run) { Get-RaceLine $run $false }
+        if ($crashed -and ($race = Get-RaceLine $crashed $true)) { "Before that, $($crashed.folder.LastWriteTime.ToString('yyyy-MM-dd HH:mm')): $race" }
+    }) | Where-Object { $_ }
+    $lines = @($lines[0]) + @($races) + @($lines | Select-Object -Skip 1)
     $parts.Add($lines -join "`r`n")
     # A name, a file, and how much of its beginning and of its end.
     $files = @(@('What went wrong last', $FailureFile, 0, 3KB), @('build_failure.txt', (Join-Path $Logs 'build_failure.txt'), 0, 14KB), @('End of build_steps.txt', (Join-Path $Logs 'build_steps.txt'), 0, 8KB))
