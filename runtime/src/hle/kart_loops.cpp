@@ -14,7 +14,7 @@
 //    those are: KartLoops_DriverPairs.
 //  - UpdateSlipStream (0x80586FA8) looks at every kart, but only for the kart that Raceinfo +0x38 names: that one runs alone.
 //  - A helper thread has its own CPU context, guest stack, search results and copy of the scratch memory (kart_scratch.h).
-//  - Sounds, effects, items and random numbers wait for the karts before; one kart at a time asks a moving floor (kart_gates.cpp).
+//  - Sounds, effects, items and random numbers wait for the karts before; a moving floor is asked in copies, one for each thread (kart_gates.cpp).
 //  - A CPU driver at a route point asks where on the road all others are heading (0x8073C394): KartLoops_RoutePlace answers from notes.
 //  - Karts can share scene lights (light_pool.cpp) and changing one's models calls the game, so lights are set after the loop.
 //  - The last kart runs on the game's thread after all others, so shared scratch memory ends up as the game leaves it.
