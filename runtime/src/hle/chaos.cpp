@@ -78,7 +78,7 @@ const std::array<Chaos::Entry, Chaos::kOptions> Chaos::kEntries{{
     {"go", 0, 1, 0, "You never stop accelerating", ""},
     {"items_every", 0, 600, 0, "An item for everybody, every, seconds", "As from an item box, for all with empty hands. 0: only from item boxes."},
     {"item_rain", 0, 60, 0, "Item rain, items a second", "They fall around you, or around the racer on camera."},
-    {"all_land", -1, 1, -1, "Every item can lie on the road", "Racers who are hit drop lightning, POW, Blooper, mega, Bullet Bill and the like too, and whoever drives over one gets it. Item rain drops all of them. Not in modded games."},
+    {"all_land", -1, 1, 0, "Every item can lie on the road", "Racers who are hit drop lightning, POW, Blooper, mega, Bullet Bill and the like too, and whoever drives over one gets it. Item rain drops all of them. Not in modded games."},
     {"rain_cloud", 0, 1, 0, "Item rain with Thunder Clouds", "One comes down on a racer now and then. Only while every item can lie on the road."},
     {"rain_power", 0, 100, 20, "Stars, megas and Bullet Bills in item rain %", "How many of them fall. 100: a quarter of all items if every item can lie on the road. 20: a fifth of that, and more ordinary items instead. 0: none."},
     {"lightning", 0, 600, 0, "Lightning for everybody, every, seconds", "The racer in last place sends it, or the one before you if that is you. 0: only from item boxes."},
@@ -789,6 +789,14 @@ void Chaos::BindSettings() {
         }
         if (i == kRainCloud || i == kRainPower) {
             value.note = [] { return std::string(ChaosSetting(kAllLand) == 0 ? "\"Every item can lie on the road\" (Items) is off." : ""); };
+        }
+        if (i == kRain) {  // it says so and switches nothing on by itself (the user, 02.01.2027)
+            value.warning = [] {
+                const int all = ChaosSetting(kAllLand);
+                const bool off = all == 0 || (all < 0 && LocalVs::DesiredCount() <= 12);
+                return std::string(ChaosSetting(kRain) > 0 && off && LandingItems::InThisGame()
+                                       ? "Many items vanish when they land, and some never fall. Turn on \"Every item can lie on the road\" above for real item rain." : "");
+            };
         }
         SettingsMenu::Bind(std::string("chaos.") + e.key, std::move(value));
     }

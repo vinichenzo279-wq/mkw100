@@ -11,6 +11,7 @@ scoring = "linear"
 careful_cpus = true
 very_hard_boost = 60
 impossible_boost = 120
+impossible_catch_up = 30
 lap_ko_per_lap = 7
 several_cores = false
 diverse_roster = false
@@ -44,7 +45,7 @@ view_label = "instead"
 
 [chaos]
 item = 4
-all_land = 0
+all_land = 1
 bullets = 12
 knockout = 30
 knockout_racers = 2

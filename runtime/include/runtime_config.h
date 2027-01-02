@@ -70,6 +70,7 @@ struct RuntimeUserConfig {
     std::optional<uint32_t> localVsCpuDifficulty;        // 0: the rules page, 1..5 Easy..Impossible
     std::optional<uint32_t> localVsVeryHardBoost;        // CPU speed added above Hard (40)
     std::optional<uint32_t> localVsImpossibleBoost;      // (80)
+    std::optional<uint32_t> localVsImpossibleCatchUp;    // more still for those behind the best human (20)
     std::optional<uint32_t> localVsLapKoPerLap;          // 0: Retro Rewind's setting, else 1..25
     std::optional<bool> localVsImpossibleCpus;
     std::optional<std::string> localVsScoring;           // "steps" (default), "classic_spread", "classic_top12", "linear"
@@ -589,6 +590,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsCpuDifficulty = FindConfigUint(document, "local_vs", "cpu_difficulty");
     config.localVsVeryHardBoost = FindConfigUint(document, "local_vs", "very_hard_boost");
     config.localVsImpossibleBoost = FindConfigUint(document, "local_vs", "impossible_boost");
+    config.localVsImpossibleCatchUp = FindConfigUint(document, "local_vs", "impossible_catch_up");
     config.localVsLapKoPerLap = FindConfigUint(document, "local_vs", "lap_ko_per_lap");
     config.localVsImpossibleCpus = FindConfigValue<bool>(document, "local_vs", "impossible_cpus");
     config.localVsMinimap = FindConfigValue<bool>(document, "local_vs", "minimap");
@@ -935,14 +937,15 @@ inline std::string FormatString(std::string_view value) {
 // this file has been through; whoever picks the old value again after that keeps it.
 // Changed a default? Add a row with the next number and the OLD default.
 struct ChangedDefault { int number; std::string_view section, key, was; };
-inline constexpr std::array<ChangedDefault, 7> kChangedDefaults = {{
+inline constexpr std::array<ChangedDefault, 8> kChangedDefaults = {{
     {1, "local_vs", "scoring", "classic_spread"},  // now "steps"
     {1, "local_vs", "crowd", "through"},           // now "solid"
     {1, "local_vs", "item_distribution", "even"},  // now "generous"
     {1, "local_vs", "several_cores", "false"},     // now true
-    {1, "chaos", "all_land", "0"},                 // now -1: on past 12 racers, offline
+    {1, "chaos", "all_land", "0"},                 // in 1.1.0 to 1.3.2 -1: on past 12 racers, offline. Now 0 again, see 3
     {2, "local_vs", "half_pictures_from", "512"},  // now 0: never
     {2, "local_vs", "adaptive_30fps", "true"},     // now false
+    {3, "chaos", "all_land", "-1"},                // now 0: off, the normal game as it was
 }};
 
 // The file's text after that, or nullopt when there is nothing to change or it does not parse. `changed` gets the names.

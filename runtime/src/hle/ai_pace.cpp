@@ -15,11 +15,23 @@
 // as before, and the two extras for a human who leads (0x80742944, 0x807434D0) come on top as before.
 //
 // With 12 computer racers or fewer the game's function runs unchanged. Online the game has no such places at all (0x807397BC).
+//
+// All of that is Hard and below. Very Hard and Impossible (ai_impossible.cpp; the user's choice, 02.01.2027) do not look at places: every
+// racer drives the speed of its slider, give or take the wave, with any number of racers. The game's brakes and its two extras for a human
+// who leads are worked out as before and then not used (AIPace_Drive_80743fb8). One of them (0x807434D0) held the first three computer
+// racers at the human's own speed for about a minute, which made Impossible easier than its slider says.
+//
+// Impossible has a rubber band on top: who is behind the best human drives faster, all of [local_vs] impossible_catch_up from 12,000 units
+// (about two and a half seconds) on, and the game's highest speed for karts goes up by as much, because at +80 everybody is at that already.
+
+#include "ai_pace.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "guest_abi/wide_bytes.h"
+#include "local_vs.h"
 #include "memory.h"
+#include "save_state.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -60,7 +72,58 @@ float Wave(uint32_t racer, uint32_t step) {
     return turn < 2.0f ? turn - 1.0f : 3.0f - turn;
 }
 
+// How far behind the best human the rubber band of Impossible starts, and where it pulls with all it has.
+constexpr float kPaceBandFrom = 1000.0f, kPaceBandAll = 12000.0f;
+constexpr uint32_t kPaceTop = 0x808B59F4;  // f32, the highest speed of a kart: 120, more with 200cc (cc200.cpp)
+constexpr float kPaceTopMost = 200.0f;     // the game's own for 200cc
+
+struct PaceBand {
+    int tier = 0;       // 1 Very Hard, 2 Impossible
+    float most = 0.0f;  // the extra speed of who is far behind
+    float human = 0.0f; // how far the best human still racing has come, in units
+};
+PaceBand g_paceBand;  // written by AI::Manager's turn, only read while the karts drive
+MKW_SAVE_STATE(g_paceBand);
+
 } // namespace
+
+void AIPace::NewRace() { g_paceBand = {}; }
+
+void AIPace::Note(bool human, float at) {
+    static const char* const tuned = std::getenv("MKW100_TEST_CPU_CATCHUP");
+    PaceBand band;
+    band.tier = Shape().game ? 0 : Tier();
+    if (band.tier >= 2 && human) band.most = tuned ? float(std::atof(tuned)) : float(LocalVs::ImpossibleCatchUp()), band.human = at;
+    g_paceBand = band;
+}
+
+// The speed a computer racer wants (0x80743DF4 calls it in every step, on several threads): reads g_paceBand and this racer, writes this one.
+extern "C" void AIPace_Drive_80743fb8(CpuContext* ctx) {
+    const uint32_t self = ctx->gpr[3];
+    MKW_GUEST_NEXT(80743FB8)(ctx);  // also uses up the extras of this step and counts the first lap's bonus down
+    const PaceBand& band = g_paceBand;
+    const uint32_t info = Memory::Read32(kPaceRaceinfo);
+    if (band.tier == 0 || info == 0) return;
+    const uint32_t rank = Memory::Read32(self + 0x14);
+    const uint32_t pointers = Memory::Read32(Memory::Read32(Memory::Read32(self + 4)));
+    const uint32_t movement = Memory::Read32(pointers + 0x28), state = Memory::Read32(Memory::Read32(pointers + 4) + 0xC);
+    const float behind = band.human - Memory::ReadFloat32(rank + 0x20);
+    const float pull = band.most * std::clamp((behind - kPaceBandFrom) / (kPaceBandAll - kPaceBandFrom), 0.0f, 1.0f);
+    const float wave = Shape().wave * Wave(AIPace::RacerOf(rank), Memory::Read32(info + 0x20));
+    float want = Memory::ReadFloat32(self + 0x28) + wave + pull;
+    if (state & 0x10000000) want *= 0.8f;  // as the game does
+    Memory::WriteFloat32(movement + 0x1C, want);
+    // Its own highest speed. A Bullet Bill (bit 27) has another one.
+    if (band.tier >= 2 && !(state & 0x08000000)) {
+        const float top = Memory::ReadFloat32(kPaceTop);
+        Memory::WriteFloat32(movement + 0x2C, std::max(top, std::min(top + std::max(wave, 0.0f) + pull, kPaceTopMost)));
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80743FB8, AIPace_Drive_80743fb8, "AIPace_Drive_80743fb8");
+
+uint32_t AIPace::RacerOf(uint32_t rank) {  // as 0x8073F4D4 and 0x80590A5C
+    return WideBytes::Read(Memory::Read32(Memory::Read32(Memory::Read32(Memory::Read32(rank + 4)))) + 0x10);
+}
 
 bool AIPace_GameRule() { return Shape().game; }  // ai_rank.cpp
 
@@ -78,8 +141,7 @@ extern "C" void AIPace_WantedGap_80743f1c(CpuContext* ctx) {
     }
     const uint32_t rank = Memory::Read32(ctx->gpr[3] + 0x14);
     const uint32_t place = Memory::Read32(rank + 0x14);  // among the computer racers, from 1
-    const uint32_t settings = Memory::Read32(Memory::Read32(Memory::Read32(Memory::Read32(rank + 4))));  // as 0x8073F4D4 and 0x80590A5C
-    const uint32_t racer = WideBytes::Read(settings + 0x10);
+    const uint32_t racer = AIPace::RacerOf(rank);
     const float behind = place <= 1 ? 0.0f : place >= racers ? 1.0f : float(place - 1) / float(racers - 1);
     const float gap = Memory::ReadFloat32(rank + 0x24);
     const float away = gap / std::max(kPaceField, kPaceRoadEach * float(racers));  // 1: a field's length behind the first one

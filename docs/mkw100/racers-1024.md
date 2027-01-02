@@ -899,6 +899,16 @@ the clock of the race's phases were left out with it, so the first worked in one
 four functions read the place as a byte: the 257th counted as 1st, and a bike there did a wheelie whenever it could. That is in
 `array-sites.txt` and stays with `MKW100_TEST_CPU_PACE=game`, so a race of more than 255 is never the one of 1.3.1.
 
+Since 1.3.3 that is the rule of Hard and below only. **Very Hard and Impossible** have no places: everybody drives the speed of the slider (base
++ 40 or + 80) and the wave, with 12 racers too. Until then the game's extra for a human who leads (`0x807434D0`) was on for 50 to 70 seconds of
+most races. It sets the first computer racer to the human's own speed and 4 to 12 more, or to less than that if the human is 2nd to 4th, and so
+held the front at 80 to 96 where the slider alone gives 120.
+
+**Impossible has a rubber band on purpose.** Nobody in front of the best human gets anything; who is behind gets up to `impossible_catch_up` (20)
+more, growing from 1,000 to 12,000 units of distance. A kart's highest speed is 120 (`0x808B59F4`, kept per kart at movement +0x2C), and with
++80 all computer racers are at it anyway, so for who is behind that limit goes up as well, to 200 at most, the game's own for 200cc.
+`MKW100_TEST_CPU_CATCHUP` overrides the number, `MKW100_TEST_CPU_PACE_LOG=1` writes what the racers want every 600 steps.
+
 ## Finding sites
 
 Two diagnostic site lines make a tracing build when added at the top of `array-sites.txt` (after

@@ -1074,7 +1074,8 @@ void NetplayPatchRaceEnd(uint32_t raceinfo) {
 // it has set, and every joiner races with exactly those (in memory only: Config.toml keeps its own).
 #define NETPLAY_LOCAL_VS_KEYS(X)                                                                                     \
     X("laps", localVsLaps) X("cpu_difficulty", localVsCpuDifficulty) X("very_hard_boost", localVsVeryHardBoost)     \
-    X("impossible_boost", localVsImpossibleBoost) X("impossible_cpus", localVsImpossibleCpus)                      \
+    X("impossible_boost", localVsImpossibleBoost) X("impossible_catch_up", localVsImpossibleCatchUp)               \
+    X("impossible_cpus", localVsImpossibleCpus)                                                                    \
     X("lap_ko_per_lap", localVsLapKoPerLap) X("item_distribution", localVsItemDistribution)                       \
     X("item_cycler", localVsItemCycler) X("instant_boxes", localVsInstantBoxes) X("diversity", localVsDiversity)   \
     X("unlocks", localVsUnlocks) X("scoring", localVsScoring) X("teams", localVsTeams) X("team_size", localVsTeamSize) \

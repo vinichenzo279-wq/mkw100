@@ -221,11 +221,15 @@ uint32_t LandingItems::OnRoad(uint32_t kind) {
 }
 
 // Retro Rewind and Item Fever have their own way with items on the road.
-static bool LandingWanted(uint32_t racers) {
-    const int wanted = Chaos::Value(Chaos::kAllLand);  // -1: nothing chosen
-    if (!Chaos::OfflineRace() || Netplay::Active() || wanted == 0 || (wanted < 0 && racers <= 12)) return false;
+bool LandingItems::InThisGame() {
     const ModBuild::Kind kind = ModBuild::Current();
     return (kind == ModBuild::Kind::None || kind == ModBuild::Kind::GeckoCodes) && !RuntimeProduct::IsRetroRewind();
+}
+
+static bool LandingWanted(uint32_t racers) {
+    const int wanted = Chaos::Value(Chaos::kAllLand);  // -1: with more than 12 racers
+    if (!Chaos::OfflineRace() || Netplay::Active() || wanted == 0 || (wanted < 0 && racers <= 12)) return false;
+    return LandingItems::InThisGame();
 }
 
 void LandingItems::OnItemProperties(uint32_t properties, uint32_t racers) {

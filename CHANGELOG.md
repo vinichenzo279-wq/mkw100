@@ -6,6 +6,13 @@ Numbers: the middle one goes up with new features, the last one with fixes and s
 
 ## 1.3.3 (not released yet)
 
+Races of more than 12 racers can end differently than in 1.3.2. Races of 12 stay as in the original game, except on Very Hard and Impossible.
+
+- **The three hard difficulties are clearly apart now.** Hard is as in the original game. **Very Hard** racers are faster, always drift and do tricks, and their speed no longer depends on you or on their place; in 1.3.2 the first ones still waited for you. **Impossible** racers are faster still, and whoever is behind you speeds up until they have caught you. F10, Race, Advanced has a slider for each, and a new one, **Impossible catch-up**.
+- **"Every item can lie on the road" is off now**, so that the normal game is the original one. Do you want it back? F10, Items, **Every item can lie on the road**: "With more than 12 racers" is what it was. If you chose "Always" yourself, it stays. Item rain needs it, and says so in F10 when it is off.
+- **New: how far a Bullet Bill takes you.** In races of more than 12 racers it now gains half of the field, as in the original game, where that is five or six places. Until now the number was accidental. F10, Chaos has two new settings: **Places a Bullet Bill gains** and **A Bullet Bill ends after**.
+- **Fixed: after the finish your kart drove off the track into a wall** in big races. It headed for the place where it had started. Now it drives on along the road.
+- **Fixed: the winning music for a bad place** in races of more than 255 racers. The 2,369th of 2,500 counted as the 65th.
 - **Faster in Rainbow Road with many racers**, and a little faster everywhere when all karts are solid (both by IchNukeDichWeg).
 - **New: a button for your European game file** (Windows). MKW100 needs the European game (PAL). If your WiiCompiled has the American or Japanese one, press **Choose your European game file** in the MKW100 window: it unpacks the file into its own folder in a minute or two, and your WiiCompiled stays as it is. Until now WiiCompiled had to be removed and installed again for that.
 - **Fixed: the build stopped after you chose another WiiCompiled folder**, with "unable to find a build program corresponding to Ninja" (Windows).

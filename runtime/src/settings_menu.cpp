@@ -477,6 +477,9 @@ void MenuDrawHelp() {
     const Row& row = *g_menuPointed->row;
     const Value& value = *g_menuPointed->value;
     if (MenuLocked(row.group)) Warning("It can't be changed during an online race.");
+    if (value.warning) {
+        if (const std::string warning = value.warning(); !warning.empty()) Warning(warning);
+    }
     if (row.restart && MenuWaiting(*g_menuPointed)) Warning("Restart the game to use this change.");
     if (row.fps != nullptr) ImGui::TextColored(kMenuFps, "FPS: %s", row.fps);
     if (row.help[0] != '\0') ImGui::TextUnformatted(row.help);

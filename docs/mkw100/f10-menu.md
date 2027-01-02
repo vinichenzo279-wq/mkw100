@@ -33,6 +33,7 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 | Advanced | Computer racers drive more carefully | `[local_vs] careful_cpus` | Local VS | at once |
 | Advanced | Very Hard speed | `[local_vs] very_hard_boost` | Local VS | next race |
 | Advanced | Impossible speed | `[local_vs] impossible_boost` | Local VS | next race |
+| Advanced | Impossible catch-up | `[local_vs] impossible_catch_up` | new in 1.3.3 | at once |
 | Advanced | Use several CPU cores for the karts | `[local_vs] several_cores` | Local VS | at once |
 | Advanced | Finish this race or battle now | none | Local VS, debug button | at once |
 
@@ -271,6 +272,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Race | Computer racers drive more carefully | `true` | switch it on during a race on Rainbow Road: fewer fall from then on |
 | Race | Very Hard speed | `60` | 0, difficulty Very Hard: slower racers from the next race |
 | Race | Impossible speed | `120` | 200, difficulty Impossible: faster racers from the next race |
+| Race | Impossible catch-up | `30` | 60, difficulty Impossible, in first place: who is behind you comes closer at once |
 | Race | Use several CPU cores for the karts | `false` | switch it during a race of 255: the FPS change |
 | Race | Finish this race or battle now | - | in a race: it ends with everyone in place |
 | Racers | Varied characters, karts and bikes | `false` | off with more than 12 racers: every character has one vehicle only, and the log's "menu race" line says `kinds=` 25 at most; on: the field is mixed again in the next series |
@@ -297,7 +299,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Items | Instant item boxes | `false` | on, 24 racers: the item is there at once |
 | Items | Thunder Cloud makes you giant | `true` | the Thunder Cloud strikes you: you are giant; off: small |
 | Items | Items out at once | `"field"` | 30: with 24 racers as in the original |
-| Items | Every item can lie on the road | `0` | the first choice: with 24 racers a racer who is hit drops lightning and the like |
+| Items | Every item can lie on the road | `1` | No: with 24 racers nobody drops lightning and the like any more; Items a second then shows a warning |
 | Items | Items a second | `10` | items fall; the FPS line is red in the help bar |
 | Items | Stars, megas and Bullet Bills | 20% (new in 1.2.0) | None: no stars, megas and Bullet Bills fall |
 | Items | Thunder Clouds too | `1` | with item rain: a Thunder Cloud comes now and then |
