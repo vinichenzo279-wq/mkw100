@@ -26,6 +26,8 @@
 // place more of each item per human racer that the computer racers leave free. Computer racers are as before.
 //
 // The places for dropped ones (LandingItems::Extra) are no boxes' either: one lightning at a time, as in the game.
+//
+// A limit of the player's own for a kind (item_own_limits.cpp) comes last and counts instead of all that.
 
 #include "kart_workers.h"
 #include "abi_bridge.h"
@@ -37,9 +39,11 @@
 #include "hle/base_skins.h"
 #include "hle/chaos.h"
 #include "hle/knockout.h"
+#include "hle/item_own_limits.h"
 #include "hle/item_waits.h"
 #include "hle/landing_items.h"
 #include "hle/netplay.h"
+#include "item_limit_numbers.h"
 #include "local_vs.h"
 #include "memory.h"
 #include "recomp_mod_loader.h"
@@ -137,15 +141,16 @@ uint32_t ItemHolderLimit(uint32_t object) {
 }
 
 // For the time of one racer's roll: the limits are without the places for items on the road, and for a computer racer without the human
-// racers' places. A human racer's roll sees the human racers' timers, and what lies on the road takes no place of theirs, up to
-// Extra() of a kind (item rain can bring more): the game counts it against the limit as well.
+// racers' places (there are none in a limit of the player's own). A human racer's roll sees the human racers' timers, and what lies on
+// the road takes no place of theirs, up to Extra() of a kind (item rain can bring more): the game counts it against the limit as well.
 class RollOdds {
 public:
     RollOdds(uint32_t slots, bool human) : slots_(slots), human_(human), on_(gHumanRacers != 0 || LandingItems::Extra() != 0) {
         if (!on_) return;
         const uint32_t extra = LandingItems::Extra();
         for (size_t i = 0; i < limits_.size(); ++i) {
-            const uint32_t others = human_ ? extra - std::min(extra, LandingItems::OnRoad(kFieldItemTimers[i].object)) : extra + gHumanRacers;
+            const uint32_t humans = ItemOwnLimits::Of(kFieldItemTimers[i].object) >= 0 ? 0 : gHumanRacers;
+            const uint32_t others = human_ ? extra - std::min(extra, LandingItems::OnRoad(kFieldItemTimers[i].object)) : extra + humans;
             limits_[i] = Memory::Read32(ItemHolderLimit(kFieldItemTimers[i].object));
             Memory::Write32(ItemHolderLimit(kFieldItemTimers[i].object), limits_[i] > others ? limits_[i] - others : 0);
             if (!human_) continue;
@@ -181,12 +186,7 @@ private:
 // (100 racers run at the full 60 with any number, so nothing shows there.) "Some" keeps 30 up to 255 racers and then grows, 140 at 504 and the
 // whole field's from 1,000. Item::Manager +0x42C is the count minus this number (item_fever.cpp).
 // MKW100_TEST_ITEMS_OUT=30 is the game's own, to compare.
-int32_t ItemLimits_ItemsOut(int32_t stock) {
-    static const int32_t test = [] {
-        const char* text = std::getenv("MKW100_TEST_ITEMS_OUT");
-        return text == nullptr ? 0 : int32_t(std::strtol(text, nullptr, 0));
-    }();
-    if (test > 0) return test;
+static int32_t ItemsOutForField(int32_t stock) {
     const uint32_t players = ItemPlayerCount();
     if (!kScaleItemLimits || players <= kItemStockPlayers || stock <= 0 || gItemsOut == LocalVs::ItemsOut::Original) return stock;
     const uint32_t field = uint32_t(stock) * players / kItemStockPlayers;
@@ -194,6 +194,15 @@ int32_t ItemLimits_ItemsOut(int32_t stock) {
     if (players <= kItemsOutStock) return stock;
     const float share = float(players - kItemsOutStock) / float(kItemsOutWholeField - kItemsOutStock);
     return std::max(stock, int32_t(float(field) * share * share));
+}
+int32_t ItemLimits_ItemsOut(int32_t stock) {
+    static const int32_t test = [] {
+        const char* text = std::getenv("MKW100_TEST_ITEMS_OUT");
+        return text == nullptr ? 0 : int32_t(std::strtol(text, nullptr, 0));
+    }();
+    if (test > 0) return test;
+    // What the player allows beyond the usual limits comes on top, or it would go again after 5 seconds.
+    return ItemsOutForField(stock) + ItemOwnLimits::MoreOut();
 }
 extern bool g_itemsOutUnscaled;
 
@@ -216,7 +225,7 @@ extern "C" void ItemObjProperties_ComputeCapacities_80790fb8(CpuContext* ctx) {
             const uint32_t address = kItemObjProperties + i * kItemObjStride + kItemObjLimit;
             const uint32_t stock = Memory::Read32(address);
             if (!KeepsStockLimit(i)) {
-                Memory::Write32(address, (stock * players * share / 100 + kItemStockPlayers - 1) / kItemStockPlayers);
+                Memory::Write32(address, ItemLimitNumbers::Scaled(stock, players, share));
             }
             RT_LOGF("item-limits", "%u players: item object %u limit %u -> %u\n", players, i, stock, Memory::Read32(address));
         }
@@ -262,9 +271,58 @@ extern "C" void ItemObjProperties_ComputeCapacities_80790fb8(CpuContext* ctx) {
         RT_LOGF("item-limits", "%u human racers: the game's own odds for blue shell, lightning, blooper and POW\n", gHumanRacers);
     }
     LandingItems::OnItemProperties(kItemObjProperties, ItemPlayerCount());
+    ItemOwnLimits::BeforeCapacities(kItemObjProperties);
     MKW_GUEST_NEXT(80790FB8)(ctx);
+    ItemOwnLimits::AfterCapacities(kItemObjProperties);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80790FB8, ItemObjProperties_ComputeCapacities_80790fb8, "ItemObjProperties_ComputeCapacities_80790fb8");
+
+// Item::ObjHolder::Spawn (0x80795E04) makes room in a full pool by taking back what was let go, the oldest first, until there is enough. With
+// everything still behind a kart there is nothing to take back, and it goes round for ever (0x80795E44 to 0x80795EC4): the race stands still.
+// What comes out of a box has asked for room before. What goes straight into a hand has not: Bob-ombs for other racers, blue shells, the
+// item cycler, the race studio, what is picked up from the road. So the two that bring out an item from a hand look first, and only where
+// the game would hang it goes another way. Item rain and the course objects ask for room, and a thunder cloud is let go at once.
+namespace {
+constexpr uint32_t kItemHolderPool = 0x8, kItemHolderOut = 0x10, kItemHolderLetGo = 0x14;  // Item::ObjHolder
+constexpr uint32_t kItemUsable = 0x0, kItemUse = 0x14, kItemIds = 20;  // in the item table: u8, and 0 for an item that makes no object as it is used
+constexpr uint32_t kItemPlayerItem = 0x8C, kItemPlayerItems = 0x90;    // Item::Player: the item in hand and how many, in its inventory at +0x88
+
+bool SpawnHangs(uint32_t item, uint32_t count) {
+    if (item >= kItemIds || ModBuild::HasKnownItemFeverCode()) return false;  // that pack has a table of its own
+    const uint32_t entry = kItemTable + item * 0x1C, object = Memory::Read32(entry + 0x4);
+    if (Memory::Read8(entry + kItemUsable) == 0 || object >= kItemObjKinds) return false;
+    const uint32_t holder = Memory::Read32(kItemManagerGlobal) + kItemHolders + object * kItemHolderStride;
+    const int32_t kept = int32_t(Memory::Read32(holder + kItemHolderOut) - Memory::Read32(holder + kItemHolderLetGo));
+    if (kept + int32_t(count) <= int32_t(Memory::Read32(holder + kItemHolderPool))) return false;
+    static uint32_t times = 0;
+    if (++times <= 5 || times % 1000 == 0) {
+        RT_LOGF("item-limits", "item %u: no room for %u more, all %d that are out are still held (%u times so far)\n", item, count, kept, times);
+    }
+    return true;
+}
+} // namespace
+
+// Item::PlayerObj::UseItem(this, online): it stays in the hand until there is room.
+extern "C" void ItemLimits_UseItem_80791910(CpuContext* ctx) {
+    static const bool ours = GuestFunctions::NextTranslation(MKW_GADDR(80791910)) == GuestFunctions::BaseTranslation(MKW_GADDR(80791910));
+    if (ours && ctx->gpr[4] == 0) {
+        const uint32_t player = Memory::Read32(ctx->gpr[3] + 0xC), item = Memory::Read32(player + kItemPlayerItem);
+        if (item < kItemIds && Memory::Read32(kItemTable + item * 0x1C + kItemUse) != 0 && SpawnHangs(item, Memory::Read32(player + kItemPlayerItems))) return;
+    }
+    MKW_GUEST_NEXT(80791910)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80791910, ItemLimits_UseItem_80791910, "ItemLimits_UseItem_80791910");
+
+// Item::PlayerInventory::EjectItems(this): a racer who was hit drops what they hold. Without room it is gone.
+extern "C" void ItemLimits_EjectItems_807bc350(CpuContext* ctx) {
+    static const bool ours = GuestFunctions::NextTranslation(MKW_GADDR(807BC350)) == GuestFunctions::BaseTranslation(MKW_GADDR(807BC350));
+    if (ours && SpawnHangs(Memory::Read32(ctx->gpr[3] + 0x4), Memory::Read32(ctx->gpr[3] + 0x8))) {
+        InvokeIndirectCpu(0x807BC9C0, ctx);  // Item::PlayerInventory::ClearAll(this)
+        return;
+    }
+    MKW_GUEST_NEXT(807BC350)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807BC350, ItemLimits_EjectItems_807bc350, "ItemLimits_EjectItems_807bc350");
 
 // Item::Manager gives a racer a thunder cloud. The karts' loops keep a note of who has one.
 void KartGates_NewCloud();  // kart_gates.cpp

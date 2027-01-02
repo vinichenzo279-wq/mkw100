@@ -30,6 +30,7 @@ item_odds_cpu = "banana:0"
 instant_boxes = false
 mega_cloud = true
 items_out = "field"
+item_limits = "banana:300,bomb:0"
 item_cycler = "debug"
 minimap = false
 speedometer = false

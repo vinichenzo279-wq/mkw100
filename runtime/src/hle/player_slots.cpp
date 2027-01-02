@@ -6,6 +6,7 @@
 
 #include "abi_bridge.h"
 #include "hle/cc200.h"
+#include "hle/item_own_limits.h"
 #include "hle/mii_racers.h"
 #include "hle/teams.h"
 #include "guest_function_imports.h"
@@ -236,6 +237,7 @@ extern "C" void RaceConfig_InitRace_805302c4(CpuContext* ctx) {
     // After the overflow players are copied, so their race scenario fields stay as set here.
     Teams::OnInitRace(racedata);
     LocalVs::AfterInitRace(racedata);
+    ItemOwnLimits::OnInitRace(racedata);
     RaceNote::SetUp(racedata);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805302C4, RaceConfig_InitRace_805302c4, "RaceConfig_InitRace_805302c4");

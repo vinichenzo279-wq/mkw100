@@ -51,10 +51,11 @@
 // being entered is used then.
 //
 // Up to 12 players nothing here changes the game's behaviour, except in Retro Rewind with Item
-// Fever's items (OverflowActive).
+// Fever's items, and with more items than usual (OverflowActive).
 
 #include "abi_bridge.h"
 #include "hle/cx_voices.h"
+#include "hle/item_own_limits.h"
 #include "hle/mii_racers.h"
 #include "guest_function_imports.h"
 #include "heap_free_index.h"
@@ -145,14 +146,15 @@ MKW_SAVE_STATE(g_blocks, g_destroyed, g_enteringScene, g_arenas, g_arenaParent, 
 
 // Past 12 players, and in every race of Retro Rewind with Item Fever's items: with both packs the
 // race scene's struct heaps are nearly full even at 12 (850 KB left, where Item Fever wants 900 KB
-// for its dropped items' models).
+// for its dropped items' models). Also in a race that the player allows more items than usual
+// (item_own_limits.cpp).
 bool OverflowActive() {
     const uint32_t racedata = Memory::Read32(kRaceHeapRacedataGlobal);
     if (racedata == 0) {
         return false;
     }
     return WideBytes::Read(racedata + kRaceHeapPlayerCount) > kRaceHeapInlinePlayers ||
-           ModBuild::Current() == ModBuild::Kind::RetroRewindItemFever;
+           ModBuild::Current() == ModBuild::Kind::RetroRewindItemFever || ItemOwnLimits::More() != 0;
 }
 
 // GameScene::GetCurrent (0x8051BED0): the current scene unless its id is 0 (root) or 5.

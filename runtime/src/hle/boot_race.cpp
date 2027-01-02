@@ -37,6 +37,7 @@
 bool FarPairs_ParseArgument(std::string_view arg);  // far_pairs.cpp: --race-same-in-every-view
 
 namespace ItemWaits { bool ParseArgument(std::string_view arg); }  // item_waits.cpp: --item-waits=
+namespace ItemOwnLimits { bool ParseArgument(std::string_view arg); }  // item_own_limits.cpp: --item-limits=
 bool ItemSlots_ParseArgument(std::string_view arg);  // item_slots.cpp: --item-odds=
 namespace {
 
@@ -356,7 +357,7 @@ bool ParseArgument(std::string_view arg) {
         return true;
     }
     if (MixedKarts::ParseArgument(arg) || Chaos::ParseArgument(arg) || RaceStudio::ParseArgument(arg) || TvCamera::ParseArgument(arg) || RaceDisplay::ParseArgument(arg) || FarPairs_ParseArgument(arg) || BaseSkins::ParseArgument(arg) || Rivals::ParseArgument(arg)) return true;
-    if (LocalVs::ParseEndAfterFirst(arg) || ItemSlots_ParseArgument(arg) || ItemWaits::ParseArgument(arg)) return true;
+    if (LocalVs::ParseEndAfterFirst(arg) || ItemSlots_ParseArgument(arg) || ItemWaits::ParseArgument(arg) || ItemOwnLimits::ParseArgument(arg)) return true;
     if (constexpr std::string_view kItems = "--race-items="; arg.starts_with(kItems)) {
         constexpr std::array<std::string_view, 4> kChoices{{"recommended", "frantic", "basic", "none"}};
         const auto choice = std::find(kChoices.begin(), kChoices.end(), arg.substr(kItems.size()));

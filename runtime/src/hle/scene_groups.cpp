@@ -11,12 +11,15 @@
 // 4 bytes each). Players / 12 alone still filled up: with items out, a 160-racer Retro Rewind
 // session turned away 13,000 models and a 255-racer one 3,000, and a bomb went off with no blast.
 // Up to 12 players the group is built unchanged.
+//
+// More items than usual (the player's own limits, item_own_limits.cpp) get places on top, with any number of players.
 
 #include "abi_bridge.h"
 #include <aurora/gfx.h>
 #include "guest_function_imports.h"
 #include "guest_abi/wide_bytes.h"
 #include "guest_abi/player_slots.h"
+#include "hle/item_own_limits.h"
 #include "kart_batch.h"
 #include "hle_stubs.h"
 #include "kart_view.h"
@@ -43,6 +46,9 @@ namespace {
 constexpr uint32_t kScnStockPlayers = 12;
 constexpr uint32_t kScnStockChildren = 768;      // the constant in 0x80562444
 constexpr uint32_t kScnRacedata = 0x809BD728;    // Racedata*, u8 player count at +0x24
+
+// An item's model, and the two light models that some courses give it.
+uint32_t ScnPlacesForMoreItems() { return 3 * ItemOwnLimits::More(); }
 
 bool gInCreateScnGroup = false;  // game thread only
 std::vector<uint32_t> gSceneGroups;  // the scene's ScnGroups, for ScnGroups_Check
@@ -77,7 +83,9 @@ REGISTER_NATIVE_WRAPPER_AS(0x80562444, ScnMgr_CreateScnGroup_80562444, "ScnMgr_C
 extern "C" void ScnGroup_Construct_8006e390(CpuContext* ctx) {
     const uint32_t players = ScnPlayerCount();
     if (gInCreateScnGroup && ctx->gpr[5] == kScnStockChildren && players > kScnStockPlayers) {
-        ctx->gpr[5] = 2 * kScnStockChildren * players / kScnStockPlayers;
+        ctx->gpr[5] = 2 * kScnStockChildren * players / kScnStockPlayers + ScnPlacesForMoreItems();
+    } else if (gInCreateScnGroup && ctx->gpr[5] == kScnStockChildren) {
+        ctx->gpr[5] += ScnPlacesForMoreItems();
     }
     MKW_GUEST_NEXT(8006E390)(ctx);
     if (gInCreateScnGroup && ctx->gpr[3] != 0) gSceneGroups.push_back(ctx->gpr[3]);
@@ -105,13 +113,14 @@ extern "C" void ScnMgr_InitImpl_80562180(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x80562180, ScnMgr_InitImpl_80562180, "ScnMgr_InitImpl_80562180");
 
 extern "C" void ScnRoot_Construct_8006f1a0(CpuContext* ctx) {
-    const uint32_t players = ScnPlayerCount();
-    if (gInScnMgrInit && players > kScnStockPlayers) {
+    const uint32_t players = ScnPlayerCount(), items = ScnPlacesForMoreItems();
+    if (gInScnMgrInit && (players > kScnStockPlayers || items != 0)) {
+        const uint32_t objects = kScnRootStockObjects * std::max(players, kScnStockPlayers) / kScnStockPlayers + items;
         if (ctx->gpr[5] == kScnRootStockObjects) {
-            ctx->gpr[5] = kScnRootStockObjects * players / kScnStockPlayers;
+            ctx->gpr[5] = objects;
         }
         if (ctx->gpr[6] == kScnRootStockObjects) {
-            ctx->gpr[6] = kScnRootStockObjects * players / kScnStockPlayers;
+            ctx->gpr[6] = objects;
         }
     }
     MKW_GUEST_NEXT(8006F1A0)(ctx);

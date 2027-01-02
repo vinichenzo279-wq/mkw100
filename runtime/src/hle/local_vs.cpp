@@ -1,4 +1,5 @@
 // Local offline VS integration. Guest memory is only touched on the game thread.
+#include "hle/item_own_limits.h"
 #include "hle/item_waits.h"
 #include "kart_workers.h"
 #include "local_vs.h"
@@ -838,6 +839,7 @@ void BindSettings() {
     MyStuff::BindSettings();
     ItemSlots_BindSettings();
     ItemWaits::BindSettings();
+    ItemOwnLimits::BindSettings();
 }
 
 // The stock position counter is a layout animation with twelve pictures, and the game's

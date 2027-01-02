@@ -61,6 +61,7 @@ struct RuntimeUserConfig {
     std::optional<uint32_t> localVsLooseBlocks;          // the most racers with which SNES Ghost Valley 2 has its loose blocks (loose_blocks.h)
     std::optional<std::string> localVsCrowd;             // from 1,000 racers on: karts in a crowd "push", "through", "solid" (LocalVs::CrowdRule)
     std::optional<std::string> localVsItemWaits;         // seconds without lightning, blue shells, Bloopers, POW Blocks (hle/item_waits.h)
+    std::optional<std::string> localVsItemLimits;        // how many of a kind of item there may be at once (hle/item_own_limits.h)
     std::optional<std::string> localVsItemsOut;          // how many items may be out at once: "original", "some", "field" (LocalVs::ItemsOut)
     std::optional<bool> localVsCrowdThrough;             // before 28.12.2026: false was "solid"
     std::optional<bool> localVsResultsScroll;            // past 12 racers: the results roll up to the winner by themselves (default false)
@@ -575,6 +576,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsLooseBlocks = FindConfigUint(document, "local_vs", "loose_blocks");
     config.localVsCrowd = FindConfigValue<std::string>(document, "local_vs", "crowd");
     config.localVsItemWaits = FindConfigValue<std::string>(document, "local_vs", "item_waits");
+    config.localVsItemLimits = FindConfigValue<std::string>(document, "local_vs", "item_limits");
     config.localVsItemsOut = FindConfigValue<std::string>(document, "local_vs", "items_out");
     config.localVsCrowdThrough = FindConfigValue<bool>(document, "local_vs", "crowd_through");
     if (document.contains("chaos") && document.at("chaos").is_table()) {

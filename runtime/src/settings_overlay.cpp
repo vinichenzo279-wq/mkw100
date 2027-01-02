@@ -2123,15 +2123,15 @@ std::pair<std::string, std::string> VersionAndBuild() {
 }
 
 void DrawSettingsMenu() {
-    // MKW100_TEST_SHOW=<group, such as chaos> or odds: the menu open there, for a picture of it (=panel: race_studio.cpp). With -advanced
+    // MKW100_TEST_SHOW=<group, such as chaos>, odds or limits: the menu open there, for a picture of it (=panel: race_studio.cpp). With -advanced
     // behind the group (chaos-advanced): scrolled down to its Advanced part, open.
     static const std::string_view wanted = [] { const char* v = std::getenv("MKW100_TEST_SHOW"); return std::string_view(v != nullptr ? v : ""); }();
     static constexpr std::string_view kEnd = "-advanced";
     static const bool advanced = wanted.ends_with(kEnd);
     static const std::string_view show = advanced ? wanted.substr(0, wanted.size() - kEnd.size()) : wanted;
-    static constexpr std::array<std::pair<std::string_view, SettingsMenu::Group>, 11> kShow{{
+    static constexpr std::array<std::pair<std::string_view, SettingsMenu::Group>, 12> kShow{{
         {"race", SettingsMenu::Group::Race}, {"localvs", SettingsMenu::Group::Race}, {"racers", SettingsMenu::Group::Racers}, {"items", SettingsMenu::Group::Items},
-        {"odds", SettingsMenu::Group::Items}, {"elimination", SettingsMenu::Group::Elimination}, {"chaos", SettingsMenu::Group::Chaos},
+        {"odds", SettingsMenu::Group::Items}, {"limits", SettingsMenu::Group::Items}, {"elimination", SettingsMenu::Group::Elimination}, {"chaos", SettingsMenu::Group::Chaos},
         {"screen", SettingsMenu::Group::Screen},
         {"controls", SettingsMenu::Group::Controls}, {"recording", SettingsMenu::Group::Recording}, {"online", SettingsMenu::Group::Online}}};
     static const auto shown = std::find_if(kShow.begin(), kShow.end(), [](const auto& entry) { return entry.first == show; });
@@ -2150,7 +2150,9 @@ void DrawSettingsMenu() {
         BindSaveStates();
         BindPicture();
         BindControls();
-        if (shown != kShow.end()) SettingsMenu::Show(shown->second, advanced ? SettingsMenu::kAdvanced : show == "odds" ? "local_vs.item_odds" : nullptr);
+        if (shown != kShow.end()) {
+            SettingsMenu::Show(shown->second, advanced ? SettingsMenu::kAdvanced : show == "odds" ? "local_vs.item_odds" : show == "limits" ? "local_vs.item_limits" : nullptr);
+        }
     }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos,
