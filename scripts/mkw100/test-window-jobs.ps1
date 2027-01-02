@@ -307,7 +307,7 @@ Part 'install stops in the build' {
     Check (!(Get-Event $ran 'done') -and $ran.log -match ' @mkw .*a trick') '... and a line of the build is never taken for an event'
     Check-Failed (& $try @{ step = '07_compile'; output = 'LLVM ERROR: out of memory' }) 'no-memory' 'retry' 'out of memory' 'not enough memory'
     Check-Failed (& $try @{ step = '01_translator'; output = 'error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.' }) 'offline' 'retry' 'could not be downloaded' 'offline while the translator is built'
-    Check-Failed (& $try @{ step = '05_shards'; reason = "The game files are not the ones needed. Two versions are mixed: a from b.`nNeeded: c." }) 'wrong-disc' 'get_wiicompiled' 'two different versions' 'a reason of several lines'
+    Check-Failed (& $try @{ step = '05_shards'; reason = "The game files are not the ones needed. Two versions are mixed: a from b.`nNeeded: c." }) 'wrong-disc' 'choose_game' 'two different versions' 'a reason of several lines'
     $ran = Invoke-Job $repo 'report'
     Check ((Get-Event $ran 'state').text -match 'What went wrong last' -and (Get-Event $ran 'state').text -match 'Two versions are mixed') 'the report has the last failure' (Show-Ran $ran)
     # Cancelled in the middle, as the window does it: the whole tree is ended at once.

@@ -51,6 +51,7 @@ namespace Mkw100.Window
             Picture("04-set-up-no-wiicompiled", s => s.Pose(View.SetUp, Made("fresh no-wii")));
             Picture("04-set-up-wiicompiled-not-complete", s => s.Pose(View.SetUp, Made("fresh half-wii")));
             Picture("05-set-up-wrong-disc-full-disk", s => s.Pose(View.SetUp, Made("fresh tools wrong-disc full-disk smart")));
+            Picture("05-set-up-wrong-disc-smallest", s => s.Pose(View.SetUp, Made("fresh tools wrong-disc")), Smallest);
             Picture("06-set-up-all-chosen", delegate(Shell s)
             {
                 s.Choice.Folders["if"] = new FolderCheck { Ok = true, Known = true, Version = "1.1.2", Folder = @"D:\Item Fever" };
@@ -97,6 +98,7 @@ namespace Mkw100.Window
             }
             Picture("23-error-details", delegate(Shell s) { Trouble(s, "retry"); s.ReportNote = null; s.Pose(View.Trouble, Made("installed")); Press(s, "Show details"); });
             Picture("24-error-smallest", delegate(Shell s) { Trouble(s, "retry"); s.Pose(View.Trouble, Made("installed")); }, Smallest);
+            Picture("24-error-choose-game-smallest", delegate(Shell s) { Trouble(s, "choose_game"); s.Pose(View.Trouble, Made("installed")); }, Smallest);
             Picture("24-error-long-smallest", delegate(Shell s)
             {
                 Trouble(s, "retry");
@@ -206,7 +208,7 @@ namespace Mkw100.Window
             var log = new Log();
             for (int i = 1; i <= 40; i++) log.Add("[mkw100] line " + i + " of the text that the build has printed");
             shell.Trouble = new Trouble { Headline = action == "update" ? "The update stopped" : "The installation stopped", Log = log,
-                Failure = new Failure { Id = action, Title = text[0], Hint = text[1], Action = action, GameOk = action != "previous" } };
+                Failure = new Failure { Id = action == "choose_game" ? "wrong-disc" : action, Title = text[0], Hint = text[1], Action = action, GameOk = action != "previous" } };
             shell.News = Newer();
         }
 

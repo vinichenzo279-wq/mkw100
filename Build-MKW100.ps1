@@ -443,10 +443,15 @@ try {
         -ResourceCompiler (Join-Path $bin 'x86_64-w64-mingw32-windres.exe') `
         -DependenciesDirectory (Join-Path $Repo 'Dependencies') -NativePrebuiltDirectory $prebuilt `
         -AdditionalArguments @('-DMKW_TRANSLATED_COMPILE_JOBS=4','-DMKW_X86_CPU_PROFILE=v3',('-DMKW_AURORA_DIR=' + $auroraDir.Replace('\','/')),('-DMKW100_SOURCE_ID=' + $sourceId),('-DMKW100_VERSION=' + $versionName))
-    # CMake refuses to go on in a folder that was moved or renamed since. Everything is compiled anew then.
+    # CMake refuses to go on in a folder that was moved or renamed since, and with the tools of another WiiCompiled folder it forgets
+    # where Ninja is, in this try and in every later one. Everything is compiled anew then.
     $cache = Join-Path $NativeBuild 'CMakeCache.txt'
-    $madeIn = if (Test-Path -LiteralPath $cache) { [regex]::Match([IO.File]::ReadAllText($cache), '(?m)^CMAKE_CACHEFILE_DIR:INTERNAL=([^\r\n]+)').Groups[1].Value.Replace('/', '\').TrimEnd('\') }
-    if ($madeIn -and $madeIn -ne $NativeBuild.TrimEnd('\')) { Record "MKW100 was moved from $madeIn : the build starts anew."; $configure = @('--fresh') + @($configure) }
+    $cached = if (Test-Path -LiteralPath $cache) { [IO.File]::ReadAllText($cache) } else { '' }
+    $madeIn = [regex]::Match($cached, '(?m)^CMAKE_CACHEFILE_DIR:INTERNAL=([^\r\n]+)').Groups[1].Value.Replace('/', '\').TrimEnd('\')
+    $madeWith = [regex]::Match($cached, '(?m)^CMAKE_MAKE_PROGRAM:[A-Z]+=([^\r\n]+)').Groups[1].Value.Replace('/', '\')
+    $anew = if ($madeIn -and $madeIn -ne $NativeBuild.TrimEnd('\')) { "MKW100 was moved from $madeIn" }
+        elseif ($madeWith -and $madeWith -ne (Join-Path $Toolkit 'Ninja\ninja.exe')) { 'the tools are those of another WiiCompiled folder now' }
+    if ($anew) { Record "The build starts anew: $anew."; $configure = @('--fresh') + @($configure) }
     InvokeTool $cmake $configure '06_configure'
     $targets = @('WiiCompiled') + $(if ($ModPack) { @('RetroRewind') } else { @() })
     InvokeTool $cmake (@('--build',$NativeBuild,'--target') + $targets + @('--parallel',"$threads")) '07_compile'
