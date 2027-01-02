@@ -206,8 +206,17 @@ extern "C" void KartGate_SoundBush_8070b09c(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8070B09C, KartGate_SoundBush_8070b09c, "KartGate_SoundBush_8070b09c");
 
+// (own sound actor, the other kart's): two karts touch, in every frame that they do. It seldom gets as far as a sound: once in 120 frames
+// a kart, and then only every second time. Until then it only reads the two karts and counts in its own actor, so it waits for
+// nobody: karts that touch run in the game's order anyway.
+static bool KartGate_HornSounds(uint32_t own, uint32_t other) {
+    if (Memory::Read32(Memory::Read32(Memory::Read32(Memory::Read32(own + 0xDC)) + 4) + 8) & 0x11) return false;
+    const uint32_t kind = Memory::Read32(own + 0xE4);
+    if (kind < 2 && kind == Memory::Read32(other + 0xE4)) return false;
+    return int8_t(Memory::Read8(own + 0xD3)) >= 120 && uint8_t(Memory::Read8(own + 0xD4) + 1) != 2;
+}
 extern "C" void KartGate_SoundHorn_807091ac(CpuContext* ctx) {
-    KartWorkers::WaitForEarlier();
+    if (KartWorkers::CurrentThread() < 0 || KartGate_HornSounds(ctx->gpr[3], ctx->gpr[4])) KartWorkers::WaitForEarlier();
     MKW_GUEST_NEXT(807091AC)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807091AC, KartGate_SoundHorn_807091ac, "KartGate_SoundHorn_807091ac");

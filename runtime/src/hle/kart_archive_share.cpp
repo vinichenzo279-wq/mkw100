@@ -729,9 +729,10 @@ REGISTER_NATIVE_WRAPPER_AS(0x80070B50, KartBatch_DrawXlu_80070b50, "KartBatch_Dr
 
 // Kart::StarAnmMgr::SetModelColorsImpl(this, ModelDirector*): the racer's paint on one model.
 extern "C" void KartShare_SetModelColours_8056be20(CpuContext* ctx) {
-    // Karts may run on several threads (kart_loops.cpp). In the game's order, and before g_lock: this stores colours, which sends the GX
-    // worker a command, and its ring takes commands from one thread at a time.
-    KartWorkers::WaitForEarlier();
+    // Karts may run on several threads (kart_loops.cpp). Each paints its own models, in any order; who has which part of the paint pool is
+    // under g_lock. What the GX worker must know of the store, a kart's thread keeps for the game thread.
+    // Not once half of the pool has been handed out: when there is none left, the order decides who stays as they are.
+    if ([] { std::lock_guard<std::mutex> lock(g_lock); return g_paintUsed > kPaintPoolSize / 2; }()) KartWorkers::WaitForEarlier();
     // Archives are listed here only in races that share them.
     const bool shares = WideBytes::Enabled() || [] { std::lock_guard<std::mutex> lock(g_lock); return !g_users.empty(); }();
     if (shares) {
