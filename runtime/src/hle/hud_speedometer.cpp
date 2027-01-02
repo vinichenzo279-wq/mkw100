@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 namespace {
 
@@ -213,7 +214,10 @@ extern "C" void HudSpeedo_ArchivesHolderCtor_8052a538(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052A538, HudSpeedo_ArchivesHolderCtor_8052a538, "HudSpeedo_ArchivesHolderCtor_8052a538");
 
-bool KartShare_ArchiveFileLoad(CpuContext* ctx);  // kart_archive_share.cpp: one copy per kart archive
+// kart_archive_share.cpp: one copy per kart archive, and the log of what was loaded
+bool KartShare_ArchiveFileLoad(CpuContext* ctx);
+std::string KartShare_ArchiveName(uint32_t path);
+void KartShare_LogArchive(uint32_t file, const std::string& path);
 
 // ArchiveFile::Load(this, path, ...): the UI holder's third archive is our file. Kart archives
 // past 255 racers go to kart_archive_share.cpp.
@@ -230,7 +234,11 @@ extern "C" void HudSpeedo_ArchiveFileLoad_80518e10(CpuContext* ctx) {
             if (logged++ < 4) RT_LOGF("speedometer", "UI archive 2 -> /MKW100/MKW100Speedo.szs\n");
         }
     }
-    if (!KartShare_ArchiveFileLoad(ctx)) MKW_GUEST_NEXT(80518E10)(ctx);
+    if (KartShare_ArchiveFileLoad(ctx)) return;
+    const uint32_t file = ctx->gpr[3];
+    const std::string path = KartShare_ArchiveName(ctx->gpr[4]);
+    MKW_GUEST_NEXT(80518E10)(ctx);
+    KartShare_LogArchive(file, path);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80518E10, HudSpeedo_ArchiveFileLoad_80518e10, "HudSpeedo_ArchiveFileLoad_80518e10");
 

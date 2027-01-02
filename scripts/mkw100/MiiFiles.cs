@@ -73,7 +73,7 @@ namespace Mkw100
         // What is wrong with a Mii, or null.
         public static string Problem(byte[] d)
         {
-            if (Bits(d, 0x00, 15, 1) != 0) return "marked invalid";
+            // Not the top bit of the first two bytes: RFLiConvertRaw2InfoCore (0x800C6C60) drops it, and many Miis have it set.
             int month = Bits(d, 0x00, 10, 4), day = Bits(d, 0x00, 5, 5);
             int[] days = { 0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
             if (month > 12 || (month == 0) != (day == 0) || (month != 0 && day > days[month])) return "birthday";
@@ -101,7 +101,6 @@ namespace Mkw100
         {
             switch (problem)
             {
-                case "marked invalid": return "It is marked as not valid in its file.";
                 case "birthday": return "Its birthday is not a real date.";
                 case "favourite colour": return "Its favourite colour is not one of the Wii's twelve.";
                 case "no name": return "It has no name. A Mii on the Wii needs one.";

@@ -1300,6 +1300,21 @@ bool GuidedStart(uint32_t racers) { return racers > kGridKarts; }
 constexpr float kGridGiant = 1.2f;  // a kart this much bigger than the grid's distances are for gets room of its own
 bool BiggerThanUsual() { return Chaos::FieldSize() > 1.01f || Chaos::OwnSize() > kGridGiant; }
 
+// Whether the floor at the start line belongs to an object and the course has none there: then the road behind the line does too, and the
+// grid needs the objects' floors. Without them the field stood at the first floor of the course, far behind the line (Retro Rewind's
+// Dolphin Shoals, whose field started on a jump instead of under water; also tAD and SW Yoshi's Island. The other 224 have their own.)
+bool LineOnObject(CpuContext* ctx, uint32_t ktpt) {
+    const GridVec line = ReadVec(ktpt);
+    const auto floorThere = [&](bool courseOnly) {
+        const CourseFloorOnly only(courseOnly);
+        float floor = 0;
+        return FloorAt(ctx, line[0], line[1] + 50.0f, line[2], floor);
+    };
+    if (Memory::Read32(kGridCourseColl) == 0 || floorThere(true) || !floorThere(false)) return false;
+    std::fprintf(stderr, "[start-grid] the floor at the start line belongs to an object: the grid takes the objects' floors too\n");
+    return true;
+}
+
 bool PlaceRoadGrid(CpuContext* ctx, uint32_t ktpt, uint32_t rank, uint32_t racers, uint32_t position, uint32_t rotation) {
     const uint32_t karts = StartGrid::SlotsFor(racers);
     std::vector<RoadSlot>& slots = g_roadSlots;
@@ -1317,11 +1332,12 @@ bool PlaceRoadGrid(CpuContext* ctx, uint32_t ktpt, uint32_t rank, uint32_t racer
         // smaller one.
         static const float widest = [] { const char* t = std::getenv("MKW100_TEST_GRID_SQUEEZE"); return t ? float(std::atof(t)) : 1.0f; }();
         static const bool noRoadOnly = std::getenv("MKW100_TEST_GRID_OFF_ROAD") != nullptr;  // to compare
+        const bool ownFloor = !LineOnObject(ctx, ktpt);
         // Too many karts for one lap: closer rows and lanes (a kart is about 150 wide and 200 long). 10240 fit
         // at 0.6 on all but Wario's Gold Mine.
         auto build = [&](uint32_t field) {
             bool lapFull = false;
-            const CourseFloorOnly courseOnly(true);
+            const CourseFloorOnly courseOnly(ownFloor);
             return widest >= 1.0f && !noRoadOnly && BuildRoadGrid(ctx, ktpt, field, slots, 1.0f, lapFull, kGridRoadPart);
         };
         // The grid of a field; how far apart it stands, 0 if it does not fit. Bigger karts stand that much farther apart, or as far
@@ -1334,7 +1350,7 @@ bool PlaceRoadGrid(CpuContext* ctx, uint32_t ktpt, uint32_t rank, uint32_t racer
                 return std::max(least, distance * std::min(0.9f, fits));
             };
             for (float distance = size; distance > 1.01f && widest >= 1.0f && !noRoadOnly;) {
-                const CourseFloorOnly courseOnly(true);
+                const CourseFloorOnly courseOnly(ownFloor);
                 if (BuildRoadGrid(ctx, ktpt, field, slots, distance, lapFull, kGridRoadPart) || BuildRoadGrid(ctx, ktpt, field, slots, distance, lapFull, 0)) {
                     std::fprintf(stderr, "[start-grid] karts of %.2f times the usual size: %.2f times the usual distances\n", size, distance);
                     return distance;
@@ -1351,7 +1367,7 @@ bool PlaceRoadGrid(CpuContext* ctx, uint32_t ktpt, uint32_t rank, uint32_t racer
                 if (least > 0.95f || widest < 1.0f || noRoadOnly) break;
                 if (first < closest) break;
                 for (float distance = first;; distance = nextTry(distance, closest)) {
-                    const CourseFloorOnly courseOnly(true);
+                    const CourseFloorOnly courseOnly(ownFloor);
                     if (BuildRoadGrid(ctx, ktpt, field, slots, distance, lapFull, part)) {
                         std::fprintf(stderr, "[start-grid] karts of %.2f times the usual size: %.2f times the usual distances\n", size, distance);
                         return distance;
@@ -1363,7 +1379,7 @@ bool PlaceRoadGrid(CpuContext* ctx, uint32_t ktpt, uint32_t rank, uint32_t racer
                 lapFull = false;
                 for (const float squeeze : {1.0f, 0.85f, 0.7f, 0.6f, 0.55f, 0.5f}) {
                     if (squeeze > widest + 0.01f) continue;
-                    const CourseFloorOnly courseOnly(!objectFloors);
+                    const CourseFloorOnly courseOnly(ownFloor && !objectFloors);
                     if (BuildRoadGrid(ctx, ktpt, field, slots, squeeze, lapFull, 0)) return squeeze;
                     if (!lapFull) break;
                     std::fprintf(stderr, "[start-grid] %u karts do not fit one lap at %.2f of the usual distances%s\n", field, squeeze,

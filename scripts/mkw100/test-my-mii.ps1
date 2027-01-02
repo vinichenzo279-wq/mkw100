@@ -72,6 +72,10 @@ Check (Throws { [Mkw100.MiiFiles]::Read($two) } '*damaged*') 'a wrong checksum i
 $bad = New-Mii 'Bad' 3; $bad[0x22] = 0xFE
 [IO.File]::WriteAllBytes($two, $bad)
 Check (Throws { [Mkw100.MiiFiles]::Read($two) } '*hair*') 'values out of range are refused'
+$topBit = New-Mii 'Top' 4; $topBit[0] = $topBit[0] -bor 0x80
+[IO.File]::WriteAllBytes($two, $topBit)
+$got = @([Mkw100.MiiFiles]::Read($two))
+Check ($got.Count -eq 1 -and $got[0].Name -ceq 'Top' -and $got[0].Raw[0] -eq $topBit[0]) 'a Mii with the top bit of its first byte set is fine, and stays as it is'
 [IO.File]::WriteAllBytes($two, (New-Object byte[] 96))
 Check (Throws { [Mkw100.MiiFiles]::Read($two) } '*3DS*') 'a 3DS Mii is named as one'
 

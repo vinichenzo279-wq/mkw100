@@ -1351,7 +1351,8 @@ function Get-Ends([string]$File, [int]$First, [int]$Last) {
     if ($First -gt 0) {
         $begin = $begin.Substring(0, [Math]::Max(0, $begin.LastIndexOf("`n")))
         # Which mod folders and files of one's own the game found comes after the start, and explains most of what is wrong in the menus.
-        $mods = @($texts[0].Substring($begin.Length) -split "`n" | Where-Object { $_ -match '^\[(riivolution|my-stuff|dvd)\] ' } | Select-Object -First 15)
+        $cut = @($texts[0].Substring($begin.Length) -split "`n")
+        $mods = @($cut | Where-Object { $_ -match '^\[(riivolution|my-stuff|dvd)\] ' } | Select-Object -First 15) + @($cut | Where-Object { $_ -match '^\[archive\] .*NOT LOADED' } | Select-Object -First 10)
         $begin += "`n[...]`n" + $(if ($mods) { ($mods -join "`n") + "`n[...]`n" } else { '' })
     }
     $end = $texts[-1].Substring([Math]::Max(0, $texts[-1].Length - $Last))

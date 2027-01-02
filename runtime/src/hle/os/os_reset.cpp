@@ -14,6 +14,8 @@
 #include <chrono>
 #include <thread>
 
+std::string KartShare_MenuFilesMissing();  // kart_archive_share.cpp
+
 namespace {
 
 static std::string ReadGuestStringSafe(uint32_t addr)
@@ -51,6 +53,8 @@ extern "C" void PPCHalt_8012E5A4()
         details = "Mario Kart Wii could not build the interface for " + g_layoutPanicControl +
                   " (LinkList.h:573). Try starting without custom mods. If the problem persists, "
                   "verify the game and mod files.";
+        const std::string missing = KartShare_MenuFilesMissing();
+        if (!missing.empty()) details += " These menu files were not loaded: " + missing + ".";
     }
     RuntimeCrash::WriteCrashArtifacts("halt", details);
     SetRuntimeExitCode(EXIT_FAILURE);

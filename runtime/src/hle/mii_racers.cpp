@@ -119,10 +119,10 @@ StoreData WithChecksum(const uint8_t* raw) {
 }
 
 // What is wrong with a Mii, or nullptr: the limits of the game's own check, so that no value reaches
-// its texture tables out of range.
+// its texture tables out of range. The top bit of the first two bytes is not among them: the converter drops it (0x800C6C60), and many
+// Miis have it set. Up to 1.3.2 those were refused here.
 const char* Problem(const uint8_t* d) {
     const auto bits = [d](uint32_t at, uint32_t shift, uint32_t count) { return U16(d, at) >> shift & ((1u << count) - 1); };
-    if (bits(0x00, 15, 1)) return "marked invalid";
     const uint32_t month = bits(0x00, 10, 4), day = bits(0x00, 5, 5);
     constexpr std::array<uint32_t, 13> days{{0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}};
     if (month > 12 || (month == 0) != (day == 0) || (month && day > days[month])) return "birthday";
