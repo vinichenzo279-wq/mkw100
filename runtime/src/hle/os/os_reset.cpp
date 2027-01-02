@@ -15,6 +15,7 @@
 #include <thread>
 
 std::string KartShare_MenuFilesMissing();  // kart_archive_share.cpp
+std::string KartShare_ModMenuFile();
 
 namespace {
 
@@ -55,6 +56,10 @@ extern "C" void PPCHalt_8012E5A4()
                   "verify the game and mod files.";
         const std::string missing = KartShare_MenuFilesMissing();
         if (!missing.empty()) details += " These menu files were not loaded: " + missing + ".";
+        else if (const std::string mods = KartShare_ModMenuFile(); !mods.empty()) {
+            details += " The mod's menu file that was loaded is " + mods + ". It may belong to another mod or to an older version: "
+                       "look for it in your MyStuff folder, and in the Assets and Patches folders of the mod.";
+        }
     }
     RuntimeCrash::WriteCrashArtifacts("halt", details);
     SetRuntimeExitCode(EXIT_FAILURE);

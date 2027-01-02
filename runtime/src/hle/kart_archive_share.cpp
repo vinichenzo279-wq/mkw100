@@ -798,6 +798,7 @@ namespace {
 std::mutex g_archiveLogLock;
 std::map<std::string, bool> g_archiveLog;     // path, and whether it was loaded the last time
 std::vector<std::string> g_menuFilesMissing;  // of these, the menus' that were not loaded
+std::string g_modMenuFile;                    // the menu archive of a Pulsar pack, with its size
 }  // namespace
 
 std::string KartShare_ArchiveName(uint32_t path) { return GuestPath(path); }
@@ -815,6 +816,7 @@ void KartShare_LogArchive(uint32_t file, const std::string& path) {
     const auto missing = std::find(g_menuFilesMissing.begin(), g_menuFilesMissing.end(), path);
     if (loaded && missing != g_menuFilesMissing.end()) g_menuFilesMissing.erase(missing);
     else if (!loaded && path.find("UI") != std::string::npos) g_menuFilesMissing.push_back(path);
+    if (loaded && path.find("UIAssets") != std::string::npos) g_modMenuFile = path + " (" + std::to_string(size) + " bytes)";
     if (loaded) RT_LOGF("archive", "%s: %u bytes\n", path.c_str(), size);
     else RT_LOGF("archive", "%s: NOT LOADED (state %u): there is no such file, or no room for it\n", path.c_str(), state);
 }
@@ -825,6 +827,12 @@ std::string KartShare_MenuFilesMissing() {
     std::string text;
     for (const std::string& path : g_menuFilesMissing) text += (text.empty() ? "" : ", ") + path;
     return text;
+}
+
+// A mod's own menu file that was loaded, empty without one. The wrong one loads as well, and lacks what the mod's code asks for.
+std::string KartShare_ModMenuFile() {
+    std::lock_guard<std::mutex> lock(g_archiveLogLock);
+    return g_modMenuFile;
 }
 
 // Before the heap spanning [start, end) is emptied or destroyed (race_heap.cpp): forget the files
