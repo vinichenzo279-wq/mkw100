@@ -60,6 +60,8 @@ bool Bucket(uint32_t count, Element element, Ranked& byRank) {
 
 } // namespace
 
+bool AIPace_GameRule();  // ai_pace.cpp, for tests
+
 // What 0x80741660 does after it has put everybody in order. The extra speed for a human who leads (0x80742944, 0x807434D0) is used up in
 // every step, and the phases of a race (+0x34) count steps: left out with the order, the first worked in one step of four and a
 // phase lasted four times as long.
@@ -91,7 +93,7 @@ extern "C" void AIRankManager_Update_80741660(CpuContext* ctx) {
         const uint32_t info = Memory::Read32(0x809BD730);
         if (info && Memory::Read32(info + 0x28) == 2 && (Memory::Read32(info + 0x20) & 3)) {
             const uint32_t self = ctx->gpr[3];
-            if (static_cast<int32_t>(Memory::Read32(self + kRankCpuCount)) > 0) AIRankRestOfStep(ctx, self);
+            if (static_cast<int32_t>(Memory::Read32(self + kRankCpuCount)) > 0 && !AIPace_GameRule()) AIRankRestOfStep(ctx, self);
             return;
         }
     }

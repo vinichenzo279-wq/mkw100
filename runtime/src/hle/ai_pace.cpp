@@ -42,7 +42,7 @@ constexpr float kPaceCatchUp = 10.0f;
 // much less the last one gets, and how far the wave goes up and down.
 struct PaceShape { float front = 0.0f, back = 13.0f, wave = 6.0f; bool game = false; };
 
-// MKW100_TEST_CPU_PACE: "game" for the game's own rule, or "front,back,wave" to try other numbers.
+// MKW100_TEST_CPU_PACE: "game" for the races of 1.3.1 (the game's own rule, and ai_rank.cpp as it was), or "front,back,wave" to try other numbers.
 const PaceShape& Shape() {
     static const PaceShape shape = [] {
         PaceShape s;
@@ -61,6 +61,8 @@ float Wave(uint32_t racer, uint32_t step) {
 }
 
 } // namespace
+
+bool AIPace_GameRule() { return Shape().game; }  // ai_rank.cpp
 
 // The distance (f1) this computer racer should have to the first one. Called once a step for each of them, on several threads: it only
 // reads, and only what AI::Manager wrote before the karts' turn.
