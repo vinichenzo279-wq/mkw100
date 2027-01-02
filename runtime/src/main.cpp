@@ -1348,8 +1348,10 @@ LONG CALLBACK SehLogger(EXCEPTION_POINTERS* info) {
             info->ExceptionRecord->ExceptionInformation[0] != 0)) {
         return EXCEPTION_CONTINUE_EXECUTION;
     }
-    // First-chance software exceptions belong to their frame handlers.
-    if (info->ExceptionRecord->ExceptionCode == static_cast<DWORD>(RPC_E_DISCONNECTED) ||
+    // First-chance software exceptions belong to their frame handlers. Windows raises its RPC_E_ numbers (0x8001....) and handles them
+    // itself: RPC_E_DISCONNECTED, and RPC_E_CANTCALLOUT_ININPUTSYNCCALL when another program reads what is in this window, as screen
+    // readers do (a fatal error window for the player, 02.01.2027).
+    if ((info->ExceptionRecord->ExceptionCode & 0xFFFF0000u) == 0x80010000u ||
         info->ExceptionRecord->ExceptionCode == kCppExceptionCodeGcc ||
         info->ExceptionRecord->ExceptionCode == kCppExceptionCodeMsvc ||
         (info->ExceptionRecord->ExceptionCode & 0x20000000u) != 0) {

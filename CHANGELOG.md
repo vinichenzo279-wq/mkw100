@@ -12,6 +12,7 @@ Races of more than 13 racers end differently than in 1.3.1, because of the first
 - **Still too fast, or too slow?** F10, Race, **CPU difficulty** goes from Easy to Impossible and counts from the next race.
 - **Faster in Rainbow Road with many racers**, and a little faster everywhere when all karts are solid (both by IchNukeDichWeg).
 - **New: a button for your European game file** (Windows). MKW100 needs the European game (PAL). If your WiiCompiled has the American or Japanese one, press **Choose your European game file** in the MKW100 window: it unpacks the file into its own folder in a minute or two, and your WiiCompiled stays as it is. Until now WiiCompiled had to be removed and installed again for that.
+- **Fixed: another program could close the game** just by reading what is in its window, as screen readers do ("A native Windows exception (0x8001010D)", Windows).
 - **Fixed: the build stopped after you chose another WiiCompiled folder**, with "unable to find a build program corresponding to Ninja" (Windows).
 - **New: a report in one step** (Windows). When the game has to close because of an error that we should see, its window asks whether to copy a report. Press Yes: the MKW100 window opens with the report already copied, and you only paste it. Its second line now says which race it was: how many racers, which track, which mode, and how far it was.
 - **The install guide has the steps** for your European game, for starting over, and for removing MKW100. The messages about WiiCompiled say what to press in Wheel Wizard.
