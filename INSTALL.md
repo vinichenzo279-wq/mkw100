@@ -30,6 +30,15 @@ Use a current WiiCompiled: 0.9 or newer. Older ones (0.2.x) do not fit, and the 
 
 Remember where that folder is. MKW100 finds it by itself when it is in the usual place, and asks for it otherwise.
 
+### Your WiiCompiled has the American or Japanese game
+
+MKW100 only works with the European one. If you also have your European disc as a file, WiiCompiled has to be installed once more with it:
+
+1. Open Wheel Wizard, **Settings**, and there the page **Wheel Wizard**. Under "Mario Kart Wii Game File" choose your European (PAL) file.
+2. On the page **WiiCompiled** of the same settings press **Uninstall**. This also deletes the saves and Miis you made in WiiCompiled itself. Those of Dolphin stay.
+3. Go back to Wheel Wizard's first page, install WiiCompiled again and let it finish.
+4. Open MKW100 again. It finds the new one by itself.
+
 ## Step 2: Get MKW100
 
 1. Download **MKW100-Setup.exe** from [the newest release](https://github.com/vinichenzo279-wq/mkw100/releases/latest). It is under **Assets**. The file is small: it holds no game, it only gets MKW100 and opens its window. Your browser may hold it back because few people have downloaded it yet. In Edge: open the list of downloads, click the three dots beside the file, then **Keep**.
@@ -172,8 +181,8 @@ Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-M
 |---|---|
 | `Missing game data: ...GameAssets\DATA` or `There is no folder ...` | The path you typed is not the WiiCompiled folder. Check step 1 and run again. |
 | `WiiCompiled is not in the folder ... any more` | You moved WiiCompiled. Give its new folder; your settings and saves stay. |
-| `Missing user-owned main.dol` / `StaticR.rel` / `original cached dependencies` | Your WiiCompiled install has no build kit. Rerun the WiiCompiled installer with it (step 1). |
-| `The game files are not the ones needed` or `The game in this WiiCompiled folder is ...` | The message says what was found: another region, another revision, or a changed or damaged file. MKW100 only works with an unmodified European (PAL) disc, `RMCP01`, although WiiCompiled itself also accepts the American and Japanese ones. Run the WiiCompiled installer again with a PAL disc image, then this one. |
+| `Missing user-owned main.dol` / `StaticR.rel` / `original cached dependencies` | Your WiiCompiled is not complete. Uninstall it in the Settings of Wheel Wizard and install it again there (step 1). |
+| `The game files are not the ones needed` or `The game in this WiiCompiled folder is ...` | The message says what was found: another region, another revision, or a changed or damaged file. MKW100 only works with an unmodified European (PAL) disc, `RMCP01`, although WiiCompiled itself also accepts the American and Japanese ones. Here is [how to change to your European game](#your-wiicompiled-has-the-american-or-japanese-game). |
 | `dotnet.exe not on PATH`, `no SDK installed` or `The .NET SDK on this PC is too old` | Install the .NET SDK as in [Without the window](#without-the-window), then open a **new** window and rerun. |
 | `Python is needed` | Only for Item Fever's items in Retro Rewind, Gecko codes and 8P Splitscreen: install Python from python.org with "Add python.exe to PATH" ticked, then open a **new** window and rerun. |
 | `git.exe is needed` | Install Git ([how](#get-mkw100-with-powershell)), then open a new window and rerun. |
@@ -181,12 +190,27 @@ Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-M
 | `error NU1100: Unable to resolve 'YamlDotNet'` (or `Tomlyn`) | The .NET SDK could not download its packages. Check that you are online, update to the latest `mkw100` (it brings its own package source), then rerun. |
 | `Your WiiCompiled is newer than this MKW100 knows` | Double-click **Update-MKW100.cmd**. If there is no newer MKW100 yet, one will follow. |
 | `MKW100 needs ... GB of free space` | Make room on that drive and run it again. |
-| `Your WiiCompiled install does not fit this MKW100` | Your WiiCompiled is too old. Get the newest one with its full build kit (step 1), then run this installer again. |
+| `Your WiiCompiled install does not fit this MKW100` | Your WiiCompiled is too old. Update it in Wheel Wizard (step 1), then run this installer again. |
 | `The processor of this PC is too old` | MKW100 can't run on this PC. |
 | `Close ...WiiCompiled.exe, then rerun the installer` | The game is still open. Close it and run the installer again. |
 | `Build failed` | Something went wrong while building. The reason is in `build_failure.txt` in the folder `mkw100\build-logs\`: attach it, and `build_steps.txt` from the same folder, to [a report to us](https://github.com/vinichenzo279-wq/mkw100/issues/new/choose). |
 
-If you want to start over, delete the `install-options.json` file in the `mkw100` folder. The installer then asks for your WiiCompiled folder again.
+If only the folder of WiiCompiled is wrong, delete the `install-options.json` file in the `mkw100` folder. The installer then asks for it again.
+
+## Starting over, or removing MKW100
+
+MKW100 is only its own folder. There is nothing to uninstall in Windows, and your WiiCompiled stays as it is.
+
+**First try the small things:** **Repair** under **Versions** installs the same version again and keeps saves and settings. If the settings are mixed up, close the game, rename `play\UserData\Config.toml` and press **Repair** then: it makes a new one with the normal settings.
+
+**A completely new installation:**
+
+1. Close the game and the MKW100 window, and rename the folder `mkw100` to `mkw100-old`.
+2. Start **MKW100-Setup.exe** ([step 2](#step-2-get-mkw100)) and choose a new folder.
+3. To keep your licence and records, copy the folder `NAND` from `mkw100-old\play\UserData` into the new `play\UserData` before you play. Your videos are in `mkw100-old\play\UserData\Recordings`.
+4. When everything works, delete `mkw100-old`.
+
+**To remove MKW100,** keep what you want from `play\UserData` and delete the `mkw100` folder. Delete it in Explorer (right click, Delete), not with a command: the folder `Dependencies` in it is a link into WiiCompiled, and some commands would empty what it leads to.
 
 Retro Rewind and Item Fever versions are described in `README.md`.
 
