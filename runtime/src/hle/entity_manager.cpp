@@ -620,7 +620,7 @@ void SearchSphere(float radius, uint32_t posAddr, uint32_t flag) {
 
 } // namespace
 
-void KartGates_FoundFloor(uint32_t address);  // kart_gates.cpp
+uint32_t KartGates_FoundFloor(uint32_t address);  // kart_gates.cpp
 
 // Karts on several threads (kart_loops.cpp): a helper thread's searches keep their results to themselves.
 void EntityManager_OwnResults(int thread, bool on) {
@@ -835,7 +835,7 @@ extern "C" void EntityManager_GetNext_80785ec4(CpuContext* ctx) {
         // that was the last kart on the thread, and races on Bowser's Castle ended differently each time.
         if (vt == 0x808D62F8 || vt == 0x808C1A20 || vt == 0x808C1B48 || vt == 0x808C1C70 || vt == 0x808C1D98) return;
     }
-    KartGates_FoundFloor(ctx->gpr[3]);
+    ctx->gpr[3] = KartGates_FoundFloor(ctx->gpr[3]);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80785EC4, EntityManager_GetNext_80785ec4, "EntityManager_GetNext_80785ec4");
 

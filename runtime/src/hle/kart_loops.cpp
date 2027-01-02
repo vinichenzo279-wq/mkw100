@@ -77,6 +77,7 @@ void EntityManager_KartPairs(const std::vector<uint32_t>& units, const std::vect
 void KartGates_BeginFloors(CpuContext* ctx, uint32_t karts);
 void KartGates_NoteClouds(uint32_t karts);
 void KartGates_EndFloors();
+void KartGates_KeepLists(int thread, uint32_t kart);
 
 // balloon_battle.cpp: the racers each battle driver looks at while it drives; whether they are ours and so known here.
 void BattleAI_Opponents(std::vector<std::pair<uint32_t, uint32_t>>& out);
@@ -437,6 +438,7 @@ void KartLoops_Kart(void*, int thread, uint32_t kart) {
     ctx->lr = g_kartLoop.returnAddress;
     if (g_kartRecord) AccessTrace::KartBegin(int(kart));
     g_kartLoop.call(ctx);
+    KartGates_KeepLists(thread, kart);
     if (g_kartRecord) AccessTrace::KartEnd();
     if (g_kartRoutes.holder != 0) g_kartRoutes.after[kart] = KartLoops_ReadRoute(g_kartRoutes.controllers[kart]);
 }
