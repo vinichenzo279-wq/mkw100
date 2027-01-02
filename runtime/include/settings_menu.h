@@ -58,6 +58,7 @@ struct Value {
     std::function<bool()> changed{};           // empty: get() is not `normal`
     std::function<void()> reset{};             // empty: set(normal)
     std::function<std::string()> note{};       // more for the help bar that depends on something
+    std::function<std::string()> warning{};    // the same in the colour of a warning, above everything else
     std::function<void(float)> draw{};         // Control, Block, Fold: the width there is
     std::function<bool()> waiting{};           // changed, but it needs a restart of the game. Empty: for a Row with `restart`, get() is not what it was at first
     std::function<void()> leave{};             // the page is left or the menu closed: keep what was typed. Makes no ImGui calls

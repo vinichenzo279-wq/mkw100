@@ -12,15 +12,21 @@
 // While every count and rank fits 12 the game's functions run unchanged; otherwise these do the
 // same with buckets for every possible rank, CPU elements 12+ in the class's shadow windows.
 
+#include "ai_pace.h"
 #include "guest_abi/array_overflow.h"
+#include "netplay.h"
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "memory.h"
 #include "local_vs.h"
 
+#include "runtime_log.h"
+
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 
 namespace {
 
@@ -87,6 +93,49 @@ static void AIRankRestOfStep(CpuContext* ctx, uint32_t self) {
     ctx->gpr[3] = r3;
 }
 
+// For the rubber band of Impossible (ai_pace.cpp): how far the best human still racing has come. In split screen that is the best of them,
+// online too: there the people of the other games stand among the computer racers.
+static void AIRankBestHuman(uint32_t self) {
+    const uint32_t info = Memory::Read32(0x809BD730), players = info ? Memory::Read32(info + 0xC) : 0;
+    if (!players) return;
+    bool any = false;
+    float best = 0.0f;
+    const auto look = [&](uint32_t rank) {
+        if (Memory::Read32(Memory::Read32(players + 4 * AIPace::RacerOf(rank)) + 0x38) & 2) return;  // finished, or knocked out
+        const float at = Memory::ReadFloat32(rank + 0x20);
+        best = any ? std::max(best, at) : at;
+        any = true;
+    };
+    const uint32_t cpus = Memory::Read32(self + kRankCpuCount);
+    const ArrayOverflow::ArrayClass& c = ArrayOverflow::Class(kAiRankClass);
+    for (uint32_t i = 0; i < std::min(Memory::Read32(self + kRankRealCount), kRealSlots); ++i) look(Memory::Read32(self + kRealArray + i * kRankStride));
+    for (uint32_t i = 0; Netplay::Active() && i < cpus; ++i) {
+        const uint32_t rank = Memory::Read32(RankElement(c, self, i));
+        if (Netplay::IsRemoteHuman(AIPace::RacerOf(rank))) look(rank);
+    }
+    AIPace::Note(any, best);
+    // MKW100_TEST_CPU_PACE_LOG=<n>: every n steps, what speed the computer racers wanted in the last step, and their highest.
+    static const uint32_t log = [] { const char* t = std::getenv("MKW100_TEST_CPU_PACE_LOG"); return t ? uint32_t(std::max(1, std::atoi(t))) : 0u; }();
+    const uint32_t step = Memory::Read32(info + 0x20);
+    if (log == 0 || step == 0 || step % log != 0 || cpus == 0 || cpus > ArrayOverflow::kMaxPlayers) return;
+    struct Part { uint32_t racers = 0; float least = 1e9f, most = -1e9f, sum = 0, top = 0; };
+    std::array<Part, 2> parts{};  // ahead of the best human (or all, without one), behind
+    for (uint32_t i = 0; i < cpus; ++i) {
+        const uint32_t rank = Memory::Read32(RankElement(c, self, i));
+        const uint32_t movement = Memory::Read32(Memory::Read32(Memory::Read32(Memory::Read32(rank + 4))) + 0x28);
+        Part& part = parts[any && Memory::ReadFloat32(rank + 0x20) < best ? 1 : 0];
+        const float want = Memory::ReadFloat32(movement + 0x1C);
+        ++part.racers;
+        part.least = std::min(part.least, want), part.most = std::max(part.most, want), part.sum += want;
+        part.top = std::max(part.top, Memory::ReadFloat32(movement + 0x2C));
+    }
+    for (size_t k = 0; k < parts.size(); ++k) {
+        const Part& p = parts[k];
+        if (p.racers) RT_LOGF("ai", "step %u, tier %d, %u computer racers %s: want %.1f to %.1f, mean %.1f, highest speed up to %.1f\n", step, AIPace::Tier(), p.racers,
+                              k ? "behind the best human" : any ? "ahead of the best human" : "without a human", p.least, p.most, p.sum / float(p.racers), p.top);
+    }
+}
+
 // the ai uses these standings for pace targets. raceinfo still ranks every kart each tick.
 extern "C" void AIRankManager_Update_80741660(CpuContext* ctx) {
     if (LocalVs::LargeRace()) {
@@ -97,7 +146,9 @@ extern "C" void AIRankManager_Update_80741660(CpuContext* ctx) {
             return;
         }
     }
+    const uint32_t self = ctx->gpr[3];
     MKW_GUEST_NEXT(80741660)(ctx);
+    AIRankBestHuman(self);  // only in the steps that put everybody in order: until the next one both distances are from the same step
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80741660, AIRankManager_Update_80741660, "AIRankManager_Update_80741660");
 

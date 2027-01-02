@@ -138,8 +138,9 @@ extern "C" void KartPair_Touch_8056eef4(CpuContext* ctx) {
         MKW_GUEST_NEXT(8056EEF4)(ctx);
         told += apart;
         touched += ctx->gpr[3] != 0;
-        wrong += apart && ctx->gpr[3] != 0;
-        if (const uint64_t n = ++asked; n % 4000000 == 0) {
+        const bool mistake = apart && ctx->gpr[3] != 0;
+        wrong += mistake;
+        if (const uint64_t n = ++asked; mistake || n == 10000 || n % 250000 == 0) {
             RT_LOGF("kart-pairs", "%llu pairs, %llu told apart, %llu touched, %llu wrong\n", (unsigned long long)n,
                     (unsigned long long)told.load(), (unsigned long long)touched.load(), (unsigned long long)wrong.load());
         }

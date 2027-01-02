@@ -58,8 +58,10 @@ struct RuntimeUserConfig {
     std::optional<uint32_t> localVsStartPosition;        // your grid position in race 1: 0 last, 65535 random
     std::map<std::string, int> chaos;                   // [chaos]: the chaos options by name (hle/chaos.h)
     std::optional<bool> localVsCarefulCpus;              // computer racers drive more carefully, offline (default false; cpu_way.cpp)
+    std::optional<uint32_t> localVsLooseBlocks;          // the most racers with which SNES Ghost Valley 2 has its loose blocks (loose_blocks.h)
     std::optional<std::string> localVsCrowd;             // from 1,000 racers on: karts in a crowd "push", "through", "solid" (LocalVs::CrowdRule)
     std::optional<std::string> localVsItemWaits;         // seconds without lightning, blue shells, Bloopers, POW Blocks (hle/item_waits.h)
+    std::optional<std::string> localVsItemLimits;        // how many of a kind of item there may be at once (hle/item_own_limits.h)
     std::optional<std::string> localVsItemsOut;          // how many items may be out at once: "original", "some", "field" (LocalVs::ItemsOut)
     std::optional<bool> localVsCrowdThrough;             // before 28.12.2026: false was "solid"
     std::optional<bool> localVsResultsScroll;            // past 12 racers: the results roll up to the winner by themselves (default false)
@@ -68,7 +70,6 @@ struct RuntimeUserConfig {
     std::optional<bool> localVsPlaceSound;               // the sound when your place changes (default true)
     std::optional<uint32_t> localVsCpuDifficulty;        // 0: the rules page, 1..5 Easy..Impossible
     std::optional<uint32_t> localVsVeryHardBoost;        // CPU speed added above Hard (40)
-    std::optional<uint32_t> localVsImpossibleBoost;      // (80)
     std::optional<uint32_t> localVsLapKoPerLap;          // 0: Retro Rewind's setting, else 1..25
     std::optional<bool> localVsImpossibleCpus;
     std::optional<std::string> localVsScoring;           // "steps" (default), "classic_spread", "classic_top12", "linear"
@@ -571,8 +572,10 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsLaps = FindConfigUint(document, "local_vs", "laps");
     config.localVsStartPosition = FindConfigUint(document, "local_vs", "start_position");
     config.localVsCarefulCpus = FindConfigValue<bool>(document, "local_vs", "careful_cpus");
+    config.localVsLooseBlocks = FindConfigUint(document, "local_vs", "loose_blocks");
     config.localVsCrowd = FindConfigValue<std::string>(document, "local_vs", "crowd");
     config.localVsItemWaits = FindConfigValue<std::string>(document, "local_vs", "item_waits");
+    config.localVsItemLimits = FindConfigValue<std::string>(document, "local_vs", "item_limits");
     config.localVsItemsOut = FindConfigValue<std::string>(document, "local_vs", "items_out");
     config.localVsCrowdThrough = FindConfigValue<bool>(document, "local_vs", "crowd_through");
     if (document.contains("chaos") && document.at("chaos").is_table()) {
@@ -586,7 +589,6 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.localVsViewLabel = FindConfigValue<std::string>(document, "local_vs", "view_label");
     config.localVsCpuDifficulty = FindConfigUint(document, "local_vs", "cpu_difficulty");
     config.localVsVeryHardBoost = FindConfigUint(document, "local_vs", "very_hard_boost");
-    config.localVsImpossibleBoost = FindConfigUint(document, "local_vs", "impossible_boost");
     config.localVsLapKoPerLap = FindConfigUint(document, "local_vs", "lap_ko_per_lap");
     config.localVsImpossibleCpus = FindConfigValue<bool>(document, "local_vs", "impossible_cpus");
     config.localVsMinimap = FindConfigValue<bool>(document, "local_vs", "minimap");
@@ -933,14 +935,15 @@ inline std::string FormatString(std::string_view value) {
 // this file has been through; whoever picks the old value again after that keeps it.
 // Changed a default? Add a row with the next number and the OLD default.
 struct ChangedDefault { int number; std::string_view section, key, was; };
-inline constexpr std::array<ChangedDefault, 7> kChangedDefaults = {{
+inline constexpr std::array<ChangedDefault, 8> kChangedDefaults = {{
     {1, "local_vs", "scoring", "classic_spread"},  // now "steps"
     {1, "local_vs", "crowd", "through"},           // now "solid"
     {1, "local_vs", "item_distribution", "even"},  // now "generous"
     {1, "local_vs", "several_cores", "false"},     // now true
-    {1, "chaos", "all_land", "0"},                 // now -1: on past 12 racers, offline
+    {1, "chaos", "all_land", "0"},                 // in 1.1.0 to 1.3.2 -1: on past 12 racers, offline. Now 0 again, see 3
     {2, "local_vs", "half_pictures_from", "512"},  // now 0: never
     {2, "local_vs", "adaptive_30fps", "true"},     // now false
+    {3, "chaos", "all_land", "-1"},                // now 0: off, the normal game as it was
 }};
 
 // The file's text after that, or nullopt when there is nothing to change or it does not parse. `changed` gets the names.

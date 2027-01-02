@@ -64,8 +64,8 @@ on the number of cores, so a kart here waits for exactly the earlier karts that 
    `MKW100_KART_FLOORS`), made when it first needs the floor in a loop. Each kart gets its own triangles back when it asks again. A kart
    that hits a floor notes which one: a copy is turned back into the floor at the end of the question (`ForgetCopy`), so no pointer to a
    copy outlives it. What the questions noted goes back to the floor after the loop. Ghost Valley 2's blocks are one floor. A kart
-   without a block in the nine cells around it asks its thread's copy, whose grid is empty. Floors past the 48th, and those whose size
-   the heap does not tell, have no copies: one kart at a time has them, in any order. A kart still waits for all earlier ones
+   without a block in the nine cells around it asks its thread's copy, whose grid is empty. Floors past the 48th, those of
+   more than 1,024 bytes (the roulette wheel) and those whose size the heap does not tell have no copies: one kart at a time has them, in any order. A kart still waits for all earlier ones
    - at a floor that moves in this frame and that nobody before it has asked yet: it has to see the floor where it was a frame ago
      if none of them asks. Which floors move is looked up before each loop;
    - if it asks a floor of which it has not listed the triangles in this loop;

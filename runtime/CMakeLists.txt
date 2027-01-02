@@ -262,12 +262,16 @@ set_source_files_properties(${MKW_PPC_SEMANTIC_RUNTIME_SOURCES} PROPERTIES
 # differently on Windows and Mac, and two of 255 start places that differ by one bit make it another race. The same goes for the
 # start places of big battles (battle_grid.cpp), for start_route.cpp, which chooses the route point a CPU starts towards, and for
 # race_oracle.cpp: its shortcut for the lap progress of big fields has to give what the game's own function gives, and for the speed of the
-# computer racers (ai_pace.cpp).
+# computer racers (ai_pace.cpp) and where across the road they drive (kart_loops.cpp, far_pairs.cpp, cpu_way.cpp): as part of a unity file
+# with fast-math, 300 racers drove another race after a source file was added elsewhere (02.01.2027).
 set_source_files_properties(
     "${CMAKE_CURRENT_LIST_DIR}/src/hle/start_grid.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/src/hle/battle_grid.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/src/hle/start_route.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/src/hle/ai_pace.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/src/hle/kart_loops.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/src/hle/far_pairs.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/src/hle/cpu_way.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/src/hle/race_oracle.cpp" PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION ON
     SKIP_PRECOMPILE_HEADERS ON

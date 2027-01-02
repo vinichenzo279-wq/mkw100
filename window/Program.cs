@@ -27,7 +27,8 @@ namespace Mkw100.Window
             {
                 if (command == "--after" && arguments.Length > 1) WaitFor(arguments[1]);
                 Start start = FindFolder();
-                using (SingleCopy single = SingleCopy.Take(WindowOf(start), delegate { if (window != null) window.BringToFront(); }))
+                start.Report = command == "--report";
+                using (SingleCopy single = SingleCopy.Take(WindowOf(start), delegate { if (window != null) window.BringToFront(); }, delegate { if (window != null) window.CopyReport(); }, start.Report))
                 {
                     if (single == null) return 0;
                     Application application = NewApplication();
@@ -100,6 +101,7 @@ namespace Mkw100.Window
         static int RunTests(string[] arguments)
         {
             TextWriter output = Output();
+            Places.Desktop = () => "";          // no test may ever write to the desktop of the PC it runs on
             try
             {
                 // With a folder: the story of SelfTest.Story.cs, which scripts\mkw100\test-window.ps1 prepares.

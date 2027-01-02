@@ -13,6 +13,16 @@ function Get-PlayStages([string]$Repo) {
 $RetiredStages = @('play-ikw', 'play-fkw')
 function Test-Retired([string]$Stage) { return (Split-Path -Leaf $Stage) -in $RetiredStages }
 
+# An empty MyStuff in each play folder, where the player's own tracks, textures and music go (runtime/src/hle/my_stuff.cpp).
+# It is the player's: what is there is never touched, and like UserData it is no part of a version. The game starts without it too.
+function Add-MyStuff([string]$Repo) {
+    foreach ($stage in @(Get-PlayStages $Repo | Where-Object { !(Test-Retired $_) })) {
+        $folder = Join-Path $stage 'MyStuff'
+        if (Test-Path -LiteralPath $folder) { continue }
+        try { [void][IO.Directory]::CreateDirectory($folder) } catch { Write-Warning "The folder $folder could not be made: $($_.Exception.Message)" }
+    }
+}
+
 # One line for each of them that is there, for the end of an installation.
 function Get-RetiredNotes([string]$Repo) {
     foreach ($stage in @(Get-PlayStages $Repo | Where-Object { Test-Retired $_ })) {
@@ -78,6 +88,32 @@ function Get-TypedPath([string]$Path) {
     $full = [IO.Path]::GetFullPath($Path.Trim().Trim('"'))
     if ($full -eq [IO.Path]::GetPathRoot($full)) { return $full }
     return $full.TrimEnd('\')
+}
+
+# The game files: the ones that the button "Choose your European game file" of the window unpacked into this folder, or else
+# WiiCompiled's. With files of its own here, WiiCompiled may have been installed with any version of the game.
+# (Functions and no variables: the scripts that use this file have names of their own.)
+function Get-OwnGameFolder([string]$Repo) { return Join-Path $Repo 'game-files' }
+function Get-OwnGame([string]$Repo) {
+    $data = Join-Path (Get-OwnGameFolder $Repo) 'GameAssets\DATA'
+    if (Test-Path -LiteralPath (Join-Path $data 'sys\fst.bin')) { return $data }
+    return ''
+}
+function Get-GameData([string]$Repo, [string]$InstallRoot) {
+    $own = Get-OwnGame $Repo
+    if ($own) { return $own }
+    return Join-Path $InstallRoot 'GameAssets\DATA'
+}
+# The build takes the two programs of the game from Assets\. Where they are missing, they come from the files unpacked here.
+function Copy-OwnPrograms([string]$Repo) {
+    $data = Get-OwnGame $Repo
+    if (!$data) { return }
+    foreach ($file in @('sys\main.dol', 'files\rel\StaticR.rel')) {
+        $copy = Join-Path $Repo "Assets\$(Split-Path -Leaf $file)"
+        if ((Test-Path -LiteralPath $copy) -or !(Test-Path -LiteralPath (Join-Path $data $file))) { continue }
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $copy)) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $data $file) -Destination $copy
+    }
 }
 
 # The Retro Rewind folder the WiiCompiled installer recorded, if any.
@@ -154,7 +190,7 @@ function Get-CpuProblem {
         $method.SetImplementationFlags('PreserveSig')
         if ($type.CreateType()::IsProcessorFeaturePresent(40)) { return '' }
     } catch { return '' }
-    return 'The processor of this PC is too old for MKW100. It needs an Intel processor from 2013 or an AMD processor from 2015, or a newer one.'
+    return 'The processor of this PC can''t run MKW100. It needs AVX2. Intel Core processors have that since 2013 and AMD processors since 2015, but many newer Pentium and Celeron models do not.'
 }
 # Windows 11 can refuse every program that is not signed or widely known, and one that was built on this PC is neither.
 $SmartAppControlText = 'Smart App Control is on in Windows. It blocks programs that are built on your own PC, and MKW100 is one, so the build or the game will probably be stopped. Windows Security, App & browser control, shows it.'
@@ -185,7 +221,7 @@ function Get-SdlProblem([string]$Dependencies, [string]$Aurora) {
             'Update MKW100 with Update-MKW100.cmd. If there is no newer MKW100 yet, one will follow.')
     }
     return ("Your WiiCompiled install does not fit this MKW100: it has SDL $have, and MKW100 needs SDL $want. " +
-        'Update WiiCompiled with its full build kit (the newest release from https://github.com/patchzyy/Wiicompiled/releases), then run Install-MKW100.cmd again.')
+        'Update WiiCompiled in Wheel Wizard, then run Install-MKW100.cmd again.')
 }
 
 # A link to a folder. Windows PowerShell reads -Target as a pattern, where [ ] and ` mean something else.

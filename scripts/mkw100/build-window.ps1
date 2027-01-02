@@ -1,7 +1,8 @@
 # Makes the MKW100 window (window\) with the C# compiler that is part of Windows, and prints where the program is:
 # build-window\<first 8 of the sources' SHA-256>\MKW100.exe. It does nothing when that one is there already.
 #   -Start   also starts it, and waits until its window is there. MKW100.cmd does this.
-param([switch]$Start)
+#   -Report  the window copies a report at once: the game had to close, and the player said yes there.
+param([switch]$Start, [switch]$Report)
 $ErrorActionPreference = 'Stop'
 trap { Write-Host $_.Exception.Message; exit 1 }   # a sentence, not a script error
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
@@ -60,7 +61,7 @@ foreach ($old in @(Get-ChildItem -LiteralPath $output -Directory | Where-Object 
 
 if ($Start) {
     # Through the shell: the window must not keep hold of this console. Not Start-Process, which takes [ ] in a path for wildcards.
-    $window = [Diagnostics.Process]::Start((New-Object Diagnostics.ProcessStartInfo -Property @{ FileName = $program; WorkingDirectory = $repo; UseShellExecute = $true }))
+    $window = [Diagnostics.Process]::Start((New-Object Diagnostics.ProcessStartInfo -Property @{ FileName = $program; Arguments = $(if ($Report) { '--report' } else { '' }); WorkingDirectory = $repo; UseShellExecute = $true }))
     try { [void]$window.WaitForInputIdle(15000) } catch { }     # it has ended already: then a window was open before
     if ($window.HasExited -and $window.ExitCode -ne 0) { throw 'The MKW100 window closed again at once.' }
 }

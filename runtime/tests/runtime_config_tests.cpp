@@ -286,6 +286,12 @@ int main() {
         changed.clear();
         if (!Require(RuntimeConfigFile::CarryOverText("[local_vs]\ndefaults_seen = 1\nhalf_pictures_from = 300\nadaptive_30fps = false\n", &changed) &&
                          changed.empty(), "a chosen picture setting did not stay")) return 1;
+        changed.clear();
+        if (!Require(RuntimeConfigFile::CarryOverText("[local_vs]\ndefaults_seen = 2\n[chaos]\nall_land = -1\n", &changed) &&
+                         changed == std::vector<std::string>{"chaos.all_land"}, "items on the road did not go back to off")) return 1;
+        changed.clear();
+        if (!Require(RuntimeConfigFile::CarryOverText("[local_vs]\ndefaults_seen = 2\n[chaos]\nall_land = 1\n", &changed) && changed.empty(),
+                     "items on the road that somebody switched on did not stay")) return 1;
         if (!Require(RuntimeConfigFile::CarryOverText("").has_value(), "a file without settings got no mark")) return 1;
         if (!Require(!RuntimeConfigFile::CarryOverText("[local_vs\n"), "a broken file was not left alone")) return 1;
     }

@@ -66,18 +66,19 @@ if (!$InstallRoot) { throw 'MKW100 needs the folder where WiiCompiled is install
 if (!(Test-Path -LiteralPath $InstallRoot -PathType Container)) { throw "There is no folder $InstallRoot. MKW100 needs the folder where WiiCompiled is installed. Nothing was changed." }
 $InstallRoot = (Resolve-Path -LiteralPath $InstallRoot).ProviderPath
 if ($InstallRoot -ne [IO.Path]::GetPathRoot($InstallRoot)) { $InstallRoot = $InstallRoot.TrimEnd('\') }
-$dvd = Join-Path $InstallRoot 'GameAssets\DATA'
+$dvd = Get-GameData $Repo $InstallRoot
 if (!(Test-Path -LiteralPath $dvd)) { throw "Missing game data: $dvd (is this the WiiCompiled installation folder?)" }
 # The build needs only the two program files, but the game stops at its start without these.
 foreach ($part in @('files', 'sys\fst.bin')) {
-    if (!(Test-Path -LiteralPath (Join-Path $dvd $part))) { throw "The game files are not the ones needed. Damaged: $dvd has no $part. Run the WiiCompiled installer again with an unmodified PAL disc image, then this one." }
+    if (!(Test-Path -LiteralPath (Join-Path $dvd $part))) { throw "The game files are not the ones needed. Damaged: $dvd has no $part. Install WiiCompiled again in Wheel Wizard, with an unmodified file of your PAL disc, then run this again." }
 }
 # Another region is known from the disc's header, before any question or build step.
 . (Join-Path $Repo 'Launcher\NativeBuildFlags.ps1')
 $disc = Get-MkwDiscHeader $dvd
 if ($null -ne $disc -and $disc.GameId -cmatch '^RMC[A-Z]' -and $disc.GameId -cnotmatch '^RMCP') {
     throw ("The game in this WiiCompiled folder is $(Get-MkwVersionName $disc.GameId). MKW100 only works with $(Get-MkwVersionName 'RMCP01'). " +
-        'Run the WiiCompiled installer again with an unmodified PAL disc image, then this one.')
+        'Start MKW100.cmd and press the button Choose your European game file. ' +
+        'Or choose your PAL game file in the Settings of Wheel Wizard, uninstall WiiCompiled there, install it again and run this again.')
 }
 
 # Asks for a folder until $Resolve accepts it. Enter alone gives nothing.
@@ -185,6 +186,14 @@ if ($ItemFeverItems) {
         throw $reason
     }
 }
+if ($RetroRewind -and ($python = Find-Python)) {
+    Invoke-Kept $python @('-I',(Join-Path $Repo 'scripts\mkw100\stage_rr_item_fever.py'),'--check','--rr-pack',$RetroRewind) | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        $reason = 'A menu file of your Retro Rewind is not the right one. Install Retro Rewind again with Wheel Wizard, then try once more.'
+        Save-BuildFailure (Join-Path $Repo 'build-logs') $reason (Get-BuildTitle $Repo 'Retro Rewind')
+        throw $reason
+    }
+}
 
 if (!$PreflightOnly) {
     # Said now, not after the whole build.
@@ -282,10 +291,15 @@ function Write-DefaultConfig([string]$Stage, [int]$Players, [string]$ExtraPaths)
         $inQuotes = '["''](?:paths|local_vs)["'']'; $either = '["'']?(?:paths|local_vs)["'']?'
         $otherWay = $own -match "(?m)^[ \t]*(?:\[[ \t]*$inQuotes[ \t]*\]|$either[ \t]*[.=])" -or $own -match '(?m)^[ \t]*["'']dvd_root["''][ \t]*='
         $line = [regex]::Match($own, '(?m)^[ \t]*dvd_root[ \t]*=[ \t]*"((?:[^"\\\r\n]|\\.)*[\\/]GameAssets[\\/]+DATA)[\\/]*"')
-        if ($line.Success -and !(Test-Path -LiteralPath ($line.Groups[1].Value -replace '\\(.)', '$1'))) {
+        $named = if ($line.Success) { $line.Groups[1].Value -replace '\\(.)', '$1' } else { '' }
+        # Gone, or of another region: the game would stop at its start.
+        # (Only Test-Path copes with a drive that is not there.)
+        $gone = $named -and !(Test-Path -LiteralPath $named)
+        $other = if ($named -and !$gone) { Get-MkwDiscHeader $named } else { $null }
+        if ($named -and ($gone -or ($other -and $other.GameId -cmatch '^RMC[A-Z]' -and $other.GameId -cnotmatch '^RMCP'))) {
             $own = $own.Substring(0, $line.Index) + "dvd_root = `"$(TomlPath $dvd)`"" + $own.Substring($line.Index + $line.Length)
             [IO.File]::WriteAllText($config, $own, (New-Object Text.UTF8Encoding $false))
-            Write-Host "$config now names the new place of WiiCompiled."
+            Write-Host "$config now names the new place of your game files."
         } elseif ($otherWay) {
             if ($own -notmatch '(?m)^[^#\r\n]*dvd_root["'']?[ \t]*=') { Write-Host "$config names no place for your game files. Add it to its paths: dvd_root = `"$(TomlPath $dvd)`"" }
         } elseif ($own -notmatch '(?m)^[ \t]*dvd_root[ \t]*=') {
@@ -414,11 +428,14 @@ if ($GeckoCodes) {
     }
 }
 
+Add-MyStuff $Repo
+
 $launchers = if ($RetroRewind -and $ItemFeverItems) { 'Play-MKW100.cmd or Play-RetroRewindItemFever.cmd' }
              elseif ($RetroRewind) { 'Play-MKW100.cmd or Play-RetroRewind.cmd' }
              elseif ($ItemFever) { 'Play-MKW100.cmd or Play-ItemFever.cmd' }
              elseif ($SplitScreen8) { 'Play-MKW100.cmd or Play-SplitScreen8.cmd' }
              elseif ($GeckoCodes) { 'Play-MKW100.cmd or Play-GeckoCodes.cmd' } else { 'Play-MKW100.cmd' }
 Write-Host "Installed. Run $launchers. Settings and saves are kept on updates (Update-MKW100.cmd). Your own Mii: My-Mii.cmd."
-Write-Host 'Or double-click MKW100.cmd: one window for playing, updating, your Mii and more versions of the game.'
+Write-Host 'Your own tracks, textures and music: put them into the folder MyStuff beside the game.'
+Write-Host 'Or double-click MKW100.cmd: one window for playing, updating, your Mii and more versions of the game. Under Help there it puts a shortcut on your desktop.'
 Get-RetiredNotes $Repo | ForEach-Object { Write-Host $_ }

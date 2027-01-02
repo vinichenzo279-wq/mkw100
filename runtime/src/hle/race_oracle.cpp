@@ -24,6 +24,7 @@
 #include "kart_workers.h"
 #include "memory.h"
 #include "places_ahead.h"
+#include "race_note.h"
 #include "race_recorder.h"
 #include "recomp_mod_loader.h"
 #include "runtime_exit.h"
@@ -652,6 +653,7 @@ extern "C" void Raceinfo_Update_805331b4(CpuContext* ctx) {
     if (Memory::Read32(raceinfo + kRaceinfoFrames) % 30 == 0) RaceHeap_Check("race frame");  // MKW100_HEAP_CHECK only
     Knockout::RaceFrame(ctx, raceinfo);  // chaos option
     TvCamera::RaceFrame(raceinfo);
+    RaceNote::Step(raceinfo);
     TvSound::RaceFrame();
     RaceDisplay::RaceFrame(raceinfo);  // whose view it is, after the camera chose
     LocalVs::PollFinishNow(ctx);

@@ -28,6 +28,7 @@ namespace Mkw100.Window
             SourceInitialized += delegate { DarkFrame(); };
             ContentRendered += delegate { shell.Go("main", shell.Begin); };
             Activated += delegate { shell.Go("look", shell.LookAgain); };
+            StateChanged += delegate { shell.Minimised = WindowState == WindowState.Minimized; };
             Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) { if (!ending && !host.Closing && !shell.MayClose()) e.Cancel = true; };
             Closed += delegate { shell.StopEverything(); };
             Application.Current.SessionEnding += delegate { ending = true; };     // never keep Windows from shutting down
@@ -43,6 +44,13 @@ namespace Mkw100.Window
                 Activate();
                 SetForegroundWindow(new WindowInteropHelper(this).Handle);
             });
+        }
+
+        // The game had to close, and the player said yes to a report there.
+        public void CopyReport()
+        {
+            BringToFront();
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, (Action)delegate { shell.Go("report", shell.ReportNow); });
         }
 
         // Windows draws the title bar; it only gets the colour of the list below it. Older Windows ignores what it doesn't know.

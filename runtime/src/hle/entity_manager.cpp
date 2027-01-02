@@ -635,7 +635,7 @@ void EntityManager_OwnResults(int thread, bool on) {
 // object whose box, as Update left it, overlaps the searching kart's, so these are all the pairs that can touch:
 //  - two karts with overlapping boxes, unless both pass through others (FarPairs_Units);
 //  - karts whose boxes overlap the same course object or an item that somebody holds: each waits for its predecessor there, which is
-//    enough, as that one waits for its own. Not at drivable course parts: one kart at a time asks those (GetNextObjectKCL below);
+//    enough, as that one waits for its own. Not at drivable course parts: kart_gates.cpp sees to those (GetNextObjectKCL below);
 //  - a kart whose box overlaps that item's and the kart it belongs to.
 // At any other item a kart that hits it waits for all before (KartGate_ItemHit_807a14d4). Only whom it belongs to waits for the karts at
 // it that come before: these pairs are in `owners`, for the loop with the hits.

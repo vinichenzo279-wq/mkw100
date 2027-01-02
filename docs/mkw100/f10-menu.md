@@ -32,7 +32,7 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 |  | Full results of the last race | none | Local VS, at the bottom | shown after a race |
 | Advanced | Computer racers drive more carefully | `[local_vs] careful_cpus` | Local VS | at once |
 | Advanced | Very Hard speed | `[local_vs] very_hard_boost` | Local VS | next race |
-| Advanced | Impossible speed | `[local_vs] impossible_boost` | Local VS | next race |
+| Advanced | Ghost Valley 2: loose blocks | `[local_vs] loose_blocks` | new in 1.3.3 | next race |
 | Advanced | Use several CPU cores for the karts | `[local_vs] several_cores` | Local VS | at once |
 | Advanced | Finish this race or battle now | none | Local VS, debug button | at once |
 
@@ -81,8 +81,11 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 | Extra items | For how many of them | `[chaos] bombs_racers` | Chaos | next race |
 | Extra items | Extra rows of item boxes a lap | `[chaos] extra_boxes` | Chaos | next race |
 | Advanced | Item waiting times | `[local_vs] item_waits` | Local VS | next race; not in Retro Rewind |
+| Advanced | Most of each item | `[local_vs] item_limits` | new in 1.3.3 | next race; not in modded games |
 | Advanced | Lightning lasts | `[chaos] lightning_length` | Chaos | next race |
 | Advanced | Bullet Bills at once | `[chaos] bullets` | Chaos | next race |
+| Advanced | Places a Bullet Bill gains | `[chaos] bullet_places` | new in 1.3.3 | next race |
+| Advanced | Longest time in a Bullet Bill | `[chaos] bullet_seconds` | new in 1.3.3 | next race |
 | Advanced | Size of Bullet Bills | `[chaos] bullet_size` | Chaos | next race |
 | Advanced | Size of explosions | `[chaos] explosions` | Chaos | next race |
 | Advanced | Item cycler | `[local_vs] item_cycler` | Local VS | at once |
@@ -132,7 +135,7 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 | Part | Setting | Config.toml | Was in | Counts from |
 |---|---|---|---|---|
 | During the race | Minimap | `[local_vs] minimap` | Local VS | at once |
-| During the race | Speedometer | `[local_vs] speedometer` | Local VS | at once |
+| During the race | Speedometer (not with Retro Rewind and Item Fever: they have their own; Retro Rewind's is off until you turn it on in its menu under Settings, Race, Speedometer, and it has none in split screen) | `[local_vs] speedometer` | Local VS | at once |
 | During the race | Racer count under your place | `[local_vs] racer_total` | Local VS | at once |
 | During the race | Minimap drawn the game's own way | `[local_vs] plain_map` | new | at once |
 | During the race | Plain digits for your place | `[local_vs] simple_place` | new | at once |
@@ -224,7 +227,7 @@ A chaos option needs only its line in `Chaos::kEntries` and the row. What each f
 
 Nothing of the menu runs while it is closed: `settings_overlay::Draw` returns at its first check, and the settings are handed over the first time it opens.
 
-`MKW100_TEST_SHOW=race`, `racers`, `items`, `elimination`, `chaos`, `screen`, `controls`, `recording` or `online` starts with the menu open at that group (`odds`: at the item odds), for pictures. With `-advanced` behind it, such as
+`MKW100_TEST_SHOW=race`, `racers`, `items`, `elimination`, `chaos`, `screen`, `controls`, `recording` or `online` starts with the menu open at that group (`odds`: at the item odds, `limits`: at the most of each item), for pictures. With `-advanced` behind it, such as
 `chaos-advanced`, the page is scrolled down to its Advanced part, which is open.
 
 ## To test
@@ -268,7 +271,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Race | Full results of the last race | - | after a race: everybody is in the list, you are marked |
 | Race | Computer racers drive more carefully | `true` | switch it on during a race on Rainbow Road: fewer fall from then on |
 | Race | Very Hard speed | `60` | 0, difficulty Very Hard: slower racers from the next race |
-| Race | Impossible speed | `120` | 200, difficulty Impossible: faster racers from the next race |
+| Race | Ghost Valley 2: loose blocks | `200` | 50, a race of 100 on Ghost Valley 2: no blocks at the edges; with 24 racers they are there |
 | Race | Use several CPU cores for the karts | `false` | switch it during a race of 255: the FPS change |
 | Race | Finish this race or battle now | - | in a race: it ends with everyone in place |
 | Racers | Varied characters, karts and bikes | `false` | off with more than 12 racers: every character has one vehicle only, and the log's "menu race" line says `kinds=` 25 at most; on: the field is mixed again in the next series |
@@ -276,7 +279,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Racers | the list of who they are | - | Funky Kong on the Flame Runner: all computer racers are; a second line and "starts together" work |
 | Racers | the skin of a kind | `rivals = "fk-23:any:100:1,mr-5:any:100:5"` | with a skins folder: the list shows heads, only vehicles the skin has; the next race has them. Without one: a sentence below says why they look normal |
 | Racers | Computer racers as Miis | `"some"` | All of them: Miis drive in the next series |
-| Racers | Read the Miis folder again | - | put a Mii file in UserData/Miis, press it: the count in the help bar is right after the next race |
+| Racers | Read the Miis folder again | - | put a Mii file in UserData/Miis, press it: the count in the help bar is right after the next race, and a bad file is named there with its reason |
 | Racers | Custom characters | `"retro_rewind"` | the help bar counts the skins or names the missing folder; Off counts after a restart |
 | Racers | All characters, vehicles and cups available | `false` | on: everything is there once the character selection is opened again |
 | Racers | Team against team | `rivals = "0:any:100:1,7:any:100:4"` | off: the list goes away. On again: Marios in red against Luigis in green, Team VS with 24 racers has those teams |
@@ -295,7 +298,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Items | Instant item boxes | `false` | on, 24 racers: the item is there at once |
 | Items | Thunder Cloud makes you giant | `true` | the Thunder Cloud strikes you: you are giant; off: small |
 | Items | Items out at once | `"field"` | 30: with 24 racers as in the original |
-| Items | Every item can lie on the road | `0` | the first choice: with 24 racers a racer who is hit drops lightning and the like |
+| Items | Every item can lie on the road | `1` | No: with 24 racers nobody drops lightning and the like any more; Items a second then shows a warning |
 | Items | Items a second | `10` | items fall; the FPS line is red in the help bar |
 | Items | Stars, megas and Bullet Bills | 20% (new in 1.2.0) | None: no stars, megas and Bullet Bills fall |
 | Items | Thunder Clouds too | `1` | with item rain: a Thunder Cloud comes now and then |
@@ -307,6 +310,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Items | For how many of them | `50` | about half of them; grey while the one above is off |
 | Items | Extra rows of item boxes a lap | `4` | four more rows of boxes |
 | Items | Item waiting times | the game's own times (new in 1.2.0) | Lightning 0: it can come right at GO. Not there in Retro Rewind |
+| Items | Most of each item | `"banana:300,bomb:0"` | bananas everywhere after a few laps, and no Bob-omb from a box. Tick Normal at both: as before. Type a number and press F10 at once: it is kept. Not there in Retro Rewind and Item Fever |
 | Items | Lightning lasts | `300` | small three times as long |
 | Items | Bullet Bills at once | `12` | The game's own (far left): one at a time |
 | Items | Size of Bullet Bills | `300` | a big Bullet Bill |

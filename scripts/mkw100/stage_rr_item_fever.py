@@ -60,13 +60,38 @@ def merge(out, parts):
     print(f'{out}: {len(merged)} files')
 
 
+# A part of its UIAssets.szs that Retro Rewind's code names. Item Fever's file of the same name does not have it, and with that one the game
+# closes at the character select and in the settings (issue 86). A version whose code does not name it is not looked at.
+RR_MENU = 'button/ctrl/item_window_new.brctr'
+
+
+def check_menu(rr_pack):
+    path = os.path.join(rr_pack, 'Assets', 'UIAssets.szs')
+    try:
+        names = {k.lower() for k in u8_files(yaz0_decode(open(path, 'rb').read()))}
+        code = open(os.path.join(rr_pack, 'Binaries', 'Code.pul'), 'rb').read()
+        lacks = RR_MENU if RR_MENU not in names and b'item_window_new' in code else ''
+    except Exception as problem:  # noqa: BLE001 - whatever is wrong with the file, the answer is the same
+        lacks = str(problem)
+    if lacks:
+        sys.exit('Your Retro Rewind folder has a wrong menu file: Assets\\UIAssets.szs is from another mod, from an older version, or damaged. '
+                 'The game would close in its menus. Install Retro Rewind again with Wheel Wizard, then start this again. '
+                 f'({lacks})')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--stage', required=True)
+    ap.add_argument('--stage')
     ap.add_argument('--rr-pack', required=True)
-    ap.add_argument('--if-pack', required=True)
+    ap.add_argument('--if-pack')
+    ap.add_argument('--check', action='store_true', help="only look whether the pack's menu file is Retro Rewind's")
     a = ap.parse_args()
     sys.stdout.reconfigure(errors='replace')  # a folder name the console's code page does not have
+    check_menu(a.rr_pack)
+    if a.check:
+        return
+    if not a.stage or not a.if_pack:
+        ap.error('--stage and --if-pack are needed')
     root = os.path.join(a.stage, 'ItemFeverItems')
     files = os.path.join(root, 'files')
     os.makedirs(files, exist_ok=True)

@@ -388,6 +388,8 @@ void MenuDrawPage() {
             ImGui::SetNextItemOpen(true);
             ImGui::SetScrollHereY(0.0f);
             g_menuUnfold.clear();
+        } else if (std::any_of(g_menuEntries.begin(), g_menuEntries.end(), [](const MenuEntry& e) { return e.row->advanced && e.row->group == g_menuGroup && g_menuUnfold == e.row->key; })) {
+            ImGui::SetNextItemOpen(true);  // a fold in here
         }
         if (ImGui::CollapsingHeader(title.c_str())) {
             line = false;
@@ -477,6 +479,9 @@ void MenuDrawHelp() {
     const Row& row = *g_menuPointed->row;
     const Value& value = *g_menuPointed->value;
     if (MenuLocked(row.group)) Warning("It can't be changed during an online race.");
+    if (value.warning) {
+        if (const std::string warning = value.warning(); !warning.empty()) Warning(warning);
+    }
     if (row.restart && MenuWaiting(*g_menuPointed)) Warning("Restart the game to use this change.");
     if (row.fps != nullptr) ImGui::TextColored(kMenuFps, "FPS: %s", row.fps);
     if (row.help[0] != '\0') ImGui::TextUnformatted(row.help);

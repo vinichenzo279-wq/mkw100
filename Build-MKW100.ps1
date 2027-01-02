@@ -186,6 +186,8 @@ try {
     if (-not $useSubmodule) {
         Require (Join-Path $OriginalWorkspace 'aurora-main\CMakeLists.txt') 'Aurora source (run "git submodule update --init" in the repo, or keep the install''s BuildWorkspace)'
     }
+    # Game files that the window unpacked into this folder count before WiiCompiled's.
+    Copy-OwnPrograms $Repo
     # The checkout keeps its own copies in Assets\ (copied below on the first build, hash-checked);
     # only a checkout without them needs the install's.
     if (-not (Test-Path -LiteralPath (Join-Path $Repo 'Assets\main.dol'))) { Require (Join-Path $OriginalWorkspace 'Assets\main.dol') 'user-owned main.dol' }
@@ -211,7 +213,7 @@ try {
     if (-not (Test-Path -LiteralPath $dol)) { Copy-Item -LiteralPath (Join-Path $OriginalWorkspace 'Assets\main.dol') -Destination $dol }
     if (-not (Test-Path -LiteralPath $rel)) { Copy-Item -LiteralPath (Join-Path $OriginalWorkspace 'Assets\StaticR.rel') -Destination $rel }
     . (Join-Path $Repo 'Launcher\NativeBuildFlags.ps1')
-    $discData = Join-Path $InstallRoot 'GameAssets\DATA'
+    $discData = Get-GameData $Repo $InstallRoot
     $problem = Get-MkwGameFilesProblem $Repo $assets $discData 'RMCP01'
     $installAssets = Join-Path $OriginalWorkspace 'Assets'
     if ($problem -and (Test-Path -LiteralPath (Join-Path $installAssets 'main.dol')) -and (Test-Path -LiteralPath (Join-Path $installAssets 'StaticR.rel'))) {
@@ -225,7 +227,7 @@ try {
         $problem = $installProblem
     }
     if ($problem) {
-        throw ($problem + "`nMKW100 only works with the European (PAL) version, also where WiiCompiled itself accepts others. Run the WiiCompiled installer again with an unmodified PAL disc image, then this one.")
+        throw ($problem + "`nMKW100 only works with the European (PAL) version, also where WiiCompiled itself accepts others. Start MKW100.cmd and press the button Choose your European game file. Or choose your PAL game file in the Settings of Wheel Wizard, uninstall WiiCompiled there and install it again. Then run this again.")
     }
     if ($useSubmodule) {
         Record 'Aurora: the repo''s aurora-main submodule'
@@ -244,8 +246,8 @@ try {
         New-Item -ItemType Directory -Path $stagedPulDir -Force | Out-Null
         $stagedPul = Join-Path $stagedPulDir 'Code.pul'
         if ($SplitScreen8) {
-            $discUi = Join-Path $InstallRoot 'GameAssets\DATA\files\Scene\UI'
-            Require (Join-Path $discUi 'MenuMulti.szs') 'disc menu archive (the WiiCompiled install''s GameAssets)'
+            $discUi = Join-Path (Get-GameData $Repo $InstallRoot) 'files\Scene\UI'
+            Require (Join-Path $discUi 'MenuMulti.szs') 'disc menu archive (your game files)'
             $python = Find-Python
             if (-not $python) { throw "Python is needed for MKWii 8P Splitscreen (scripts/mkw100/ss8_stage_pack.py). $PythonHelp" }
             Invoke-Kept $python @('-I',(Join-Path $Repo 'scripts\mkw100\ss8_stage_pack.py'),'--release',[IO.Path]::GetFullPath($SplitScreen8),
@@ -434,10 +436,15 @@ try {
         -ResourceCompiler (Join-Path $bin 'x86_64-w64-mingw32-windres.exe') `
         -DependenciesDirectory (Join-Path $Repo 'Dependencies') -NativePrebuiltDirectory $prebuilt `
         -AdditionalArguments @('-DMKW_TRANSLATED_COMPILE_JOBS=4','-DMKW_X86_CPU_PROFILE=v3',('-DMKW_AURORA_DIR=' + $auroraDir.Replace('\','/')),('-DMKW100_SOURCE_ID=' + $sourceId),('-DMKW100_VERSION=' + $versionName))
-    # CMake refuses to go on in a folder that was moved or renamed since. Everything is compiled anew then.
+    # CMake refuses to go on in a folder that was moved or renamed since, and with the tools of another WiiCompiled folder it forgets
+    # where Ninja is, in this try and in every later one. Everything is compiled anew then.
     $cache = Join-Path $NativeBuild 'CMakeCache.txt'
-    $madeIn = if (Test-Path -LiteralPath $cache) { [regex]::Match([IO.File]::ReadAllText($cache), '(?m)^CMAKE_CACHEFILE_DIR:INTERNAL=([^\r\n]+)').Groups[1].Value.Replace('/', '\').TrimEnd('\') }
-    if ($madeIn -and $madeIn -ne $NativeBuild.TrimEnd('\')) { Record "MKW100 was moved from $madeIn : the build starts anew."; $configure = @('--fresh') + @($configure) }
+    $cached = if (Test-Path -LiteralPath $cache) { [IO.File]::ReadAllText($cache) } else { '' }
+    $madeIn = [regex]::Match($cached, '(?m)^CMAKE_CACHEFILE_DIR:INTERNAL=([^\r\n]+)').Groups[1].Value.Replace('/', '\').TrimEnd('\')
+    $madeWith = [regex]::Match($cached, '(?m)^CMAKE_MAKE_PROGRAM:[A-Z]+=([^\r\n]+)').Groups[1].Value.Replace('/', '\')
+    $anew = if ($madeIn -and $madeIn -ne $NativeBuild.TrimEnd('\')) { "MKW100 was moved from $madeIn" }
+        elseif ($madeWith -and $madeWith -ne (Join-Path $Toolkit 'Ninja\ninja.exe')) { 'the tools are those of another WiiCompiled folder now' }
+    if ($anew) { Record "The build starts anew: $anew."; $configure = @('--fresh') + @($configure) }
     InvokeTool $cmake $configure '06_configure'
     $targets = @('WiiCompiled') + $(if ($ModPack) { @('RetroRewind') } else { @() })
     InvokeTool $cmake (@('--build',$NativeBuild,'--target') + $targets + @('--parallel',"$threads")) '07_compile'

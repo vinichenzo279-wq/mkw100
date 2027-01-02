@@ -7,7 +7,7 @@
 #include "fall_trace.h"
 #include "guest_abi/access_trace.h"
 #include "guest_function_imports.h"
-#include "hle/chaos.h"
+#include "hle/bullet_bill.h"
 #include "kart_workers.h"
 #include "memory.h"
 #include "start_grid.h"
@@ -323,6 +323,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8059D97C, KartGate_KillerSetup_8059d97c, "KartGate_
 
 extern "C" void KartGate_KillerCancel_8059c118(CpuContext* ctx) {
     KartWorkers::WaitForEarlier();
+    BulletBill::Ends(ctx->gpr[3]);
     MKW_GUEST_NEXT(8059C118)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8059C118, KartGate_KillerCancel_8059c118, "KartGate_KillerCancel_8059c118");
@@ -357,6 +358,31 @@ extern "C" void KartGate_ItemSlotReset_80798848(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80798848, KartGate_ItemSlotReset_80798848, "KartGate_ItemSlotReset_80798848");
 
+// A battle's rules for a racer who was hit by an item or by a kart, fell, or came back: they count points, also the other racer's, and move
+// balloons.
+extern "C" void KartGate_BattleItemHit_80538770(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538770)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538770, KartGate_BattleItemHit_80538770, "KartGate_BattleItemHit_80538770");
+
+extern "C" void KartGate_BattleKartHit_80538994(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538994)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538994, KartGate_BattleKartHit_80538994, "KartGate_BattleKartHit_80538994");
+
+extern "C" void KartGate_BattleFall_80538bc0(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538BC0)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538BC0, KartGate_BattleFall_80538bc0, "KartGate_BattleFall_80538bc0");
+
+extern "C" void KartGate_BattleBack_80538e00(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538E00)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538E00, KartGate_BattleBack_80538e00, "KartGate_BattleBack_80538e00");
 // Karts at an item. In the game's order each finds the item as the karts before left it. But most of these karts do not touch it: what
 // decides is the box an item has in the entity index, and a ticking Bob-omb's is as large as its blast will be. In a race with many
 // Bob-ombs a hundred karts round each one waited for each other. What a kart does to an item that lies, flies or rolls on its own:
@@ -491,33 +517,6 @@ extern "C" void KartGate_ItemsHit_80799cac(CpuContext* ctx) {
     t_look = {};
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80799CAC, KartGate_ItemsHit_80799cac, "KartGate_ItemsHit_80799cac");
-
-// A battle's rules for a racer who was hit by an item or by a kart, fell, or came back: they count points, also the other racer's, and move
-// balloons.
-extern "C" void KartGate_BattleItemHit_80538770(CpuContext* ctx) {
-    KartWorkers::WaitForEarlier();
-    MKW_GUEST_NEXT(80538770)(ctx);
-}
-REGISTER_NATIVE_WRAPPER_AS(0x80538770, KartGate_BattleItemHit_80538770, "KartGate_BattleItemHit_80538770");
-
-extern "C" void KartGate_BattleKartHit_80538994(CpuContext* ctx) {
-    KartWorkers::WaitForEarlier();
-    MKW_GUEST_NEXT(80538994)(ctx);
-}
-REGISTER_NATIVE_WRAPPER_AS(0x80538994, KartGate_BattleKartHit_80538994, "KartGate_BattleKartHit_80538994");
-
-extern "C" void KartGate_BattleFall_80538bc0(CpuContext* ctx) {
-    KartWorkers::WaitForEarlier();
-    MKW_GUEST_NEXT(80538BC0)(ctx);
-}
-REGISTER_NATIVE_WRAPPER_AS(0x80538BC0, KartGate_BattleFall_80538bc0, "KartGate_BattleFall_80538bc0");
-
-extern "C" void KartGate_BattleBack_80538e00(CpuContext* ctx) {
-    KartWorkers::WaitForEarlier();
-    MKW_GUEST_NEXT(80538E00)(ctx);
-}
-REGISTER_NATIVE_WRAPPER_AS(0x80538E00, KartGate_BattleBack_80538e00, "KartGate_BattleBack_80538e00");
-
 // Item::Obj::CheckKartCollision(this, kart, distance only): only a hit goes on to change items. For the exact shape it fills in one
 // ball that all items share (*0x809C3628), so one kart at a time; nothing in there waits for another kart.
 extern "C" void KartGate_ItemHit_807a14d4(CpuContext* ctx) {
@@ -615,8 +614,8 @@ constexpr struct { uint32_t is, end, controllers[kMaxControllers]; } kFloorKinds
     {0x80802D98, 0x104, {0xAC}},
     {0x8086BB34, 0x104, {0xAC}},                       // the roulette wheel
 };
-// The star gate of missions, also on some custom tracks: a hit changes fields past the end that kFloorKinds has for it (0x8086DEF0), which
-// would be lost in a copy.
+// A gate that notes in itself, past kFloorKinds' end, that it was hit (0x8086DEF0): in a copy that would be lost. Missions have it, and a
+// custom track may.
 constexpr uint32_t kStarGate = 0x808DC148;
 constexpr uint32_t kNoLists = 0x80682914;   // vtable +0xE0 of the classes that make none: a function that only returns
 // More of those classes, by vtable. Any other without lists is asked in the game's order.
@@ -810,7 +809,7 @@ void TakeBack(Floor& f) {
     uint8_t before[kFloorMostEnd + kMaxControllers * kControllerSize];
     std::memcpy(before, Memory::GetPointer(f.address, f.end), f.end);
     for (int i = 0; i < f.count; ++i) std::memcpy(before + f.end + size_t(i) * kControllerSize, Memory::GetPointer(f.controllers[i], kControllerSize), kControllerSize);
-    for (int thread = 0; thread < KartWorkers::kMaxThreads; ++thread) {  // the recorder runs on one thread and numbers two
+    for (int thread = 0; thread < KartWorkers::kMaxThreads; ++thread) {  // the recorder runs on one, but numbers two
         if (g_floorCopies[thread][f.index].loop != g_floorLoop) continue;
         const uint32_t copy = CopyOf(f, thread);
         const auto back = [&](uint32_t from, uint32_t to, const uint8_t* was, uint32_t size) {
@@ -906,7 +905,7 @@ uint32_t AskFloor(Floor& f) {
 uint32_t ListFloor(Floor& f) {
     if (f.count == 0) { KartWorkers::WaitForEarlier(); return f.address; }
     const uint32_t kart = KartWorkers::CurrentKart();
-    if (!f.placed || !f.scaled) KartWorkers::WaitForEarlier();  // one that stands still but gets no copies is asked in any order too
+    if (!f.placed || !f.scaled) KartWorkers::WaitForEarlier();  // one without copies, such as the roulette wheel, is asked in any order too
     if (f.Still()) {
         FloorCopy& c = g_floorCopies[KartWorkers::CurrentThread()][f.index];
         const uint32_t copy = UseCopy(f);
@@ -1047,7 +1046,7 @@ void KartGates_BeginFloors(CpuContext* ctx, uint32_t karts) {
             f.end = kind.end;
             for (const uint32_t field : kind.controllers) {
                 const uint32_t controller = field != 0 ? Memory::Read32(f.address + field) : 0;
-                // A piece that falls has one of them in two fields. Counted twice, its lists from before the loop would end up as the last kart's.
+                // A piece that falls has the same one twice: counted twice, its lists from before the loop would go over the last kart's.
                 if (controller == 0 || std::count(f.controllers, f.controllers + f.count, controller) != 0) continue;
                 f.controllers[f.count] = controller;
                 f.lists[f.count++] = Memory::Read32(controller);

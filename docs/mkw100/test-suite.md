@@ -57,7 +57,7 @@ Exit codes: 0 nothing failed, 1 something failed, 2 the suite could not run, 3 t
 
 A race with fixed random numbers always ends the same way, whatever the computer's speed. The game prints two numbers for it: one for the places and times, one
 for where everybody was in every step. `scripts/mkw100/suite/values.json` has them per case, either for `all` systems or for `windows`, `macos` and `linux`
-apart. Up to 255 racers Windows and Macs agree. Past that they don't, so a Mac needs values of its own there.
+apart. Windows and Macs agreed up to 2,500 racers in 1.3.0. Past that a Mac needs values of its own.
 
 **When a value changes, find out why first.** With 12 racers the race must stay as the original game plays it, so `lap-12` may never change. Past 12, a change
 can be wanted, and then the new value belongs into the same pull request, with the reason.

@@ -213,9 +213,12 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ProgressBar">
-          <Grid>
-            <Border x:Name="PART_Track" Background="#262D3B" CornerRadius="8"/>
-            <Border x:Name="PART_Indicator" Background="{StaticResource Yellow}" CornerRadius="8" HorizontalAlignment="Left"/>
+          <!-- "Full" is as wide as the bar, and WorkBar.cs moves it to the left by what is still to do. -->
+          <Grid x:Name="Track" Background="#262D3B">
+            <Grid x:Name="Full">
+              <Border Background="{StaticResource Yellow}" CornerRadius="8"/>
+              <Border x:Name="Light" CornerRadius="8" Visibility="Hidden"/>
+            </Grid>
           </Grid>
         </ControlTemplate>
       </Setter.Value>

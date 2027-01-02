@@ -20,6 +20,7 @@ namespace Mkw100.Window
         public bool HandOver;       // this program is not the folder's own window: build and start that one
         public string ProgramFile;
         public string Found;        // a folder from before 1.3, without scripts for this window
+        public bool Report;         // the game had to close and the player wants the report: copy it as soon as there is a page
     }
 
     // Everything inside the window: the list on the left, the page, the question on top of it, and what goes on. It does not
@@ -40,12 +41,13 @@ namespace Mkw100.Window
         TaskCompletionSource<int> answer;
         int escape;                 // what Esc answers
         IInputElement focusBefore;
-        bool choosing;
+        bool choosing, minimised;
         Page shown;
 
         public readonly Grid Root;
         public View View { get; private set; }
         public string PageName { get; private set; }
+        public bool Minimised { get { return minimised; } set { minimised = value; Refresh(); } }      // then nothing on the page moves
 
         public string Repo { get { return start.Repo; } }
         public AppState State { get; internal set; }
@@ -55,7 +57,7 @@ namespace Mkw100.Window
         public Trouble Trouble;
         public Target Target = new Target { Folder = Places.UsualFolder };
         public bool GitFound;
-        public string Notice, ReportNote, Checking, Waiting = "MKW100 looks at what is on this PC.";
+        public string Notice, ReportNote, ShortcutNote, Checking, Waiting = "MKW100 looks at what is on this PC.";
         public readonly Dictionary<string, string> ToolMessages = new Dictionary<string, string>();
 
         public Shell(IHost host, Start start)
@@ -111,7 +113,7 @@ namespace Mkw100.Window
         {
             if (!tabs[name].IsEnabled) name = "Play";
             PageName = name;
-            ReportNote = null;
+            ReportNote = ShortcutNote = null;
             Refresh();
             shown.ScrollToTop();
         }
@@ -120,7 +122,7 @@ namespace Mkw100.Window
         {
             View = view;
             if (view != View.Wait) PageName = PageName == "Help" && view == View.Working ? "Help" : "Play";
-            ReportNote = null;
+            ReportNote = ShortcutNote = null;
             Refresh();
             shown.ScrollToTop();
         }

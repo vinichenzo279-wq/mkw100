@@ -19,7 +19,7 @@ Code: `runtime/src/hle/my_stuff.cpp` (setting, folder), `ApplyMyStuff` in
 | Retro Rewind + Item Fever items | `play-rr-if\MyStuff\` |
 | 8P Splitscreen | `play-ss8\MyStuff\` |
 
-Make the folder if it isn't there. `[paths] my_stuff = "..."` in the stage's
+Every installation and update on Windows makes an empty one if there is none (`Add-MyStuff` in `scripts/mkw100/stage-files.ps1`), and **My Stuff** under **Help** in the window opens it. On a Mac make it yourself. `[paths] my_stuff = "..."` in the stage's
 `UserData\Config.toml` names another folder (relative paths are relative to that file). The
 environment variable `MKW100_MY_STUFF` overrides both: a folder, or `0` for off (tests).
 

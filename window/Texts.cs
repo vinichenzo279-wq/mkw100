@@ -37,6 +37,13 @@ namespace Mkw100.Window
             return "About " + Minutes(Math.Max(1, minutes)) + " left.";
         }
 
+        // "Running for 4:12", and "Running for 1:04:12" from an hour on.
+        public static string Running(double seconds)
+        {
+            int all = (int)Math.Max(0, seconds), hours = all / 3600;
+            return "Running for " + (hours == 0 ? "" : hours + ":") + (all / 60 % 60).ToString(hours == 0 ? "0" : "00", English) + ":" + (all % 60).ToString("00", English);
+        }
+
         public static string Minutes(int minutes)
         {
             if (minutes < 60) return minutes == 1 ? "1 minute" : minutes + " minutes";
