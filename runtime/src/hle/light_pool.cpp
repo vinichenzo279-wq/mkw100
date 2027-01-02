@@ -74,6 +74,8 @@ constexpr uint32_t kLightModelSet = 0x8055D920;  // (ModelDirector*, s8 light se
 constexpr uint32_t kLightModelLight = 0x40;  // ModelDirector: the Light it was given
 // Light
 constexpr uint32_t kLightSet = 0x10, kLightManager = 0x14, kLightNumberBefore = 0x20, kLightNumber = 0x21, kLightColour = 0x44, kLightAmbient = 0x48, kLightShown = 0x4C;
+constexpr uint32_t kLightInk = 0x50, kLightInked = 0x54;            // f32 what is left of the light by ink, u8 whether there is any
+constexpr uint32_t kLightItemModel = 0x9C, kLightItemLight = 0xAC;  // Item::Obj: ModelDirector*, its Light*
 
 std::unordered_set<uint32_t> g_realKartLights;                       // real ones that belong to a kart
 struct OwnLight {
@@ -373,6 +375,26 @@ extern "C" void LightPool_SetLight_8055f2b4(CpuContext* ctx) {
     MKW_GUEST_NEXT(8055F2B4)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8055F2B4, LightPool_SetLight_8055f2b4, "LightPool_SetLight_8055f2b4");
+
+// Item::Obj::PrepareLight(this): an item that a kart lets go gets a light of the pool, as a copy of the kart's second one (0x805607FC).
+// Ink darkens only a kart's first light, so in the game no item is ever dark. A light of our own is both: the copy took the ink along,
+// nothing takes it off an item, and a shell of an inked racer stayed black until it was gone.
+extern "C" void LightPool_ItemLight_8079da9c(CpuContext* ctx) {
+    const uint32_t item = ctx->gpr[3];
+    MKW_GUEST_NEXT(8079DA9C)(ctx);
+    if (LightPlayers() <= kLightPoolKarts) return;
+    const uint32_t light = Memory::Read32(item + kLightItemLight);
+    if (light != 0) {
+        Memory::Write32(light + kLightInk, 0x3F800000);  // 1.0
+        Memory::Write8(light + kLightInked, 0);
+        return;
+    }
+    // The pool is empty: the scene's light for the item's own tile, no longer the one of the kart that held it.
+    const uint32_t model = Memory::Read32(item + kLightItemModel);
+    const std::lock_guard lock(g_ownLightsLock);
+    if (model != 0) for (const uint32_t at : kLightHolders) g_drawLights.erase(LightRead(LightRead(model + at)));
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8079DA9C, LightPool_ItemLight_8079da9c, "LightPool_ItemLight_8079da9c");
 
 // LightMgrHolder::__ct (race and menu): a new pool, so no light is shared yet.
 extern "C" void LightMgrHolder_Ctor_80561688(CpuContext* ctx) {
