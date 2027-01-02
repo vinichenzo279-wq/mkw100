@@ -16,16 +16,16 @@
 namespace ItemLimitNumbers {
 
 // By ItemObjId. stock: the game's own limit, for 12 racers. needs: how many of it one item has at most (triple items). bytes: of one
-// object with its models, sound, clip info and places in the scene's lists. These are ESTIMATES round the 3 KB an item takes on average
-// (item_limits.cpp); a race with --item-limits=<kind>:5000 and one without show the real ones ("[race-heap] race start").
+// object with its models, sound, clip info and places in the scene's lists. Measured on 02.01.2027 in races of 100 on Luigi Circuit, with
+// --item-limits=<kind>:4000 and without ("[race-heap] race start"), and a twentieth on top.
 struct Kind { const char* key; const char* name; uint32_t stock, needs, bytes; };
 inline constexpr size_t kKinds = 15;
 inline constexpr std::array<Kind, kKinds> kKind{{
-    {"green", "Green Shells", 12, 3, 4096}, {"red", "Red Shells", 8, 3, 4096}, {"banana", "Bananas", 16, 3, 4096},
-    {"mushroom", "Mushrooms", 12, 3, 4096}, {"star", "Stars", 3, 1, 4096}, {"blueshell", "Blue Shells", 1, 1, 8192},
-    {"lightning", "Lightning", 1, 1, 4096}, {"fakebox", "Fake Item Boxes", 6, 1, 6144}, {"mega", "Mega Mushrooms", 2, 1, 4096},
-    {"bomb", "Bob-ombs", 3, 1, 8192}, {"blooper", "Bloopers", 1, 1, 4096}, {"pow", "POW Blocks", 1, 1, 4096},
-    {"golden", "Golden Mushrooms", 2, 1, 4096}, {"bullet", "Bullet Bills", 1, 1, 4096}, {"cloud", "Thunder Clouds", 1, 1, 6144}}};
+    {"green", "Green Shells", 12, 3, 3900}, {"red", "Red Shells", 8, 3, 4200}, {"banana", "Bananas", 16, 3, 3700},
+    {"mushroom", "Mushrooms", 12, 3, 3700}, {"star", "Stars", 3, 1, 3700}, {"blueshell", "Blue Shells", 1, 1, 14600},
+    {"lightning", "Lightning", 1, 1, 4000}, {"fakebox", "Fake Item Boxes", 6, 1, 12200}, {"mega", "Mega Mushrooms", 2, 1, 3700},
+    {"bomb", "Bob-ombs", 3, 1, 19600}, {"blooper", "Bloopers", 1, 1, 11000}, {"pow", "POW Blocks", 1, 1, 3700},
+    {"golden", "Golden Mushrooms", 2, 1, 3700}, {"bullet", "Bullet Bills", 1, 1, 4600}, {"cloud", "Thunder Clouds", 1, 1, 7500}}};
 inline constexpr size_t kMushroom = 3;
 
 // These hit many or everybody. Their usual limit does not grow with the field.
