@@ -633,7 +633,9 @@ constexpr uint32_t kBlockSphere = 0xB0, kSphereSize = 0x58;  // pointer to the s
 // the usual sizes no kart asks with 1. A tiny one does (Chaos: 2 % with a body sphere of 50). Then all karts ask the blocks in the game's
 // order, as before. Lightning still halves the size, and the smallest spheres are far bigger than 1 / kTiny.
 constexpr float kTiny = 0.4f;
-constexpr uint32_t kFree[] = {0x808D43D8, 0x808D4508, 0x808D4638, 0x808D52D8, 0x808D42A8};  // BeltCurveA, BeltCrossing, BeltEasy, bridge, wave
+// BeltCurveA, BeltCrossing, BeltEasy, bridge, wave, and the quicksand of a battle arena (0x24), on which most karts stand.
+// The quicksand's questions write one shared number, 0x808D5E68: the old one held between two fixed bounds, so the same for every kart.
+constexpr uint32_t kFree[] = {0x808D43D8, 0x808D4508, 0x808D4638, 0x808D52D8, 0x808D42A8, 0x808D5E90};
 constexpr uint32_t kPlaceSize = 0x68;       // of a controller: its matrices and scale; its lists' KCLController* is at +0
 constexpr uint32_t kControllerSize = 0x74;  // with the way it moves in this frame
 constexpr uint32_t kListsSize = 0x2A4;      // KCLController
@@ -706,9 +708,12 @@ std::deque<Floor> g_floors;
 // place again, and the lists are the kart's own. So from then on each thread asks a copy of its own, and nobody waits for the floor.
 // The copy is in the game's memory (region MKW100_KART_FLOORS in memory.cpp): the floor, its controllers and their lists one behind the
 // other, with the pointers between them set to the copy's.
-constexpr uint32_t kCopiedFloor = 0x400, kCopyControllers = 0x400, kCopyLists = 0x600, kCopyListsEach = 0x2C0;
+// The wheel that fills a battle arena (0x22) is larger than any other floor with copies, and all karts ask it. Its class answers with the
+// common functions only, which note nothing past kFloorKinds' end.
+constexpr uint32_t kWheel = 0x808DBE88;
+constexpr uint32_t kCopiedFloor = 0x400, kCopiedWheel = 0xA00, kCopyControllers = 0xA00, kCopyLists = 0xC00, kCopyListsEach = 0x2C0;
 static_assert(kMaxControllers * 0x80 <= kCopyLists - kCopyControllers && kCopyLists + kMaxControllers * kCopyListsEach <= kCopySize);
-static_assert(kControllerSize <= 0x80 && kListsSize <= kCopyListsEach && kFloorMostEnd < kCopiedFloor);
+static_assert(kControllerSize <= 0x80 && kListsSize <= kCopyListsEach && kFloorMostEnd < kCopiedFloor && kCopiedWheel <= kCopyControllers);
 uint32_t g_floorLoop = 0;  // counts the loops: a copy is of one of them
 bool g_floorsRun = false;  // in one of them
 struct FloorCopy { uint32_t loop = 0, kart = ~0u; };  // the kart that asks it
@@ -1050,7 +1055,7 @@ void KartGates_BeginFloors(CpuContext* ctx, uint32_t karts) {
         }
         // The game's heap keeps a block's size in front of it, behind the letters "UD".
         const uint32_t size = Memory::Read16(f.address - 0x10) == 0x5544 ? Memory::Read32(f.address - 0xC) : 0;
-        f.size = f.vtable == kBlocks ? (size <= kOwnSphere - kOwnBlocks ? size : 0) : i < kMostCopies && f.end <= size && size <= kCopiedFloor ? size : 0;
+        f.size = f.vtable == kBlocks ? (size <= kOwnSphere - kOwnBlocks ? size : 0) : i < kMostCopies && f.end <= size && size <= (f.vtable == kWheel ? kCopiedWheel : kCopiedFloor) ? size : 0;
         if (f.count != 0) LookWhetherItMoves(ctx, f);
     }
 }

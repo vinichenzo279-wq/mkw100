@@ -84,7 +84,7 @@ float Pair_Distance(uint32_t racers) {
     if (RaceStudio::NoBumps()) return 1.0f;  // everybody is farther away than that
     if (v) return racers > 12 ? float(std::atof(v)) : 0.0f;
     if (racers < LocalVs::kCrowdRacers) return 0.0f;  // everybody is solid
-    return LocalVs::LargeField() ? 1100.0f : 3000.0f;
+    return LocalVs::LargeRace() ? 1100.0f : 3000.0f;
 }
 
 // 1 for a kart that passes through others (far from every camera, or in a crowd), by its unit in the EntityManager's pool
@@ -392,7 +392,7 @@ void FarPairs_Frame(CpuContext* ctx, uint32_t mgr) {
     ++g_crowdFrame;
     const uint32_t raceinfo = Memory::Read32(0x809BD730);
     const bool racing = Pair_InRam(raceinfo) && Memory::Read32(raceinfo + 0x28) >= 2;
-    const bool grid = !racing && LocalVs::LargeField();
+    const bool grid = !racing && LocalVs::LargeRace();
     // Without bumps everybody is far anyway.
     PairPoint from[2];
     uint32_t points = 0;

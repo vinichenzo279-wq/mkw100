@@ -591,6 +591,10 @@ KartLoops_Plans& KartLoops_MakePlans(uint32_t players, uint32_t count, KartLoops
     KartLoops_Neighbours(pairs, count);
     pairs.insert(pairs.end(), owners.begin(), owners.end());
     plans.physics.fences.clear();
+    // Several people at one PC have the first places. One after another here too: with one player nobody else ran what only a player's
+    // kart does (pad, rumble, camera), and the recorder does not see the runtime's own memory. At the front it costs nothing.
+    const uint32_t humans = Memory::Read8(Memory::Read32(0x809BD728) + 0x26);  // Racedata: local players
+    for (uint32_t i = 0; humans > 1 && i < std::min(humans, count); ++i) plans.physics.fences.push_back(i);
     KartLoops_FillPlan(plans.physics, pairs, count);
     pairs.clear();
     plans.drive.fences.clear();
@@ -699,7 +703,7 @@ bool KartLoops_MayShare(uint32_t count) {
     if (count <= 12 || (KartLoops_Threads() <= 1 && !KartLoops_CheckPlan())) return false;
     if (Netplay::Active() || ModBuild::Current() != ModBuild::Kind::None) return false;
     const uint32_t race = Memory::Read32(0x809BD728), mode = KartLoops_Mode();  // Racedata: local players +0x26, balloon or coin battle +0xB78
-    return Memory::Read8(race + 0x26) <= 1 && (mode <= 1 || (mode == 3 && Memory::Read32(race + 0xB78) == 0 && BattleAI_OwnLists()));
+    return (mode <= 1 || (mode == 3 && Memory::Read32(race + 0xB78) == 0 && BattleAI_OwnLists()));
 }
 
 }  // namespace

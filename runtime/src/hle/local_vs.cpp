@@ -209,7 +209,7 @@ bool ExpandedOffline() {
 }
 
 namespace LocalVs {
-bool HideNames() { return !local_vs_detail::bigRaceNames.load() && LargeField(); }
+bool HideNames() { return !local_vs_detail::bigRaceNames.load() && LargeRace(); }
 bool TooManyForSmoother() {
     // Racedata keeps the last race's count in the menus after it; Raceinfo is there only while a race is.
     return Memory::Read32(MKW_GADDR(809BD730)) && Memory::Read32(MKW_GADDR(809BD728)) && local_vs_detail::RaceCount() > kSmootherUpTo;
@@ -220,13 +220,14 @@ bool SimulationOnlyTick() {
     return system && Memory::Read16(system + 0x68) == 0x0101;
 }
 
-// The race set up in Racedata: offline, of the normal game, one player, VS or Grand Prix, `from` racers or more.
+// The race set up in Racedata: offline, of the normal game, one player, VS, Grand Prix or balloon battle, `from` racers or more.
 static bool FieldFrom(uint32_t from) {
     if (Netplay::Active() || ModBuild::Current() != ModBuild::Kind::None) return false;
     const uint32_t rd = Memory::Read32(MKW_GADDR(809BD728));
     if (!rd || WideBytes::Read(rd + 0x24) < from || Memory::Read8(rd + 0x26) > 1) return false;
     const uint32_t type = Memory::Read32(rd + 0xB74);
-    return Memory::Read32(rd + 0xB70) <= 1 && (type == 0 || type == 5);
+    const uint32_t mode = Memory::Read32(rd + 0xB70);
+    return (mode <= 1 && (type == 0 || type == 5)) || (mode == 3 && type == 0 && Memory::Read32(rd + 0xB78) == 0);
 }
 
 bool LargeField() {
@@ -235,6 +236,7 @@ bool LargeField() {
     // vehicle in the course menu before the next race of a VS was drawn as one of the racers, and was missing.
     return Memory::Read32(MKW_GADDR(809BD730)) && FieldFrom(LargeFieldFrom());
 }
+bool LargeRace() { return LargeField() && Memory::Read32(Memory::Read32(MKW_GADDR(809BD728)) + 0xB70) <= 1; }
 bool DrawsTogether() { return Memory::Read32(MKW_GADDR(809BD730)) && FieldFrom(DrawTogetherFrom()); }
 bool SharesKarts() { return WideBytes::Enabled() || FieldFrom(DrawTogetherFrom()); }
 

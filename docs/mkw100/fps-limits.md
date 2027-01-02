@@ -74,6 +74,9 @@ about 50 µs is simulation. Everything else per frame (course, camera, effects, 
 
 256 racers, offline, one player, no mod (`LocalVs::LargeField()`; 512 before 30.12.2026). `MKW100_TEST_LARGE_FIELD=<13 or more>` moves that for a test; a race of 12 never takes them.
 
+Balloon battles of that many take those that leave the battle as it is. Not in a battle: the rows with "yes" below, the shorter distance
+at which karts stop bumping (`far_pairs.cpp`), and names off. `LocalVs::LargeRace()` asks for a race.
+
 It moves:
 
 | What | Where | Can the race end differently? |
