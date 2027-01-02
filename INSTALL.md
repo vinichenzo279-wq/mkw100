@@ -180,7 +180,7 @@ Installed. Run Play-MKW100.cmd. Settings and saves are kept on updates.
 
 Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-Mii.cmd**. Pick your Mii and click **Use this Mii**. Then choose it in the game: licence settings, Change Mii.
 
-The list has the Miis of Dolphin and WheelWizard on this PC. **Open Mii files** adds Wii Mii files (`.mii`, `.miigx`, `.mae`, `.rsd`, `RFL_DB.dat`), and **Open a folder** all Mii files of a folder. For a portable Dolphin choose the folder that `Dolphin.exe` is in. Miis that the game can't use are named below the list, each with the reason. Two Miis with the same ID are one for the game: the one copied last replaces the other.
+The list has the Miis of Dolphin and WheelWizard on this PC. **Open Mii files** adds Wii Mii files (`.mii`, `.miigx`, `.mae`, `.rsd`, `RFL_DB.dat`), and **Open a folder** all Mii files of a folder. For a portable Dolphin choose the folder that `Dolphin.exe` is in. You made a new Mii while the list was open? Press **Read again**. Miis that the game can't use are named below the list, each with the reason. Two Miis with the same ID are one for the game: the one copied last replaces the other.
 
 **Copy all of them** takes the whole list at once:
 

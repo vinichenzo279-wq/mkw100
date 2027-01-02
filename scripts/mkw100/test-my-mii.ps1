@@ -224,6 +224,8 @@ Put (Join-Path $folder 'hugo.mii') (New-Mii 'Hugo' 33)
 Run ($all + @('-Picture', (Join-Path $Pictures 'my-mii.png'), '-Press', 'racers,game'))
 Check ($status -eq 0 -and $text -match 'play-many: 1 copied, 4 were there already\.' -and $text -match 'play-many: 1 copied, 3 were there already, 1 not copied because') 'the window: both buttons that copy all of them'
 Check ($text -match 'Left out: 5 Miis and 1 file\. 1 Mii has the same ID' -and (Get-Item -LiteralPath (Join-Path $Pictures 'my-mii.png')).Length -gt 5000) 'the window: what was left out, and a picture of it'
+Run ($all + @('-Picture', (Join-Path $Pictures 'my-mii-again.png'), '-Press', 'again'))
+Check ($status -eq 0 -and $text -match 'Read again: 5 Miis\.' -and $text -match 'Left out: 5 Miis and 1 file\. 1 Mii has the same ID as another one\. 2 more are') 'the window: reading again shows the same, not everything twice'
 Run @('-NoSearch', '-Stage', $many, '-Picture', (Join-Path $Pictures 'my-mii-empty.png'))
 Check ($status -eq 0 -and $text -notmatch 'Left out') 'the window without any Miis'
 Run @('-NoSearch', '-Stage', $many, '-File', $one, '-Picture', (Join-Path $Pictures 'my-mii-one.png'))

@@ -11,7 +11,7 @@ param(
     # For tests: only this play folder, and no search in Dolphin's and WheelWizard's places.
     [string]$Stage,
     [switch]$NoSearch,
-    # For tests: a picture of the window, which stays off the screen, after these buttons: racers, game.
+    # For tests: a picture of the window, which stays off the screen, after these buttons: racers, game, again.
     [string]$Picture,
     [string]$Press
 )
@@ -152,7 +152,12 @@ function Get-Notes {
 function Get-From([string]$Source) {
     if ($Source -notlike "*\$DatabaseInNand") { return Split-Path -Leaf $Source }
     if ($WheelWizard -and (Test-Inside $Source $WheelWizard)) { return 'WheelWizard' }
-    return 'Dolphin'
+    # Many players have more than one Dolphin folder, each with its own Miis.
+    $user = $Source.Substring(0, $Source.Length - $DatabaseInNand.Length - 1)
+    $documents = [Environment]::GetFolderPath('MyDocuments')
+    if ($documents -and (Test-Inside $user $documents)) { return 'Dolphin (Documents)' }
+    if ($env:APPDATA -and (Test-Inside $user $env:APPDATA)) { return 'Dolphin (AppData)' }
+    return "Dolphin ($(if ((Split-Path -Leaf $user) -eq 'Wii') { Split-Path -Parent $user } else { $user }))"
 }
 
 function Describe-Body($Mii) {
@@ -230,7 +235,8 @@ function Import-AllMiis([string]$Where) {
 }
 
 $first = @()
-if ($File) { $first = @(Add-Miis @([IO.Path]::GetFullPath($File.Trim('"')))) }
+$pickedPaths = New-Object 'Collections.Generic.List[string]'  # what the player opened, for reading it again
+if ($File) { $pickedPaths.Add([IO.Path]::GetFullPath($File.Trim('"'))); $first = @(Add-Miis $pickedPaths.ToArray()) }
 [void]@(Add-Miis @(Get-MiiSources))
 
 if ($List -or $Import -or $ImportAll) {
@@ -284,7 +290,7 @@ if ($Picture) {
 }
 $form.Text = 'MKW100: my Mii'
 $form.ClientSize = New-Object Drawing.Size 760, 560
-$form.MinimumSize = New-Object Drawing.Size 640, 480
+$form.MinimumSize = New-Object Drawing.Size 700, 480
 $form.Font = New-Object Drawing.Font 'Segoe UI', 9.5
 
 $intro = New-Object Windows.Forms.Label
@@ -344,13 +350,14 @@ $every.TextAlign = 'MiddleLeft'
 $every.Text = 'Copy all of them'
 $allRacers = New-Button 'For the computer racers' 152 482 190 'Bottom, Left'
 $allGame = New-Button 'For me, into the game' 350 482 190 'Bottom, Left'
+$again = New-Button 'Read again' 642 482 106 'Bottom, Right'
 $open = New-Button 'Open Mii files...' 12 520 136 'Bottom, Left'
 $openFolder = New-Button 'Open a folder...' 152 520 136 'Bottom, Left'
 $use = New-Button 'Use this Mii' 462 520 170 'Bottom, Right'
 $close = New-Button 'Close' 642 520 106 'Bottom, Right'
 $close.DialogResult = 'Cancel'
 $form.CancelButton = $close
-$form.Controls.AddRange(@($intro, $view, $about, $reasons, $message, $every, $allRacers, $allGame, $open, $openFolder, $use, $close))
+$form.Controls.AddRange(@($intro, $view, $about, $reasons, $message, $every, $allRacers, $allGame, $again, $open, $openFolder, $use, $close))
 
 # Shows what is in the two lists now, and selects this Mii.
 function Show-Miis($Select) {
@@ -392,9 +399,21 @@ function Show-Miis($Select) {
     $allRacers.Enabled = $allGame.Enabled = $miis.Count -gt 0
 }
 function Open-Picked([string[]]$Paths) {
+    foreach ($path in $Paths) { if (!$pickedPaths.Contains($path)) { $pickedPaths.Add($path) } }
     $more = @(Add-Miis $Paths)
     $message.Text = if ($more.Count -eq 0) { 'There is no Mii in there that the game can use.' } else { '' }
     Show-Miis $(if ($more.Count -gt 0) { $more[0] })
+}
+# For a Mii that was made in Dolphin while this window is open.
+function Read-Again {
+    $chosen = if ($view.SelectedItems.Count -gt 0) { [Mkw100.MiiFiles]::Key($view.SelectedItems[0].Tag.Raw) } else { '' }
+    $miis.Clear(); $left.Clear(); $known.Clear(); $read.Clear()
+    $script:copies = 0
+    $view.Items.Clear()
+    [void]@(Add-Miis $pickedPaths.ToArray())
+    [void]@(Add-Miis @(Get-MiiSources))
+    Show-Miis ($miis | Where-Object { [Mkw100.MiiFiles]::Key($_.Raw) -eq $chosen } | Select-Object -First 1)
+    $message.Text = "Read again: $(Get-Number $miis.Count 'Mii' 'Miis')."
 }
 function Copy-Everybody([string]$Where) {
     $message.Text = ''
@@ -421,6 +440,7 @@ $openFolder.Add_Click({
     if ($dialog.ShowDialog($form) -eq 'OK') { Open-Picked @($dialog.SelectedPath) }
     $dialog.Dispose()
 })
+$again.Add_Click({ Read-Again })
 $allRacers.Add_Click({ Copy-Everybody 'racers' })
 $allGame.Add_Click({ Copy-Everybody 'game' })
 $use.Add_Click({
@@ -438,7 +458,7 @@ $use.Add_Click({
 if ($Picture) {
     $form.Show()
     foreach ($button in @($Press -split ',' | Where-Object { $_ })) {
-        if ($button -eq 'racers') { $allRacers.PerformClick() } elseif ($button -eq 'game') { $allGame.PerformClick() }
+        if ($button -eq 'racers') { $allRacers.PerformClick() } elseif ($button -eq 'game') { $allGame.PerformClick() } elseif ($button -eq 'again') { $again.PerformClick() }
         Write-Host $message.Text
     }
     Write-Host $about.Text
