@@ -4,6 +4,8 @@ A fork of the WiiCompiled Mario Kart Wii (PAL) recompiler for big offline races,
 
 **What is new:** [CHANGELOG.md](CHANGELOG.md). F10 shows which version you have.
 
+**Discord:** for questions, bug reports and races with others, [join the MKW100 server](https://discord.gg/62qgJNNa4s).
+
 ![10,240 racers at the start of Luigi Circuit](docs/mkw100/pictures/start-10240.jpg)
 
 10,240 racers at the start of Luigi Circuit. A race this big runs at about 23 FPS on an Apple M5 Pro and 7.5 on a laptop, so slower than normal. [1,000 racers run at full speed](#more-than-255-racers) on the Mac and close to it on the laptop.
