@@ -182,6 +182,81 @@ Part 'install with the rest of the mods' {
     Check ($state.editions[5].installed -and !$state.editions[5].current -and $state.editions[4].current) 'other Gecko codes than the built ones' ($state.editions | ConvertTo-Json)
 }
 
+Part 'the European game from a file' {
+    $repo = Join-Path $Work "own [3] it's $Accent"
+    New-Repo $repo
+    $us = Join-Path $Work "us wii [8] $Accent"
+    New-Wii $us 'RMCE01' '3.4.0' 'american'
+    $tool = Join-Path $us 'Toolkit'
+    New-Program $tool 'nodtool'
+    $info = Join-Path $tool 'nodtool.info.out'
+    $says = { param($Id, $Revision = 0) "$([char]27)[32m INFO$([char]27)[0m Loading x`nFormat: WBFS`n`nTitle: MarioKartWii`nGame ID: $Id`nDisc 1, Revision $Revision`n`nPartition 1`n`tGame ID: _INSZZ (0001000000494E53)`n" }
+    $disc = Join-Path $Work 'a disc'
+    foreach ($one in @(@('sys\boot.bin', ('RMCP01' + [char]0 + [char]0)), @('sys\fst.bin', 'list'), @('sys\main.dol', 'dol'), @('files\rel\StaticR.rel', 'rel'), @('files\a.szs', 'file'))) { Put (Join-Path $disc $one[0]) $one[1] }
+    Put (Join-Path $tool 'nodtool.extract.tree') $disc
+    $game = Join-Path $Work "My games\it's [PAL] $Accent.wbfs"
+    Put $game 'a disc'
+    $take = { param($Of = $game) Invoke-Job $repo 'game-file' @{ game = $Of; wiicompiled = $us } }
+    $own = Join-Path $repo 'game-files'
+    $data = Join-Path $own 'GameAssets\DATA'
+
+    $found = Get-Event (Invoke-Job $repo 'check-folder' @{ kind = 'wiicompiled'; folder = $us }) 'state'
+    Check (!$found.ok -and $found.wrong_disc -and $found.problem -match 'American') 'the folder is a good WiiCompiled with the wrong disc' ($found | ConvertTo-Json)
+    Check ((Invoke-Job $repo 'game-file' @{ wiicompiled = $us }).code -eq 2) 'without a file it was called wrongly'
+    Check-Failed (& $take (Join-Path $Work 'gone.iso')) 'wrong-game' 'choose_game' 'not there any more' 'the file is gone'
+    foreach ($one in @(@('RMCE01', 0, 'This file is the American version'), @('RMCJ01', 0, 'This file is the Japanese version'), @('RMCK01', 0, 'This file is the Korean version'), @('RMCP02', 0, 'not the ones|needs the European|other'), @('SMNP01', 0, 'not an original Mario Kart Wii disc'), @('RMCP01', 1, 'another revision'))) {
+        Put $info (& $says $one[0] $one[1])
+        Check-Failed (& $take) 'wrong-game' 'choose_game' $one[2] "a file that is $($one[0]), revision $($one[1])"
+    }
+    Put $info "INFO Loading x`nFailed: disc format error: Unknown disc format`n"; Put (Join-Path $tool 'nodtool.info.code') '1'
+    $ran = & $take
+    Check-Failed $ran 'wrong-game' 'choose_game' 'can''t be read' 'no game at all'
+    Check ($ran.log -match 'Unknown disc format' -and !(Test-Path -LiteralPath $own)) '... the log says why, and nothing was unpacked' (Show-Ran $ran)
+    [IO.File]::Delete((Join-Path $tool 'nodtool.info.code')); Put $info (& $says 'RMCP01')
+    Put (Join-Path $tool 'nodtool.extract.code') '1'
+    Check-Failed (& $take) 'game-damaged' 'choose_game' 'could not be unpacked' 'a file that is damaged further in'
+    [IO.File]::Delete((Join-Path $tool 'nodtool.extract.code'))
+    Put (Join-Path $disc 'files\rel\StaticR.rel') 'rel of a mod'
+    Check-Failed (& $take) 'wrong-game' 'choose_game' 'changed by a mod' 'a copy that a mod changed'
+    Put (Join-Path $disc 'files\rel\StaticR.rel') 'rel'
+    [IO.File]::Delete((Join-Path $disc 'sys\fst.bin'))
+    Check-Failed (& $take) 'wrong-game' 'choose_game' 'damaged' 'a copy without its list of files'
+    Put (Join-Path $disc 'sys\fst.bin') 'list'
+    Check (@(Get-ChildItem -LiteralPath $own -Force).Count -eq 0 -and !(Test-Path -LiteralPath (Join-Path $repo 'Assets'))) 'nothing stays behind of what went wrong' "$(Get-ChildItem -LiteralPath $own -Recurse | Out-String)"
+
+    # An installed game that still names the American files, and one that names good ones of its own.
+    $good = Join-Path $Work 'good disc'
+    foreach ($one in @(@('sys\boot.bin', ('RMCP01' + [char]0 + [char]0)), @('sys\fst.bin', 'list'), @('files\a.szs', 'file'))) { Put (Join-Path $good $one[0]) $one[1] }
+    Put (Join-Path $repo 'play\UserData\Config.toml') "[paths]`r`ndvd_root = `"$($us.Replace('\', '/'))/GameAssets/DATA`"`r`n[x]`r`n"
+    Put (Join-Path $repo 'play-rr\UserData\Config.toml') "[paths]`r`ndvd_root = '$good'`r`n"
+    $ran = & $take
+    Check ($ran.code -eq 0 -and (Get-Event $ran 'done') -and (Get-Text (Join-Path $data 'files\a.szs')) -eq 'file') 'a good file is unpacked' (Show-Ran $ran)
+    Check ((@(Get-ChildItem -LiteralPath $own -Force) -join ' ') -eq 'GameAssets' -and (@(Get-ChildItem -LiteralPath (Join-Path $own 'GameAssets')) -join ' ') -eq 'DATA') '... and nothing else is there'
+    Check ((Get-Text (Join-Path $repo 'Assets\main.dol')) -eq 'dol' -and (Get-Text (Join-Path $repo 'Assets\StaticR.rel')) -eq 'rel') '... the build gets its two files'
+    Check ((Get-Text (Join-Path $us 'GameAssets\DATA\sys\boot.bin')).StartsWith('RMCE01') -and (Get-Text (Join-Path $us 'BuildWorkspace\Assets\main.dol')) -eq 'american') '... and WiiCompiled stays as it is'
+    Check ((Get-Text (Join-Path $repo 'play\UserData\Config.toml')) -eq "[paths]`r`ndvd_root = `"$($data.Replace('\', '/'))`"`r`n[x]`r`n") 'the installed game finds them' (Get-Text (Join-Path $repo 'play\UserData\Config.toml'))
+    Check ((Get-Text (Join-Path $repo 'play-rr\UserData\Config.toml')) -match 'good disc') '... and one with good files of its own keeps those'
+    Check ($ran.log -notmatch [regex]::Escape('My games')) 'the log does not say in which folder the file is' $ran.log
+    $calls = Get-Text (Join-Path $tool 'nodtool.calls')
+    Check ($calls -match [regex]::Escape("extract $game $own\new\DATA -q")) 'the tool gets both paths whole' $calls
+    $state = Get-Event (Invoke-Job $repo 'state') 'state'
+    Check ($state.disc.ok -and $state.disc.own -and $state.wiicompiled.path -eq $us) 'state: the right game, and the WiiCompiled it was for' ($state.disc | ConvertTo-Json)
+    $found = Get-Event (Invoke-Job $repo 'check-folder' @{ kind = 'wiicompiled'; folder = $us }) 'state'
+    Check ($found.ok -and !$found.wrong_disc) 'this WiiCompiled is all right now' ($found | ConvertTo-Json)
+    $ran = Invoke-Job $repo 'install' @{ wiicompiled = $us; editions = @('base') }
+    Check ($ran.code -eq 0) 'and the installation goes on' (Show-Ran $ran)
+
+    # Once more, with what an earlier try left; then one that is stopped in the middle.
+    Put (Join-Path $own 'new\DATA\half') 'x'; Put (Join-Path $disc 'files\a.szs') 'file two'
+    $ran = & $take
+    Check ($ran.code -eq 0 -and (Get-Text (Join-Path $data 'files\a.szs')) -eq 'file two' -and (@(Get-ChildItem -LiteralPath $own -Force) -join ' ') -eq 'GameAssets') 'choosing again takes the place of the first' (Show-Ran $ran)
+    [IO.Directory]::Move((Join-Path $own 'GameAssets'), (Join-Path $own 'old')); Put (Join-Path $own 'new\DATA\half') 'x'
+    $ran = Invoke-Job $repo 'game-file' @{ clean = $true }
+    Check ($ran.code -eq 0 -and (Get-Text (Join-Path $data 'files\a.szs')) -eq 'file two' -and (@(Get-ChildItem -LiteralPath $own -Force) -join ' ') -eq 'GameAssets') 'cleaning up: the earlier files are back, the half ones are gone' (Show-Ran $ran)
+    [IO.File]::Delete((Join-Path $tool 'nodtool.exe'))
+    Check-Failed (& $take) 'wiicompiled-incomplete' 'get_wiicompiled' 'not complete' 'a WiiCompiled without the tool'
+}
+
 Part 'install stops before the build' {
     $repo = Join-Path $Work 'stops'
     New-Repo $repo
@@ -189,7 +264,7 @@ Part 'install stops before the build' {
     Check-Failed (& $try @{ wiicompiled = $null; editions = @('base') }) 'wiicompiled-missing' 'get_wiicompiled' 'not found' 'no WiiCompiled'
     Check-Failed (& $try @{ wiicompiled = (Join-Path $Work 'gone'); editions = @('base') }) 'wiicompiled-moved' 'choose_wiicompiled' 'not where it was' 'WiiCompiled was moved'
     New-Wii (Join-Path $Work 'us') 'RMCE01'
-    Check-Failed (& $try @{ wiicompiled = (Join-Path $Work 'us'); editions = @('base') }) 'wrong-disc' 'get_wiicompiled' 'American.*European' 'the American disc'
+    Check-Failed (& $try @{ wiicompiled = (Join-Path $Work 'us'); editions = @('base') }) 'wrong-disc' 'choose_game' 'American.*European' 'the American disc'
     New-Wii (Join-Path $Work 'half'); [IO.File]::Delete((Join-Path $Work 'half\Toolkit\Ninja\ninja.exe'))
     Check-Failed (& $try @{ wiicompiled = (Join-Path $Work 'half'); editions = @('base') }) 'wiicompiled-incomplete' 'get_wiicompiled' 'not complete' 'WiiCompiled without its build kit'
     $left = Join-Path $Work 'left'      # the same one, but found by itself: the text has to say where it is
@@ -641,7 +716,7 @@ exit 0
     Put $config "[save_states]`r`nkeys = 1`r`n[x]`r`nfolder = `"$($Work.Replace('\', '/'))/races [7]`"`r`n"
     Check ((Get-Event (Invoke-Job $repo 'state') 'state').saved_races -eq 0) '... and a folder in another section is not theirs'
     Move-Item -LiteralPath (Join-Path $moved 'GameAssets\DATA\sys\fst.bin') -Destination (Join-Path $Work 'fst.bin')
-    Check-Failed (& $repair) 'wrong-disc' 'get_wiicompiled' 'damaged: a part of them is missing' 'a WiiCompiled without its list of files'
+    Check-Failed (& $repair) 'wrong-disc' 'choose_game' 'damaged: a part of them is missing' 'a WiiCompiled without its list of files'
     & $install -PreflightOnly
     Check ($script:code -ne 0 -and $script:said -match 'Damaged: ') '... and the installer alone says it as well' $script:said
     Move-Item -LiteralPath (Join-Path $Work 'fst.bin') -Destination (Join-Path $moved 'GameAssets\DATA\sys\fst.bin')

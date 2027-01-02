@@ -32,7 +32,13 @@ Remember where that folder is. MKW100 finds it by itself when it is in the usual
 
 ### Your WiiCompiled has the American or Japanese game
 
-MKW100 only works with the European one. If you also have your European disc as a file, WiiCompiled has to be installed once more with it:
+MKW100 only works with the European one. If you also have your European disc as a file, the MKW100 window unpacks it itself, and your WiiCompiled stays as it is:
+
+1. Open the MKW100 window. Beside "Mario Kart Wii, European version" press **Choose your European game file**. The button is also there when an installation, an update or a repair stops because of the wrong disc.
+2. Choose the file. Its name ends in .iso, .wbfs, .rvz, .wia, .ciso, .gcm or .gcz. MKW100 looks at it first and says so if it is another version.
+3. Wait a minute or two, then press **Install**. The unpacked game takes 2.5 GB in the folder `game-files` of MKW100. It is only on your PC.
+
+You want WiiCompiled itself to have the European game as well, or you install [without the window](#without-the-window)? Then WiiCompiled has to be installed once more with it:
 
 1. Open Wheel Wizard, **Settings**, and there the page **Wheel Wizard**. Under "Mario Kart Wii Game File" choose your European (PAL) file.
 2. On the page **WiiCompiled** of the same settings press **Uninstall**. This also deletes the saves and Miis you made in WiiCompiled itself. Those of Dolphin stay.

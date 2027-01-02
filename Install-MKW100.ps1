@@ -66,7 +66,7 @@ if (!$InstallRoot) { throw 'MKW100 needs the folder where WiiCompiled is install
 if (!(Test-Path -LiteralPath $InstallRoot -PathType Container)) { throw "There is no folder $InstallRoot. MKW100 needs the folder where WiiCompiled is installed. Nothing was changed." }
 $InstallRoot = (Resolve-Path -LiteralPath $InstallRoot).ProviderPath
 if ($InstallRoot -ne [IO.Path]::GetPathRoot($InstallRoot)) { $InstallRoot = $InstallRoot.TrimEnd('\') }
-$dvd = Join-Path $InstallRoot 'GameAssets\DATA'
+$dvd = Get-GameData $Repo $InstallRoot
 if (!(Test-Path -LiteralPath $dvd)) { throw "Missing game data: $dvd (is this the WiiCompiled installation folder?)" }
 # The build needs only the two program files, but the game stops at its start without these.
 foreach ($part in @('files', 'sys\fst.bin')) {
@@ -77,7 +77,8 @@ foreach ($part in @('files', 'sys\fst.bin')) {
 $disc = Get-MkwDiscHeader $dvd
 if ($null -ne $disc -and $disc.GameId -cmatch '^RMC[A-Z]' -and $disc.GameId -cnotmatch '^RMCP') {
     throw ("The game in this WiiCompiled folder is $(Get-MkwVersionName $disc.GameId). MKW100 only works with $(Get-MkwVersionName 'RMCP01'). " +
-        'In the Settings of Wheel Wizard choose your PAL game file, uninstall WiiCompiled there and install it again. Then run this again.')
+        'Start MKW100.cmd and press the button Choose your European game file. ' +
+        'Or choose your PAL game file in the Settings of Wheel Wizard, uninstall WiiCompiled there, install it again and run this again.')
 }
 
 # Asks for a folder until $Resolve accepts it. Enter alone gives nothing.
@@ -282,10 +283,13 @@ function Write-DefaultConfig([string]$Stage, [int]$Players, [string]$ExtraPaths)
         $inQuotes = '["''](?:paths|local_vs)["'']'; $either = '["'']?(?:paths|local_vs)["'']?'
         $otherWay = $own -match "(?m)^[ \t]*(?:\[[ \t]*$inQuotes[ \t]*\]|$either[ \t]*[.=])" -or $own -match '(?m)^[ \t]*["'']dvd_root["''][ \t]*='
         $line = [regex]::Match($own, '(?m)^[ \t]*dvd_root[ \t]*=[ \t]*"((?:[^"\\\r\n]|\\.)*[\\/]GameAssets[\\/]+DATA)[\\/]*"')
-        if ($line.Success -and !(Test-Path -LiteralPath ($line.Groups[1].Value -replace '\\(.)', '$1'))) {
+        $named = if ($line.Success) { $line.Groups[1].Value -replace '\\(.)', '$1' } else { '' }
+        # Gone, or of another region: the game would stop at its start.
+        $other = if ($named) { Get-MkwDiscHeader $named } else { $null }
+        if ($named -and (!(Test-Path -LiteralPath $named) -or ($other -and $other.GameId -cmatch '^RMC[A-Z]' -and $other.GameId -cnotmatch '^RMCP'))) {
             $own = $own.Substring(0, $line.Index) + "dvd_root = `"$(TomlPath $dvd)`"" + $own.Substring($line.Index + $line.Length)
             [IO.File]::WriteAllText($config, $own, (New-Object Text.UTF8Encoding $false))
-            Write-Host "$config now names the new place of WiiCompiled."
+            Write-Host "$config now names the new place of your game files."
         } elseif ($otherWay) {
             if ($own -notmatch '(?m)^[^#\r\n]*dvd_root["'']?[ \t]*=') { Write-Host "$config names no place for your game files. Add it to its paths: dvd_root = `"$(TomlPath $dvd)`"" }
         } elseif ($own -notmatch '(?m)^[ \t]*dvd_root[ \t]*=') {

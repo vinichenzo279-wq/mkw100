@@ -6,6 +6,7 @@
 #   MKW100_FAKE        words with spaces between them:
 #       installed      the normal game and Retro Rewind are there, and an older Item Fever
 #       crash  crash:<kind>   the last game had to close (the kinds of runtime/include/crash_text.h)
+#       foreign-wii    a WiiCompiled that is chosen has the American game (a game file with "wrong" in its name is one as well)
 #       no-wii  half-wii  newer-wii  wrong-disc  no-python  full-disk  saved-race  unknown-version  wrong-folder  no-folder
 #       update         a newer version is out        offline   looking for one fails
 #       fail:<action>  installing and updating fail with this action of the contract; game-broken: and the game with it
@@ -35,10 +36,10 @@ function Stop-Job([string]$Id, [string]$Title, [string]$Hint, [string]$Action) {
 }
 
 # What was "installed" so far: tools, and the version of each edition.
-$known = @{ tools = @(); editions = @{}; previous = @{}; updated = $false }
+$known = @{ tools = @(); editions = @{}; previous = @{}; updated = $false; ownGame = $false }
 if (Test-Path -LiteralPath $memory) {
     $read = Get-Content -LiteralPath $memory -Raw -Encoding UTF8 | ConvertFrom-Json
-    $known.tools = @($read.tools); $known.updated = [bool]$read.updated
+    $known.tools = @($read.tools); $known.updated = [bool]$read.updated; $known.ownGame = [bool]$read.ownGame
     foreach ($p in $read.editions.PSObject.Properties) { $known.editions[$p.Name] = $p.Value }
     foreach ($p in $read.previous.PSObject.Properties) { $known.previous[$p.Name] = $p.Value }
 }
@@ -74,7 +75,8 @@ function Send-State {
     if (Test-Word 'half-wii') { $wii.problem = 'Your WiiCompiled is not complete.' }
     if (Test-Word 'newer-wii') { $wii.problem = 'Your WiiCompiled is newer than this MKW100.' }
     $disc = @{ ok = !(Test-Word 'no-wii') -and !(Test-Word 'half-wii'); problem = $null }
-    if (Test-Word 'wrong-disc') { $disc = @{ ok = $false; problem = 'Your disc is the American version. MKW100 needs the European one (PAL, RMCP01).' } }
+    if ($known.ownGame) { $disc = @{ ok = $true; problem = $null; own = $true } }
+    elseif (Test-Word 'wrong-disc') { $disc = @{ ok = $false; problem = 'Your disc is the American version. MKW100 needs the European one (PAL, RMCP01).' } }
     $crash = $null
     foreach ($word in @($words | Where-Object { $_ -match '^crash(:|$)' })) {
         $said = switch (($word -split ':')[1]) {
@@ -154,6 +156,7 @@ function Stop-WithAction([string]$Action) {
         'close_game' { Stop-Job 'game-running' 'The game is still running.' 'Close the game, then try again.' $Action }
         'free_space' { Stop-Job 'disk-full' 'You need 5 GB free on drive D, you have 2.' 'Make room on it, then try again.' $Action }
         'choose_mod' { Stop-Job 'mod-folder' 'The Retro Rewind folder is not complete.' 'Choose the folder RetroRewind6 that has Binaries in it.' $Action }
+        'choose_game' { Stop-Job 'wrong-disc' 'Your disc is the American version. MKW100 needs the European one (PAL, RMCP01).' 'Choose the file of your European game here.' $Action }
         'update' { Stop-Job 'wii-newer' 'Your WiiCompiled is newer than this MKW100.' 'Update MKW100.' $Action }
         'previous' { Stop-Job 'copy' 'The new game was built but not copied completely.' 'Go back to the version you had, or try again later.' $Action }
         'download_again' { Stop-Job 'zip' "This folder can't update itself." 'It came from a ZIP file. Download MKW100 again with this window.' $Action }
@@ -167,8 +170,15 @@ switch ($Job) {
         $answer = @{ event = 'state'; kind = $o.kind; ok = $true; folder = $o.folder; version = '6.14.3'; known = $true; problem = $null }
         if ($o.kind -eq 'if') { $answer.version = '1.1.2' }
         if (Test-Word 'wrong-folder') { $answer.ok = $false; $answer.problem = 'That is an Item Fever folder, not WiiCompiled.' }
+        if ((Test-Word 'foreign-wii') -and $o.kind -eq 'wiicompiled') { $answer.ok = $false; $answer.problem = 'Your disc is the American version.'; $answer.wrong_disc = $true }
         if (Test-Word 'unknown-version') { $answer.known = $false; $answer.version = '9.9'; $answer.problem = 'This Retro Rewind is a version MKW100 does not know. Races stay at 12 racers.' }
         Send $answer
+    }
+    'game-file' {
+        if ($o.PSObject.Properties['clean']) { Add-Content -LiteralPath (Join-Path (Split-Path -Parent $memory) 'cleaned.txt') 'x'; Send @{ event = 'state' }; exit 0 }
+        Say "[fake] options: $($o | ConvertTo-Json -Compress -Depth 5)"
+        if ($o.game -like '*wrong*') { Stop-Job 'wrong-game' 'This file is the American version. MKW100 needs the European one (PAL, RMCP01).' 'Choose the file of your European Mario Kart Wii.' 'choose_game' }
+        Invoke-LongJob @('check|Check your game file', 'files|Unpack your game', 'finish|Check what was unpacked') { $known.ownGame = $true; Save-Known }
     }
     'tools' {
         Invoke-LongJob @($o.install | ForEach-Object { "$_|Install $(@{ git = 'Git'; dotnet = '.NET'; python = 'Python' }[$_])" }) { $known.tools = @($known.tools) + @($o.install); Save-Known }

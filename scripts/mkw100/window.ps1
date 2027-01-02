@@ -87,7 +87,7 @@ function New-DiscProblem([string]$Text) {
     elseif ($Text -match 'another revision') { $title = 'Your disc is another revision of the European version. MKW100 needs the first one.' }
     elseif ($Text -cmatch 'Damaged: ') { $title = 'The game files are damaged: a part of them is missing.' }
     elseif ($Text -match 'Changed or damaged') { $title = 'The game files were changed by a mod, or the copy is damaged.' }
-    return New-Problem 'wrong-disc' $title 'In Wheel Wizard open Settings and choose the file of your European game. Then uninstall WiiCompiled there, install it again from the first page and come back.' 'get_wiicompiled'
+    return New-Problem 'wrong-disc' $title 'Choose the file of your European game here. MKW100 unpacks it into its own folder, and your WiiCompiled stays as it is.' 'choose_game'
 }
 $FileInUse = New-Problem 'file-in-use' 'Another program is holding a file, probably your virus scanner.' 'Wait a moment and try again. It does not start from zero.' 'retry'
 $NoSpace = New-Problem 'no-space' 'There is not enough free space on the drive.' 'Delete something you no longer need, then try again.' 'free_space'
@@ -499,7 +499,7 @@ function Find-WiiCompiled($Saved, [string]$Chosen = '') {
     return @{ found = $false; path = $null; problem = (New-Problem 'wiicompiled-missing' 'WiiCompiled was not found on this PC.' 'MKW100 is built from it and from your own disc. Install WiiCompiled first, with Wheel Wizard, or choose its folder if you have it.' 'get_wiicompiled') }
 }
 function Get-DiscState([string]$WiiCompiled) {
-    $data = Join-Path $WiiCompiled 'GameAssets\DATA'
+    $data = Get-GameData $Repo $WiiCompiled
     $header = Get-MkwDiscHeader $data
     if ($header -and $header.GameId -cmatch '^RMC[A-Z]' -and $header.GameId -cnotmatch '^RMCP') { return @{ ok = $false; problem = (New-DiscProblem "Another version: the disc is $(Get-MkwVersionName $header.GameId).") } }
     # The build needs only the two program files, but the game stops at its start without these.
@@ -668,7 +668,7 @@ function Get-State {
     return [ordered]@{
         event = 'state'; version = (Get-SourceNumber); repo = $Repo; is_git = $source.git; branch = $source.branch
         wiicompiled = [ordered]@{ found = $wii.found; path = $wii.path; problem = $(if ($wii.problem) { $wii.problem.title } else { $null }) }
-        disc = [ordered]@{ ok = [bool]$disc.ok; problem = $(if ($disc.problem) { $disc.problem.title } else { $null }) }
+        disc = [ordered]@{ ok = [bool]$disc.ok; problem = $(if ($disc.problem) { $disc.problem.title } else { $null }); own = [bool](Get-OwnGame $Repo) }
         tools = [ordered]@{
             git = [ordered]@{ ok = [bool]$tools.git; path = $tools.git }; dotnet = [ordered]@{ ok = [bool]$tools.dotnet; version = $tools.sdk }
             python = [ordered]@{ ok = [bool]$tools.python }; winget = [ordered]@{ ok = [bool]$tools.winget }
@@ -967,7 +967,7 @@ function Start-Afresh([string[]]$Ids, [string]$Kind, [string]$WiiCompiled) {
         }
         'game-files' {
             $from = Find-Setting $stage 'paths' 'dvd_root'
-            $data = Join-Path $WiiCompiled 'GameAssets\DATA'
+            $data = Get-GameData $Repo $WiiCompiled
             # None at all: the installer adds it.
             if (!$from -or (Test-GameData (Get-SettingFolder $stage $from.value)) -or (Get-SettingFolder $stage $from.value) -eq $data) { return '' }
             Set-SettingFolder $stage $from $data
@@ -993,6 +993,7 @@ function Start-Install($Asked) {
     Start-Steps ($steps + @(Get-BuildSteps $runs))
     Start-Step 'check'
     Show-Progress 0 'Checking your game files'
+    Remove-HalfGame
     $ready = Test-Ready $ids $saved ([string](Get-Value $Asked 'wiicompiled')) (Get-Value $Asked 'folders') $false
     if ($library) {
         Start-Step 'download'
@@ -1092,7 +1093,7 @@ function Start-CheckFolder($Asked) {
     $kind = [string](Get-Value $Asked 'kind'); $folder = [string](Get-Value $Asked 'folder')
     if ($kind -notin 'wiicompiled', 'rr', 'if', 'ss8') { Stop-Called "there is no kind '$kind'." }
     if (!$folder) { Stop-Called 'folder is missing.' }
-    $state = [ordered]@{ event = 'state'; kind = $kind; ok = $false; folder = $folder; version = $null; known = $false; problem = $null }
+    $state = [ordered]@{ event = 'state'; kind = $kind; ok = $false; folder = $folder; version = $null; known = $false; problem = $null; wrong_disc = $false }
     try { $folder = Get-TypedPath $folder } catch { $state.problem = 'There is no such folder.'; Send $state; exit 0 }
     $state.folder = $folder
     if (!(Test-Path -LiteralPath $folder -PathType Container)) { $state.problem = 'There is no such folder.'; Send $state; exit 0 }
@@ -1100,7 +1101,7 @@ function Start-CheckFolder($Asked) {
         $problem = Get-WiiProblem $folder
         if (!$problem) { $problem = (Get-DiscState $folder).problem }
         $state.ok = $state.known = !$problem
-        if ($problem) { $state.problem = $problem.title }
+        if ($problem) { $state.problem = $problem.title; $state.wrong_disc = $problem.id -eq 'wrong-disc' }
         $wrong = $problem -and $problem.id -eq 'not-wiicompiled'
     } else {
         $found = Read-ModFolder $kind $folder
@@ -1118,6 +1119,111 @@ function Start-CheckFolder($Asked) {
     }
     Send $state
     exit 0
+}
+
+# For a WiiCompiled that was installed with another version of the game: unpacks the player's own European file into this
+# folder, with the tool that WiiCompiled brings for it. WiiCompiled stays as it is. The files get their place only when they
+# are whole and the right ones, so nothing changes when it is stopped; clean = true then removes what it left.
+$GameSize = 2.5GB
+function Remove-HalfGame {
+    $own = Join-Path $Repo $OwnGame
+    $old = Join-Path $own 'old'
+    if ((Test-Path -LiteralPath $old) -and !(Test-Path -LiteralPath (Join-Path $own 'GameAssets'))) { Wait-FolderFree { [IO.Directory]::Move($old, (Join-Path $own 'GameAssets')) } }
+    foreach ($half in @($old, (Join-Path $own 'new'))) { if (Test-Path -LiteralPath $half) { Wait-FolderFree { Remove-Item -LiteralPath $half -Recurse -Force -ErrorAction Stop } } }
+}
+function Start-GameFile($Asked) {
+    if (Get-Value $Asked 'clean') { Remove-HalfGame; Send ([ordered]@{ event = 'state' }); exit 0 }
+    $game = [string](Get-Value $Asked 'game')
+    if (!$game) { Stop-Called 'game is missing.' }
+    Start-Steps @(@{ id = 'check'; title = 'Check your game file' }, @{ id = 'files'; title = 'Unpack your game' }, @{ id = 'finish'; title = 'Check what was unpacked' })
+    Start-Step 'check'
+    Show-Progress 0 'Checking your game file'
+    if (Test-GameRunning @($Editions | ForEach-Object { $_.id })) { Stop-Job $CloseGame }
+    $wii = Find-WiiCompiled (Get-Saved) ([string](Get-Value $Asked 'wiicompiled'))
+    if ($wii.problem) { Stop-Job $wii.problem }
+    $tool = Join-Path $wii.path 'Toolkit\nodtool.exe'
+    if (!(Test-Path -LiteralPath $tool)) { Write-Log "Missing: $tool"; Stop-Job (New-Problem 'wiicompiled-incomplete' 'Your WiiCompiled is not complete.' $GetWiiCompiled 'get_wiicompiled') }
+
+    $choose = 'Choose the file of your European Mario Kart Wii (PAL, RMCP01). Its name ends in .iso, .wbfs, .rvz, .wia, .ciso, .gcm or .gcz.'
+    try { $game = [IO.Path]::GetFullPath($game) } catch { }
+    if (!(Test-Path -LiteralPath $game -PathType Leaf)) { Stop-Job (New-Problem 'wrong-game' 'Your game file is not there any more.' $choose 'choose_game') }
+    $said = New-Object 'Collections.Generic.List[string]'
+    # It colours its lines, and names the whole path. (Not called $file: inside Invoke-Program that would be the tool.)
+    $plain = { param($Line) ($Line -replace "$([char]27)\[[0-9;]*m", '').Replace($game, (Split-Path -Leaf $game)).Trim() }
+    $code = Invoke-Program $tool "info `"$game`"" { param($Line) $said.Add((& $plain $Line)) }
+    foreach ($line in $said) { if ($line -match '^(Format|Game ID|Disc \d+, Revision|Failed|Caused by)\b') { Write-Log "  $line" } }
+    $id = @($said | ForEach-Object { if ($_ -match '^Game ID: (\S+)') { $Matches[1] } }) | Select-Object -First 1
+    $revision = @($said | ForEach-Object { if ($_ -match '^Disc \d+, Revision (\d+)') { $Matches[1] } }) | Select-Object -First 1
+    if ($code -ne 0 -or !$id) { Stop-Job (New-Problem 'wrong-game' 'This file can''t be read. It is not a game file, or a part of it is missing.' $choose 'choose_game') }
+    if ($id -cne 'RMCP01' -or $revision -ne '0') {
+        $problem = New-DiscProblem $(if ($id -ceq 'RMCP01') { 'Perhaps another revision' } else { "Another version: the disc is $(Get-MkwVersionName $id)." })
+        Stop-Job (New-Problem 'wrong-game' ($problem.title -replace '^Your disc', 'This file') $choose 'choose_game')
+    }
+    Remove-HalfGame
+    $space = Get-SpaceProblem $Repo 3
+    if ($space) { Stop-Job (Get-Problem $space) }
+
+    Start-Step 'files'
+    $own = Join-Path $Repo $OwnGame
+    $new = Join-Path $own 'new'
+    $data = Join-Path $new 'DATA'
+    [IO.Directory]::CreateDirectory($new) | Out-Null
+    $look = @{ at = [DateTime]::MinValue; clock = [Diagnostics.Stopwatch]::StartNew() }
+    $code = Invoke-Program $tool "extract `"$game`" `"$data`" -q" { param($Line) Write-Log "  $(& $plain $Line)" } {
+        if (([DateTime]::UtcNow - $look.at).TotalSeconds -lt 1) { return }
+        $look.at = [DateTime]::UtcNow
+        $there = 0L
+        # Files come and go under its hands here.
+        try { foreach ($one in (New-Object IO.DirectoryInfo $data).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) { $there += $one.Length } } catch { }
+        $part = [Math]::Min(0.99, $there / $GameSize)
+        $left = if ($part -gt 0.05) { $look.clock.Elapsed.TotalSeconds * (1 - $part) / $part + 5 } else { $null }
+        Show-Progress (0.02 + 0.92 * $part) "Unpacking your game: $(($there / 1GB).ToString('0.0', $English)) of $(($GameSize / 1GB).ToString('0.0', $English)) GB" $left
+    }
+    if ($code -ne 0) {
+        Write-Log "nodtool ended with $code."
+        $free = Get-FreeSpace $Repo
+        Remove-HalfGame
+        if ($null -ne $free -and $free -lt 0.2) { Stop-Job $NoSpace }
+        Stop-Job (New-Problem 'game-damaged' 'Your game file could not be unpacked. It is probably damaged or not complete.' 'Make the file from your disc again, or choose another one.' 'choose_game')
+    }
+
+    Start-Step 'finish'
+    Show-Progress 0.95 'Checking what was unpacked'
+    $lost = @(@('files', 'sys\boot.bin', 'sys\fst.bin', 'sys\main.dol', 'files\rel\StaticR.rel') | Where-Object { !(Test-Path -LiteralPath (Join-Path $data $_)) })
+    $text = ''
+    if ($lost.Count -gt 0) { $text = "Damaged: $($lost -join ', ') is missing." }
+    else {
+        $programs = Join-Path $new 'programs'
+        [IO.Directory]::CreateDirectory($programs) | Out-Null
+        foreach ($one in @('sys\main.dol', 'files\rel\StaticR.rel')) { Copy-Item -LiteralPath (Join-Path $data $one) -Destination $programs }
+        $text = Get-MkwGameFilesProblem $Repo $programs $data 'RMCP01'
+    }
+    if ($text) {
+        Write-Log $text
+        Remove-HalfGame
+        Stop-Job (New-Problem 'wrong-game' (New-DiscProblem $text).title 'MKW100 needs an unchanged copy of your disc. Make the file from your disc again, or choose another one.' 'choose_game')
+    }
+    # The build's own copies of the two program files, then all files at once.
+    $assets = Join-Path $Repo 'Assets'
+    [IO.Directory]::CreateDirectory($assets) | Out-Null
+    foreach ($one in @('main.dol', 'StaticR.rel')) { Copy-Item -LiteralPath (Join-Path $programs $one) -Destination $assets -Force }
+    [IO.Directory]::Delete($programs, $true)
+    $place = Join-Path $own 'GameAssets'
+    if (Test-Path -LiteralPath $place) { Wait-FolderFree { [IO.Directory]::Move($place, (Join-Path $own 'old')) } }
+    Wait-FolderFree { [IO.Directory]::Move($new, $place) }
+    Remove-HalfGame
+    # An installed game that still looks for its files in the other version's.
+    $data = Get-OwnGame $Repo
+    foreach ($edition in $Editions) {
+        $stage = Get-StagePath $edition.id
+        $from = Find-Setting $stage 'paths' 'dvd_root'
+        if (!$from -or (Test-GameData (Get-SettingFolder $stage $from.value))) { continue }
+        Set-SettingFolder $stage $from $data
+        Write-Log "The settings in $($edition.stage) named $($from.value) for the game files. Now it is $data."
+    }
+    Save-Choices @{ InstallRoot = $wii.path }
+    Show-Progress 1 'Done'
+    Complete-Job 'Your European game is unpacked.'
 }
 
 $Packages = @{ git = 'Git.Git'; dotnet = 'Microsoft.DotNet.SDK.10'; python = 'Python.Python.3.13' }
@@ -1316,7 +1422,7 @@ function Start-Report {
 
 # --- start ------------------------------------------------------------------------------------------
 
-$Jobs = @('state', 'check-folder', 'tools', 'install', 'check-update', 'update', 'previous', 'report', 'open')
+$Jobs = @('state', 'check-folder', 'game-file', 'tools', 'install', 'check-update', 'update', 'previous', 'report', 'open')
 if ($Job -cnotin $Jobs -or $args.Count -gt 0) { Stop-Called "-Job is one of $($Jobs -join ', ')." }
 $Asked = $null
 if ($Options) {
@@ -1340,6 +1446,7 @@ try {
     switch ($Job) {
         'state' { Send (Get-State); exit 0 }
         'check-folder' { Start-CheckFolder $Asked }
+        'game-file' { Start-GameFile $Asked }
         'tools' { Start-Tools $Asked }
         'install' { Start-Install $Asked }
         'check-update' { Start-CheckUpdate }

@@ -22,6 +22,8 @@ namespace Mkw100.Window
         List<string> seenCrashes;       // null: not looked up yet
         ICollection<string> lastEditions = new string[0];   // of the last installation or update
         bool lastWasUpdate;
+        string gameFolder;          // the WiiCompiled that the game file is unpacked for
+        Func<Task> afterGame;       // what was stopped by the wrong disc and goes on after that; null: nothing
         Action cancelWork;          // ends the job of the working page; null when there is none
         Task workEnd;
 
@@ -173,22 +175,65 @@ namespace Mkw100.Window
                     if (chosen == 1) return found;
                     if (chosen == 2) return null;
                 }
+                else if (found.WrongDisc)
+                {
+                    int chosen = await Ask("Your WiiCompiled has another version of the game", (found.Problem ?? "").Trim() + " Do you have it as a file? MKW100 unpacks it into its own folder, and your WiiCompiled stays as it is.",
+                        "Choose your European game file", "Choose another folder", "Cancel");
+                    if (chosen == 0) return found;
+                    if (chosen == 2) return null;
+                }
                 else if (await Ask("This is not the right folder", found.Problem ?? "Something is missing in it.", "Choose another folder", "Cancel") == 1) return null;
             }
         }
 
-        async Task<bool> ChooseWii()
+        // then: what goes on afterwards, if that is why it is asked.
+        async Task<bool> ChooseWii(Func<Task> then)
         {
             FolderCheck found = await ChooseFolder("wiicompiled", null);
             if (found == null) return false;
+            if (found.WrongDisc && !await TakeGame(found.Folder, then)) return false;
             Choice.WiiCompiled = found.Folder;
             Choice.WiiCompiledChosen = true;
             return true;
         }
 
-        public async Task ChooseWiiCompiled() { await ChooseWii(); }
+        public async Task ChooseWiiCompiled() { if (await ChooseWii(null)) Refresh(); }
 
-        public async Task ChooseWiiCompiledAndRetry() { if (await ChooseWii()) await Trouble.Retry(); }
+        public async Task ChooseWiiCompiledAndRetry()
+        {
+            Func<Task> retry = Trouble.Retry;
+            if (await ChooseWii(retry)) await retry();
+        }
+
+        // ---- the European game as a file, for a WiiCompiled that was installed with another version of it
+
+        public async Task ChooseGame() { await TakeGame(Choice.WiiCompiled, null); }
+
+        public async Task ChooseGameAndRetry()
+        {
+            // The file itself was wrong: then it goes on with what the first one was chosen for.
+            bool again = Trouble.Failure.Id != "wrong-disc";
+            Func<Task> then = again ? afterGame : Trouble.Retry;
+            if (await TakeGame(again ? gameFolder : Choice.WiiCompiled, then) && then != null) await then();
+        }
+
+        // True: the game is unpacked.
+        async Task<bool> TakeGame(string wiiCompiled, Func<Task> then)
+        {
+            string file = host.PickGame("Choose the file of your European Mario Kart Wii (PAL)");
+            return file != null && await UnpackGame(file, wiiCompiled, then);
+        }
+
+        async Task<bool> UnpackGame(string file, string wiiCompiled, Func<Task> then)
+        {
+            gameFolder = wiiCompiled;
+            afterGame = then;
+            JobResult result = await RunMain("game-file", new Dictionary<string, object> { { "game", file }, { "wiicompiled", wiiCompiled } }, "Unpacking your European game", "unpacking your game",
+                "This takes a minute or two and 2.5 GB in the MKW100 folder. Your game file and your WiiCompiled stay as they are.");
+            if (result.Cancelled) await RunQuiet("game-file", new Dictionary<string, object> { { "clean", true } }, 60);
+            await After(result, "Your game was not unpacked", async () => { if (await UnpackGame(file, wiiCompiled, then) && then != null) await then(); }, null);
+            return result.Ok && View != View.Trouble;
+        }
 
         // False: a folder is missing, because the player gave up.
         async Task<bool> ChooseFolders(string edition, bool anew)

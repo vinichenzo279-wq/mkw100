@@ -306,11 +306,78 @@ namespace Mkw100.Window
                 Must(shell.Work.Log.All.Contains("\"ss8\":\"D:\\\\other\""), "options: " + shell.Work.Log.All);
             });
             foreach (var pair in new Dictionary<string, string> { { "retry", "Try again" }, { "choose_wiicompiled", "Choose WiiCompiled folder" }, { "get_wiicompiled", "Get WiiCompiled" }, { "install_tools", "Install what is missing, accepts the licences" },
-                { "close_game", "Try again" }, { "free_space", "Try again" }, { "choose_mod", "Choose another folder" }, { "update", "Update MKW100" }, { "previous", "Previous version" }, { "download_again", "Download MKW100 again" }, { "none", "Back" } })
+                { "close_game", "Try again" }, { "free_space", "Try again" }, { "choose_mod", "Choose another folder" }, { "update", "Update MKW100" }, { "previous", "Previous version" }, { "download_again", "Download MKW100 again" }, { "choose_game", "Choose your European game file" }, { "none", "Back" } })
             {
                 string action = pair.Key, button = pair.Value;
                 Test("an update that fails: " + action, delegate { Fails(action, button); });
             }
+            Test("the American disc: the European file is chosen, and the button to install is there", delegate
+            {
+                Open("wrong-disc");
+                Press("Install both, accepts their licences");
+                Settle();
+                Shows("Your disc is the American version.", "First the right disc is needed, see above.");
+                Press("Choose your European game file");
+                Same(View.SetUp, shell.View, "page after closing the question");
+                host.Games.Enqueue(@"D:\wrong one.iso");
+                Press("Choose your European game file");
+                Settle();
+                Shows("Your game was not unpacked", "This file is the American version.");
+                ShowsNot("Other WiiCompiled");
+                host.Games.Enqueue(@"D:\right one.iso");
+                Press("Choose your European game file");
+                Settle();
+                Same(View.SetUp, shell.View, "page");
+                Shows("Unpacked from your own game file");
+                Must(shell.Work.Log.All.Contains("\"game\":\"D:\\\\right one.iso\"") && shell.Work.Log.All.Contains("\"wiicompiled\":\"D:\\\\Games"), "options: " + shell.Work.Log.All);
+                Must(Find("Install").IsEnabled, "it can be installed now");
+            });
+            Test("the American disc found while installing: after a wrong and a right file the installation goes on", delegate
+            {
+                Open("installed fail:choose_game");
+                GoTo("Versions");
+                Press("Update Item Fever");
+                Settle();
+                Shows("The update stopped", "Other WiiCompiled");
+                Words("installed");
+                host.Games.Enqueue(@"D:\wrong one.iso");
+                Press("Choose your European game file");
+                Settle();
+                Shows("Your game was not unpacked");
+                host.Games.Enqueue(@"D:\right one.iso");
+                Press("Choose your European game file");
+                Settle();
+                Same(View.Ready, shell.View, "page");
+                Shows("MKW100 is up to date.");
+            });
+            Test("a WiiCompiled folder with the American game is no wrong folder", delegate
+            {
+                Open("no-wii foreign-wii");
+                host.Folders.Enqueue(@"D:\American\WiiCompiled");
+                host.Games.Enqueue(@"D:\right one.iso");
+                Press("Choose the WiiCompiled folder");
+                Wait(() => shell.IsAsking, "the question");
+                Shows("Your WiiCompiled has another version of the game", "your WiiCompiled stays as it is");
+                Press("Choose your European game file");
+                Settle();
+                Same(View.SetUp, shell.View, "page");
+                Must(shell.Work.Log.All.Contains("\"wiicompiled\":\"D:\\\\American"), "options: " + shell.Work.Log.All);
+                Same(@"D:\American\WiiCompiled", shell.Choice.WiiCompiled, "folder");
+                Must(shell.GameFound && shell.GameRight, "both are right now");
+            });
+            Test("stopping while the game is unpacked clears the half away", delegate
+            {
+                Open("wrong-disc hang");
+                host.Games.Enqueue(@"D:\right one.iso");
+                Press("Choose your European game file");
+                int[] ids = Hanging();
+                Press("Cancel");
+                Press("Stop");
+                Settle();
+                Same(View.SetUp, shell.View, "page");
+                Must(!ids.Any(IsRunning), "nothing may still run");
+                Must(Directory.GetFiles(scratch, "cleaned.txt", SearchOption.AllDirectories).Length == 1, "the job must have been told to clear up");
+            });
             Test("an update that a lost mod folder stops goes on without that mod", delegate
             {
                 Open("installed update no-folder fail:choose_mod");
@@ -552,6 +619,7 @@ namespace Mkw100.Window
             Words("installed");
             if (action == "choose_wiicompiled") host.Folders.Enqueue(@"D:\New place\WiiCompiled");
             if (action == "choose_mod") host.Folders.Enqueue(@"D:\New place\Item Fever");
+            if (action == "choose_game") host.Games.Enqueue(@"D:\My discs\European.wbfs");
             Press(button);
             if (action == "previous") { Shows("Go back to 1.2.1?"); Press("Go back"); }
             Settle();
@@ -566,7 +634,7 @@ namespace Mkw100.Window
                 case "choose_wiicompiled": Same(@"D:\New place\WiiCompiled", shell.Choice.WiiCompiled, "folder"); Same(View.Ready, shell.View, "page"); break;
                 default: Same(View.Ready, shell.View, "page"); break;
             }
-            if (action == "retry" || action == "close_game" || action == "free_space" || action == "install_tools" || action == "update" || action == "choose_mod")
+            if (action == "retry" || action == "close_game" || action == "free_space" || action == "install_tools" || action == "update" || action == "choose_mod" || action == "choose_game")
                 Must(started != shell.Work.GetHashCode() && Now.Contains("MKW100 is up to date."), "it must have been done again:\n" + Now);
             if (action == "previous") Shows("MKW100 1.2.1 is back.");
             if (action == "choose_wiicompiled") Must(shell.Work.Log.All.Contains("\"wiicompiled\":\"D:\\\\New place"), "the update must be told: " + shell.Work.Log.All);

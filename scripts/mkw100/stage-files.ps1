@@ -80,6 +80,20 @@ function Get-TypedPath([string]$Path) {
     return $full.TrimEnd('\')
 }
 
+# The game files: the ones that the button "Choose your European game file" of the window unpacked into this folder, or else
+# WiiCompiled's. With files of its own here, WiiCompiled may have been installed with any version of the game.
+$OwnGame = 'game-files'
+function Get-OwnGame([string]$Repo) {
+    $data = Join-Path $Repo "$OwnGame\GameAssets\DATA"
+    if (Test-Path -LiteralPath (Join-Path $data 'sys\fst.bin')) { return $data }
+    return ''
+}
+function Get-GameData([string]$Repo, [string]$InstallRoot) {
+    $own = Get-OwnGame $Repo
+    if ($own) { return $own }
+    return Join-Path $InstallRoot 'GameAssets\DATA'
+}
+
 # The Retro Rewind folder the WiiCompiled installer recorded, if any.
 function Get-RecordedRetroRewind([string]$InstallRoot) {
     $state = Join-Path $InstallRoot 'install-state.json'

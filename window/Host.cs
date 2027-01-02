@@ -13,6 +13,7 @@ namespace Mkw100.Window
     interface IHost
     {
         string PickFolder(string title, string start);      // null: the player closed the question
+        string PickGame(string title);                       // the same: a disc as a file
         string PickFileToSave(string name);
         Task Copy(string text);
         void OpenFolder(string folder);                      // these three: not on the window's thread
@@ -29,6 +30,15 @@ namespace Mkw100.Window
         public WindowsHost(System.Windows.Window window) { this.window = window; }
 
         public string PickFolder(string title, string start) { return FolderPicker.Show(new WindowInteropHelper(window).Handle, title, start); }
+
+        public string PickGame(string title)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = title, CheckFileExists = true, RestoreDirectory = true, Filter = "Mario Kart Wii|*.iso;*.wbfs;*.rvz;*.wia;*.ciso;*.gcm;*.gcz|All files|*.*"
+            };
+            return dialog.ShowDialog(window) == true ? dialog.FileName : null;
+        }
 
         public string PickFileToSave(string name)
         {

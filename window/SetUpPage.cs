@@ -64,9 +64,15 @@ namespace Mkw100.Window
         Border GameRow()
         {
             if (Shell.GameFound && Shell.GameRight)
-                return Ui.Row(Mark.Ok, "Mario Kart Wii, European version", Shell.Choice.WiiCompiledChosen ? "In " + Shell.Choice.WiiCompiled : "Found through your WiiCompiled");
+                return Ui.Row(Mark.Ok, "Mario Kart Wii, European version", Shell.State.OwnGame ? "Unpacked from your own game file"
+                    : Shell.Choice.WiiCompiledChosen ? "In " + Shell.Choice.WiiCompiled : "Found through your WiiCompiled");
             Button choose = Ui.Button("Button", "Choose folder", delegate { Shell.Go("main", Shell.ChooseWiiCompiled); }, "Choose the WiiCompiled folder");
-            if (Shell.GameFound) return Ui.Row(Mark.Todo, "Mario Kart Wii, European version", Shell.State.DiscProblem ?? "MKW100 needs the European disc (PAL, RMCP01).", choose);
+            if (Shell.GameFound)
+            {
+                choose.Style = Ui.Style("LineButton");
+                return Ui.Row(Mark.Todo, "Mario Kart Wii, European version", Shell.State.DiscProblem ?? "MKW100 needs the European disc (PAL, RMCP01).", choose,
+                    Ui.Button("Button", "Choose your European game file", delegate { Shell.Go("main", Shell.ChooseGame); }));
+            }
             // Then another WiiCompiled is no help, and nothing else on this page leads to a newer MKW100.
             if ((Shell.State.WiiCompiledProblem ?? "").Contains("newer than this MKW100"))
                 return Ui.Row(Mark.Todo, "WiiCompiled with your own Mario Kart Wii disc", Shell.State.WiiCompiledProblem, choose,

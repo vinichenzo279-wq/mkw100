@@ -19,7 +19,8 @@ $usual = [IO.Path]::GetFullPath((Join-Path (& $RealGit --exec-path) '..\..\..\cm
 if (Test-Path -LiteralPath $usual) { $RealGit = $usual }
 
 # One small program for git's friends: it prints <name>.out, copies what <name>.copies says, notes how it was called, and
-# ends with the code in <name>.code. As a game it runs until <name>.wait is gone.
+# ends with the code in <name>.code. As a game it runs until <name>.wait is gone. <name>.<first argument>.out, .code and .wait
+# are only for calls with that word; .tree then names a folder that is copied to the third argument, as nodtool unpacks a disc.
 $StandIn = Join-Path $Work 'stand-in.exe'
 Add-Type -OutputAssembly $StandIn -OutputType ConsoleApplication -TypeDefinition @'
 using System; using System.IO; using System.Threading;
@@ -31,6 +32,15 @@ static class StandIn {
         if (File.Exists(name + ".copies")) foreach (string line in File.ReadAllLines(name + ".copies")) {
             string[] two = line.Split('|'); File.Copy(two[0], two[1], true);
         }
+        string word = args.Length > 1 && args[0].Length > 2 && args[0].IndexOfAny(Path.GetInvalidFileNameChars()) < 0 ? name + "." + args[0] : null;
+        if (word != null && File.Exists(word + ".out")) Console.Write(File.ReadAllText(word + ".out"));
+        if (word != null && File.Exists(word + ".tree")) {
+            string from = File.ReadAllText(word + ".tree");
+            foreach (string file in Directory.GetFiles(from, "*", SearchOption.AllDirectories)) {
+                string to = args[2] + file.Substring(from.Length); Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(file, to, true);
+            }
+        }
+        if (word != null) name = File.Exists(word + ".code") || File.Exists(word + ".wait") ? word : name;
         for (int i = 0; i < 300 && File.Exists(name + ".wait"); i++) Thread.Sleep(100);
         return File.Exists(name + ".code") ? int.Parse(File.ReadAllText(name + ".code")) : 0;
     }
@@ -129,7 +139,7 @@ function New-Repo([string]$Folder) {
     $pins = (Get-Text (Join-Path $Source 'projects\mkwii\recomp.yml')) -split "`r?`n"
     $sums = @((Get-Sha 'dol'), (Get-Sha 'rel')); $at = 0
     Put (Join-Path $Folder 'projects\mkwii\recomp.yml') (@($pins | ForEach-Object { if ($_ -match '^\s*sha256:') { "    sha256: $($sums[$at])"; $at++ } else { $_ } }) -join "`n")
-    Put (Join-Path $Folder '.gitignore') "/play/`n/play-*/`n/build-logs/`n/install-options.json`n/plan.json`n"
+    Put (Join-Path $Folder '.gitignore') "/play/`n/game-files/`n/Assets/`n/play-*/`n/build-logs/`n/install-options.json`n/plan.json`n"
 }
 function New-Wii([string]$Folder, [string]$Id = 'RMCP01', [string]$Sdl = '3.4.0', [string]$Dol = 'dol') {
     foreach ($file in @('Base\a.dll', 'BuildWorkspace\Assets\StaticR.rel', 'Toolkit\CMake\bin\cmake.exe', 'Toolkit\Ninja\ninja.exe') +

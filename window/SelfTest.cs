@@ -26,12 +26,13 @@ namespace Mkw100.Window
         // Instead of Windows: what would have been opened, started and copied.
         sealed class TestHost : IHost
         {
-            public readonly Queue<string> Folders = new Queue<string>();
+            public readonly Queue<string> Folders = new Queue<string>(), Games = new Queue<string>();
             public readonly List<string> Asked = new List<string>(), Opened = new List<string>(), Started = new List<string>();
             public string Copied, SaveAs;
             public bool Closed, ClipboardInUse;
 
             public string PickFolder(string title, string start) { Asked.Add(title); return Folders.Count == 0 ? null : Folders.Dequeue(); }
+            public string PickGame(string title) { Asked.Add(title); return Games.Count == 0 ? null : Games.Dequeue(); }
             public string PickFileToSave(string name) { return SaveAs; }
             public Task Copy(string text)
             {

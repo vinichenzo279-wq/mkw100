@@ -22,6 +22,7 @@ namespace Mkw100.Window
         sealed class NoHost : IHost
         {
             public string PickFolder(string title, string start) { return null; }
+            public string PickGame(string title) { return null; }
             public string PickFileToSave(string name) { return null; }
             public Task Copy(string text) { return Task.FromResult(true); }
             public void OpenFolder(string folder) { }
@@ -88,7 +89,7 @@ namespace Mkw100.Window
             Picture("19-ready-everything", delegate(Shell s) { s.News = new News { Notes = new List<string>() }; s.Pose(View.Ready, Made("everything")); });
             Picture("20-ready-smallest", delegate(Shell s) { s.News = Newer(); s.Pose(View.Ready, Made("installed saved-race")); }, Smallest);
             Picture("21-ready-no-picture", s => s.Pose(View.Ready, Made("installed")), Normal, false);
-            string[] actions = { "retry", "choose_wiicompiled", "get_wiicompiled", "install_tools", "close_game", "free_space", "choose_mod", "update", "previous", "download_again", "none" };
+            string[] actions = { "retry", "choose_wiicompiled", "get_wiicompiled", "install_tools", "close_game", "free_space", "choose_mod", "update", "previous", "download_again", "none", "choose_game" };
             for (int i = 0; i < actions.Length; i++)
             {
                 string action = actions[i];
@@ -197,6 +198,7 @@ namespace Mkw100.Window
                 : action == "close_game" ? new[] { "The game is still running.", "Close the game, then try again." }
                 : action == "free_space" ? new[] { "You need 5 GB free on drive D, you have 2.", "Make room on it, then try again." }
                 : action == "choose_mod" ? new[] { "The Retro Rewind folder is not complete.", "Choose the folder RetroRewind6 that has Binaries in it." }
+                : action == "choose_game" ? new[] { "Your disc is the American version. MKW100 needs the European one (PAL, RMCP01).", "Choose the file of your European game here. MKW100 unpacks it into its own folder, and your WiiCompiled stays as it is." }
                 : action == "update" ? new[] { "Your WiiCompiled is newer than this MKW100.", "Update MKW100." }
                 : action == "previous" ? new[] { "The new game was built but not copied completely.", "Go back to the version you had, or try again later." }
                 : action == "download_again" ? new[] { "This folder can't update itself.", "It came from a ZIP file. Download MKW100 again with this window." }

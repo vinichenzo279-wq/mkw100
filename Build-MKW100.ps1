@@ -186,6 +186,15 @@ try {
     if (-not $useSubmodule) {
         Require (Join-Path $OriginalWorkspace 'aurora-main\CMakeLists.txt') 'Aurora source (run "git submodule update --init" in the repo, or keep the install''s BuildWorkspace)'
     }
+    # Game files that the window unpacked into this folder count before WiiCompiled's.
+    $ownGame = Get-OwnGame $Repo
+    if ($ownGame) {
+        New-Item -ItemType Directory -Path (Join-Path $Repo 'Assets') -Force | Out-Null
+        foreach ($file in @('sys\main.dol', 'files\rel\StaticR.rel')) {
+            $copy = Join-Path $Repo "Assets\$(Split-Path -Leaf $file)"
+            if (!(Test-Path -LiteralPath $copy) -and (Test-Path -LiteralPath (Join-Path $ownGame $file))) { Copy-Item -LiteralPath (Join-Path $ownGame $file) -Destination $copy }
+        }
+    }
     # The checkout keeps its own copies in Assets\ (copied below on the first build, hash-checked);
     # only a checkout without them needs the install's.
     if (-not (Test-Path -LiteralPath (Join-Path $Repo 'Assets\main.dol'))) { Require (Join-Path $OriginalWorkspace 'Assets\main.dol') 'user-owned main.dol' }
@@ -211,7 +220,7 @@ try {
     if (-not (Test-Path -LiteralPath $dol)) { Copy-Item -LiteralPath (Join-Path $OriginalWorkspace 'Assets\main.dol') -Destination $dol }
     if (-not (Test-Path -LiteralPath $rel)) { Copy-Item -LiteralPath (Join-Path $OriginalWorkspace 'Assets\StaticR.rel') -Destination $rel }
     . (Join-Path $Repo 'Launcher\NativeBuildFlags.ps1')
-    $discData = Join-Path $InstallRoot 'GameAssets\DATA'
+    $discData = Get-GameData $Repo $InstallRoot
     $problem = Get-MkwGameFilesProblem $Repo $assets $discData 'RMCP01'
     $installAssets = Join-Path $OriginalWorkspace 'Assets'
     if ($problem -and (Test-Path -LiteralPath (Join-Path $installAssets 'main.dol')) -and (Test-Path -LiteralPath (Join-Path $installAssets 'StaticR.rel'))) {
@@ -225,7 +234,7 @@ try {
         $problem = $installProblem
     }
     if ($problem) {
-        throw ($problem + "`nMKW100 only works with the European (PAL) version, also where WiiCompiled itself accepts others. In the Settings of Wheel Wizard choose your PAL game file, uninstall WiiCompiled there and install it again. Then run this again.")
+        throw ($problem + "`nMKW100 only works with the European (PAL) version, also where WiiCompiled itself accepts others. Start MKW100.cmd and press the button Choose your European game file. Or choose your PAL game file in the Settings of Wheel Wizard, uninstall WiiCompiled there and install it again. Then run this again.")
     }
     if ($useSubmodule) {
         Record 'Aurora: the repo''s aurora-main submodule'
@@ -244,8 +253,8 @@ try {
         New-Item -ItemType Directory -Path $stagedPulDir -Force | Out-Null
         $stagedPul = Join-Path $stagedPulDir 'Code.pul'
         if ($SplitScreen8) {
-            $discUi = Join-Path $InstallRoot 'GameAssets\DATA\files\Scene\UI'
-            Require (Join-Path $discUi 'MenuMulti.szs') 'disc menu archive (the WiiCompiled install''s GameAssets)'
+            $discUi = Join-Path (Get-GameData $Repo $InstallRoot) 'files\Scene\UI'
+            Require (Join-Path $discUi 'MenuMulti.szs') 'disc menu archive (your game files)'
             $python = Find-Python
             if (-not $python) { throw "Python is needed for MKWii 8P Splitscreen (scripts/mkw100/ss8_stage_pack.py). $PythonHelp" }
             Invoke-Kept $python @('-I',(Join-Path $Repo 'scripts\mkw100\ss8_stage_pack.py'),'--release',[IO.Path]::GetFullPath($SplitScreen8),
