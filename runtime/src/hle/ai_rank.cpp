@@ -60,11 +60,40 @@ bool Bucket(uint32_t count, Element element, Ranked& byRank) {
 
 } // namespace
 
+// What 0x80741660 does after it has put everybody in order. The extra speed for a human who leads (0x80742944, 0x807434D0) is used up in
+// every step, and the phases of a race (+0x34) count steps: left out with the order, the first worked in one step of four and a
+// phase lasted four times as long.
+static void AIRankRestOfStep(CpuContext* ctx, uint32_t self) {
+    const uint32_t r3 = ctx->gpr[3];
+    ctx->gpr[3] = self;
+    MKW_GUEST_FUNC(80742944)(ctx);
+    ctx->gpr[3] = self;
+    InvokeIndirectCpu(Memory::Read32(Memory::Read32(self + 0x34) + 0xC), ctx);
+    const uint32_t chase = Memory::Read32(self + 0x190);  // computer racers go for a human in front: 1 on, 2 fading out; how much at +4
+    const uint32_t state = Memory::Read32(chase);
+    if (state == 1 || state == 2) {
+        float much = state == 1 ? 1.0f : Memory::ReadFloat32(chase + 4) - Memory::ReadFloat32(0x808A2920);
+        if (much < 0.0f) {
+            much = 0.0f;
+            Memory::Write32(chase, 0);
+        }
+        Memory::WriteFloat32(chase + 4, much);
+        ctx->fpr[1].d = double(much);
+        MKW_GUEST_FUNC(807434D0)(ctx);
+    }
+    Memory::Write32(self + 0x180, Memory::Read32(self + 0x180) + 1);
+    ctx->gpr[3] = r3;
+}
+
 // the ai uses these standings for pace targets. raceinfo still ranks every kart each tick.
 extern "C" void AIRankManager_Update_80741660(CpuContext* ctx) {
     if (LocalVs::LargeField()) {
         const uint32_t info = Memory::Read32(0x809BD730);
-        if (info && Memory::Read32(info + 0x28) == 2 && (Memory::Read32(info + 0x20) & 3)) return;
+        if (info && Memory::Read32(info + 0x28) == 2 && (Memory::Read32(info + 0x20) & 3)) {
+            const uint32_t self = ctx->gpr[3];
+            if (static_cast<int32_t>(Memory::Read32(self + kRankCpuCount)) > 0) AIRankRestOfStep(ctx, self);
+            return;
+        }
     }
     MKW_GUEST_NEXT(80741660)(ctx);
 }

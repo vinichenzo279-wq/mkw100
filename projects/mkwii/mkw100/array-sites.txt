@@ -4234,3 +4234,7 @@
 0x807ECA58  0  wtrunc  0  0x0  # racer scale2 CtrlRaceBattleAddPoint (display, start value)
 0x807ED0B4  0  wtrunc  0  0x0  # racer scale2 CtrlRaceBattlePoint (display, start value)
 0x807ED0E4  0  wtrunc  0  0x0  # racer rlwinm CtrlRaceBattlePoint (display, team)
+0x8073F1E4  0  wbyte  0  0x0  # count lbz 0x20 AI::ParamActionCalculator::CalcGotWheelie (added by hand: the place in the race)
+0x8073F26C  0  wbyte  0  0x0  # count lbz 0x20 AI::ParamActionCalculator::CalcGotParamAction6 (added by hand: the place in the race)
+0x8073F360  0  wbyte  0  0x0  # count lbz 0x20 0x8073f328 (added by hand: the place in the race)
+0x80743564  0  wbyte  0  0x0  # count lbz 0x20 0x807434d0 (added by hand: the place in the race)

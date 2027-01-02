@@ -1,0 +1,77 @@
+// mkw100: how fast the computer racers of a big race drive.
+//
+// The game gives every computer racer a place to aim for and with it a distance to the computer racer in front (0x80743F1C: 4,500 units
+// times a number per place; the table has places up to 13). Who is closer than that brakes, down to 30, 40 or 50 by class; who is farther
+// back gets up to 10 on top of the base speed, all of it from 4,800 units on (0x80743FB8). Only 12 of them get such a place, in three
+// groups (0x80741A10). Everybody else keeps -1, "3,600 units behind the first one", is never that close, and drove with the full 10 on top
+// for the whole race: with 1,000 racers 97 % of them, with 12 about a third for a part of it. Two of the three groups aim for the place
+// they are in, and from the 14th on that read whatever lies behind the table.
+//
+// In three races of 12 (three tracks, 50cc and 150cc; 02.01.2027) the quarter in front drove 2 to 4 above its base speed, the others 2 to
+// 15 below it, more towards the back; each one changed between both all the time. A race of more than 12 computer racers does the same
+// without the distances, which mean nothing in a field that is longer than a lap: a share of the brake that grows from the first place to
+// the last, and a slow wave for each racer, so that they pass each other. The first computer racer drives its base speed as before, and
+// the two extras for a human who leads (0x80742944, 0x807434D0) come on top as before.
+//
+// With 12 computer racers or fewer the game's function runs unchanged. Online the game has no such places at all (0x807397BC).
+
+#include "abi_bridge.h"
+#include "guest_function_imports.h"
+#include "guest_abi/wide_bytes.h"
+#include "memory.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+
+constexpr uint32_t kPaceManager = 0x809C2BE8;   // AI::Manager*, the places of all (ai_rank.cpp) at +0x84
+constexpr uint32_t kPaceRaceinfo = 0x809BD730;  // Raceinfo*, steps since the race was set up at +0x20
+constexpr uint32_t kPaceGameRacers = 12;
+constexpr float kPaceRoom = 4800.0f;            // units too close or too far for all of the brake or of the extra speed
+
+struct PaceShape { float back = 0.45f, wave = 0.35f; bool game = false; };
+
+// MKW100_TEST_CPU_PACE: "game" for the game's own rule, or "back,wave" to try other numbers.
+const PaceShape& Shape() {
+    static const PaceShape shape = [] {
+        PaceShape s;
+        if (const char* text = std::getenv("MKW100_TEST_CPU_PACE")) s.game = std::sscanf(text, "%f,%f", &s.back, &s.wave) != 2;
+        return s;
+    }();
+    return shape;
+}
+
+// From -1 to 1 and back in 30 to 50 seconds, for each racer at another time. Racer and step only: the same in every run.
+float Wave(uint32_t racer, uint32_t step) {
+    const uint32_t length = 1800 + racer * 373 % 1200;
+    const uint32_t at = (step + racer * 1009) % length;
+    const float turn = 4.0f * float(at) / float(length);
+    return turn < 2.0f ? turn - 1.0f : 3.0f - turn;
+}
+
+} // namespace
+
+// The distance (f1) this computer racer should have to the first one. Called once a step for each of them, on several threads: it only
+// reads, and only what AI::Manager wrote before the karts' turn.
+extern "C" void AIPace_WantedGap_80743f1c(CpuContext* ctx) {
+    const uint32_t manager = Memory::Read32(kPaceManager);
+    const uint32_t places = manager == 0 ? 0 : Memory::Read32(manager + 0x84);
+    const uint32_t racers = places == 0 ? 0 : Memory::Read32(places + 0x178);
+    const PaceShape& shape = Shape();
+    const uint32_t info = Memory::Read32(kPaceRaceinfo);
+    if (racers <= kPaceGameRacers || racers > 0xFFFF || shape.game || info == 0) {
+        MKW_GUEST_NEXT(80743F1C)(ctx);
+        return;
+    }
+    const uint32_t rank = Memory::Read32(ctx->gpr[3] + 0x14);
+    const uint32_t place = Memory::Read32(rank + 0x14);  // among the computer racers, from 1
+    const uint32_t settings = Memory::Read32(Memory::Read32(Memory::Read32(Memory::Read32(rank + 4))));  // as 0x8073F4D4 and 0x80590A5C
+    const uint32_t racer = WideBytes::Read(settings + 0x10);
+    const float behind = place <= 1 ? 0.0f : place >= racers ? 1.0f : float(place - 1) / float(racers - 1);
+    // +1 is the whole brake, -1 the whole extra speed: the caller takes the racer's own distance off again.
+    const float share = shape.back * behind + shape.wave * Wave(racer, Memory::Read32(info + 0x20));
+    ctx->fpr[1].d = double(Memory::ReadFloat32(rank + 0x24) + kPaceRoom * share);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80743F1C, AIPace_WantedGap_80743f1c, "AIPace_WantedGap_80743f1c");
