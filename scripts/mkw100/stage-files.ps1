@@ -154,7 +154,7 @@ function Get-CpuProblem {
         $method.SetImplementationFlags('PreserveSig')
         if ($type.CreateType()::IsProcessorFeaturePresent(40)) { return '' }
     } catch { return '' }
-    return 'The processor of this PC is too old for MKW100. It needs an Intel processor from 2013 or an AMD processor from 2015, or a newer one.'
+    return 'The processor of this PC can''t run MKW100. It needs AVX2. Intel Core processors have that since 2013 and AMD processors since 2015, but many newer Pentium and Celeron models do not.'
 }
 # Windows 11 can refuse every program that is not signed or widely known, and one that was built on this PC is neither.
 $SmartAppControlText = 'Smart App Control is on in Windows. It blocks programs that are built on your own PC, and MKW100 is one, so the build or the game will probably be stopped. Windows Security, App & browser control, shows it.'

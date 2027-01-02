@@ -157,7 +157,7 @@ function Stop-WithAction([string]$Action) {
         'update' { Stop-Job 'wii-newer' 'Your WiiCompiled is newer than this MKW100.' 'Update MKW100.' $Action }
         'previous' { Stop-Job 'copy' 'The new game was built but not copied completely.' 'Go back to the version you had, or try again later.' $Action }
         'download_again' { Stop-Job 'zip' "This folder can't update itself." 'It came from a ZIP file. Download MKW100 again with this window.' $Action }
-        default { Stop-Job 'nothing' 'This PC''s processor is too old for MKW100.' 'It needs an Intel from about 2013 or an AMD from about 2015, or newer.' 'none' }
+        default { Stop-Job 'nothing' 'This PC''s processor can''t run MKW100.' 'It needs AVX2. Intel Core processors have that since 2013 and AMD processors since 2015, but many newer Pentium and Celeron models do not.' 'none' }
     }
 }
 

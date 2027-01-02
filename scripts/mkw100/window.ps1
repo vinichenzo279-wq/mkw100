@@ -115,7 +115,7 @@ $Known = @(
     @('git\.exe is needed', 'git'),
     @('^Close .+, then rerun|still running', $CloseGame),
     @('GB of free space|not enough space|No space left|disk is full', $NoSpace),
-    @('processor of this PC is too old', (New-Problem 'old-processor' 'The processor of this PC is too old for MKW100.' 'It needs an Intel processor from 2013 or an AMD processor from 2015, or a newer one.' 'none')),
+    @('processor of this PC can''t run', (New-Problem 'old-processor' 'The processor of this PC can''t run MKW100.' 'It needs AVX2. Intel Core processors have that since 2013 and AMD processors since 2015, but many newer Pentium and Celeron models do not.' 'none')),
     @('Could not download the aurora', $NotOnline),
     @('Missing Aurora source|Aurora patch did not apply|Missing mkw100 |VERSION\.txt must hold', $Broken),
     # It was built a moment ago.
@@ -1278,7 +1278,7 @@ function Start-Report {
     $mods = @($state.editions | Where-Object { $_.id -in 'rr', 'if', 'ss8' -and $_.source.folder } | ForEach-Object { "$($_.title) $(if ($_.source.version) { $_.source.version } else { 'of unknown version' })$(if (!$_.source.known) { ' (not known to MKW100)' })" })
     if ($mods.Count -gt 0) { $lines += "Mods on this PC: $($mods -join '; ')" }
     try { $lines += "PC: $(Get-PcLine)" } catch { $lines += 'PC: unknown' }
-    $lines += "Free space: $($state.disk.free_gb) GB; processor $(if ($state.cpu_ok) { 'good enough' } else { 'too old' }); Smart App Control $(if ($state.smart_app_control) { 'on' } else { 'off' })"
+    $lines += "Free space: $($state.disk.free_gb) GB; processor $(if ($state.cpu_ok) { 'good enough' } else { 'without AVX2' }); Smart App Control $(if ($state.smart_app_control) { 'on' } else { 'off' })"
     $lines += "WiiCompiled: $(if ($state.wiicompiled.found) { 'found' } else { 'not found' })$(if ($state.wiicompiled.problem) { ". $($state.wiicompiled.problem)" }); disc: $(if ($state.disc.ok) { 'right' } elseif ($state.disc.problem) { $state.disc.problem } else { 'not checked' })"
     $lines += "Programs: git $(if ($state.tools.git.ok) { 'yes' } else { 'no' }), .NET SDK $(if ($state.tools.dotnet.version) { $state.tools.dotnet.version } else { 'no' }), Python $(if ($state.tools.python.ok) { 'yes' } else { 'no' }), winget $(if ($state.tools.winget.ok) { 'yes' } else { 'no' })"
     $parts = New-Object 'Collections.Generic.List[string]'

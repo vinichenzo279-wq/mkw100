@@ -191,7 +191,7 @@ Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-M
 | `Your WiiCompiled is newer than this MKW100 knows` | Double-click **Update-MKW100.cmd**. If there is no newer MKW100 yet, one will follow. |
 | `MKW100 needs ... GB of free space` | Make room on that drive and run it again. |
 | `Your WiiCompiled install does not fit this MKW100` | Your WiiCompiled is too old. Update it in Wheel Wizard (step 1), then run this installer again. |
-| `The processor of this PC is too old` | MKW100 can't run on this PC. |
+| `The processor of this PC can't run MKW100` | It has no AVX2, which MKW100 needs. Intel Core processors have it since 2013 and AMD processors since 2015, but many newer Pentium and Celeron models do not. |
 | `Close ...WiiCompiled.exe, then rerun the installer` | The game is still open. Close it and run the installer again. |
 | `Build failed` | Something went wrong while building. The reason is in `build_failure.txt` in the folder `mkw100\build-logs\`: attach it, and `build_steps.txt` from the same folder, to [a report to us](https://github.com/vinichenzo279-wq/mkw100/issues/new/choose). |
 

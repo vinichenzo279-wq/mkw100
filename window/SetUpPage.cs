@@ -39,7 +39,7 @@ namespace Mkw100.Window
             needs.Children.Clear();
             needs.Children.Add(GameRow());
             needs.Children.Add(ToolsRow(chosen, missing));
-            if (!Shell.State.CpuOk) needs.Children.Add(Ui.Row(Mark.Todo, "This PC's processor is too old for MKW100", "It needs an Intel from about 2013 or an AMD from about 2015, or newer."));
+            if (!Shell.State.CpuOk) needs.Children.Add(Ui.Row(Mark.Todo, "This PC's processor can't run MKW100", "It needs AVX2. Intel Core processors have that since 2013 and AMD processors since 2015, but many newer Pentium and Celeron models do not."));
             if (Shell.State.SmartAppControl) needs.Children.Add(Ui.Row(Mark.Todo, "Smart App Control is on in Windows",
                 "Windows will probably stop MKW100, because it is built on your own PC and nobody has signed it."));
             RefreshTiles();

@@ -200,7 +200,7 @@ namespace Mkw100.Window
                 : action == "update" ? new[] { "Your WiiCompiled is newer than this MKW100.", "Update MKW100." }
                 : action == "previous" ? new[] { "The new game was built but not copied completely.", "Go back to the version you had, or try again later." }
                 : action == "download_again" ? new[] { "This folder can't update itself.", "It came from a ZIP file. Download MKW100 again with this window." }
-                : new[] { "This PC's processor is too old for MKW100.", "It needs an Intel from about 2013 or an AMD from about 2015, or newer." };
+                : new[] { "This PC's processor can't run MKW100.", "It needs AVX2. Intel Core processors have that since 2013 and AMD processors since 2015, but many newer Pentium and Celeron models do not." };
             var log = new Log();
             for (int i = 1; i <= 40; i++) log.Add("[mkw100] line " + i + " of the text that the build has printed");
             shell.Trouble = new Trouble { Headline = action == "update" ? "The update stopped" : "The installation stopped", Log = log,
