@@ -15,6 +15,7 @@
 //  - Weight and the rest: the kart's stats after Kart::ComputeStats (cc200.cpp).
 
 #include "hle/base_skins.h"
+#include "hle/bullet_bill.h"
 #include "hle/chaos.h"
 #include "save_state.h"
 #include "settings_menu.h"
@@ -25,6 +26,7 @@
 #include "guest_abi/wide_bytes.h"
 #include "guest_function_imports.h"
 #include "hle/knockout.h"
+#include "hle/item_own_limits.h"
 #include "hle/landing_items.h"
 #include "hle/netplay.h"
 #include "hle/race_moments.h"
@@ -59,6 +61,8 @@ const std::array<Chaos::Entry, Chaos::kOptions> Chaos::kEntries{{
     {"size_mix", 0, 1, 0, "Every kart another size", "From half to twice the size above."},
     {"size_wave", 0, 60, 0, "Karts grow and shrink, seconds", "0: they do not."},
     {"bullet_size", 0, 1000, 0, "Size of Bullet Bills %", "0: as big as the kart. What it hits goes by it too."},
+    {"bullet_places", 1, 100, 50, "Places a Bullet Bill gains, % of the field", "50: as in the original, half of the racers there are."},
+    {"bullet_seconds", 1, 60, 8, "A Bullet Bill ends after, seconds", "Or before that, once it has gained its places."},
     {"weight", 1, 1000, 100, "Weight %", "How hard karts push each other. Everybody gets it, so the light ones stay the light ones."},
     {"my_weight", 0, 1000, 0, "Weight of your kart %", "0: like the others. Low: everybody pushes you around."},
     {"handling", 10, 500, 100, "Handling %", ""},
@@ -75,7 +79,7 @@ const std::array<Chaos::Entry, Chaos::kOptions> Chaos::kEntries{{
     {"go", 0, 1, 0, "You never stop accelerating", ""},
     {"items_every", 0, 600, 0, "An item for everybody, every, seconds", "As from an item box, for all with empty hands. 0: only from item boxes."},
     {"item_rain", 0, 60, 0, "Item rain, items a second", "They fall around you, or around the racer on camera."},
-    {"all_land", -1, 1, -1, "Every item can lie on the road", "Racers who are hit drop lightning, POW, Blooper, mega, Bullet Bill and the like too, and whoever drives over one gets it. Item rain drops all of them. Not in modded games."},
+    {"all_land", -1, 1, 0, "Every item can lie on the road", "Racers who are hit drop lightning, POW, Blooper, mega, Bullet Bill and the like too, and whoever drives over one gets it. Item rain drops all of them. Not in modded games."},
     {"rain_cloud", 0, 1, 0, "Item rain with Thunder Clouds", "One comes down on a racer now and then. Only while every item can lie on the road."},
     {"rain_power", 0, 100, 20, "Stars, megas and Bullet Bills in item rain %", "How many of them fall. 100: a quarter of all items if every item can lie on the road. 20: a fifth of that, and more ordinary items instead. 0: none."},
     {"lightning", 0, 600, 0, "Lightning for everybody, every, seconds", "The racer in last place sends it, or the one before you if that is you. 0: only from item boxes."},
@@ -399,6 +403,7 @@ void Chaos::OnInitRace(uint32_t racedata) {
     g_chaosRandom = 0x2545F491 ^ BootRace::RaceNumberMix();
     if (g_chaosRandom == 0) g_chaosRandom = 1;  // it would stay 0
     g_chaosBombs = 0;
+    BulletBill::NewRace();  // the game's own time, for a race without these options
     if (racedata == 0 || Netplay::Active()) return;
     const uint32_t net = Memory::Read32(kChaosNet);
     if (net != 0 && Memory::Read32(net + 0xE8) != 0) return;
@@ -413,6 +418,7 @@ void Chaos::OnInitRace(uint32_t racedata) {
         text += std::string(text.empty() ? "" : ", ") + kEntries[i].key + " " + std::to_string(g_chaos[i]);
     }
     if (g_chaosOn) RT_LOGF("chaos", "this race: %s\n", text.c_str());
+    BulletBill::NewRace();
     Knockout::PlanLaps(racedata);
 }
 
@@ -516,7 +522,7 @@ void Chaos::RacerFrame(CpuContext* ctx, uint32_t player) {
             g_chaosShellsDue += double(g_chaos[kBlueShells]) / 3600.0;
             while (g_chaosShellsDue >= 1) {
                 g_chaosShellsDue -= 1;
-                if (!ChaosBlueShell(ctx, manager, raceinfo)) break;
+                if (ItemOwnLimits::Of(5) == 0 || !ChaosBlueShell(ctx, manager, raceinfo)) break;  // none at all, if the player wants none
             }
         }
         if (ChaosIs(kRain)) {
@@ -543,7 +549,8 @@ void Chaos::RacerFrame(CpuContext* ctx, uint32_t player) {
             uint32_t pick = (racer + 1) * 2654435761u ^ ((since - turn) / period) * 0x9E3779B1u;
             pick = (pick ^ (pick >> 15)) * 0x85EBCA6Bu;
             const uint32_t players = Memory::Read32(raceinfo + 0xC), state = Memory::IsObjectRam(players) ? Memory::Read32(players + 4 * racer) : 0;
-            if ((pick >> 16) % 100 < uint32_t(g_chaos[kBombsRacers]) && Memory::IsObjectRam(state) && (Memory::Read32(state + 0x38) & 2) == 0 && !Knockout::Out(racer) &&
+            const int most = ItemOwnLimits::Of(9);  // the player's own limit, -1 without one: no more in a wave than can be on the road
+            if ((pick >> 16) % 100 < uint32_t(g_chaos[kBombsRacers]) && (most < 0 || g_chaosBombs < uint32_t(most)) && Memory::IsObjectRam(state) && (Memory::Read32(state + 0x38) & 2) == 0 && !Knockout::Out(racer) &&
                 Memory::Read32(player + 0x58) == 0 && Memory::Read32(player + 0x8C) == kChaosNoItem) {
                 const CpuContext saved = *ctx;
                 ChaosCall(ctx, kChaosSetItem, player + 0x88, kChaosBobomb);
@@ -784,6 +791,14 @@ void Chaos::BindSettings() {
         }
         if (i == kRainCloud || i == kRainPower) {
             value.note = [] { return std::string(ChaosSetting(kAllLand) == 0 ? "\"Every item can lie on the road\" (Items) is off." : ""); };
+        }
+        if (i == kRain) {  // it says so and switches nothing on by itself (the user, 02.01.2027)
+            value.warning = [] {
+                const int all = ChaosSetting(kAllLand);
+                const bool off = all == 0 || (all < 0 && LocalVs::DesiredCount() <= 12);
+                return std::string(ChaosSetting(kRain) > 0 && off && LandingItems::InThisGame()
+                                       ? "Many items vanish when they land, and some never fall. Turn on \"Every item can lie on the road\" above for real item rain." : "");
+            };
         }
         SettingsMenu::Bind(std::string("chaos.") + e.key, std::move(value));
     }

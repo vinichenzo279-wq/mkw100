@@ -1,7 +1,9 @@
 // Local offline VS integration. Guest memory is only touched on the game thread.
+#include "hle/item_own_limits.h"
 #include "hle/item_waits.h"
 #include "kart_workers.h"
 #include "local_vs.h"
+#include "loose_blocks.h"
 #include "abi_bridge.h"
 #include "boot_race.h"
 #include "guest_function_imports.h"
@@ -58,6 +60,7 @@
 #include <string>
 
 bool HudSpeedometerNative();  // hud_speedometer.cpp
+bool HudSpeedometerOfMod();
 
 namespace local_vs_detail {
 std::atomic<int> desiredCount{100};
@@ -92,10 +95,9 @@ std::atomic<int> bootLaps{0};  // --race-laps
 // [local_vs] cpu_difficulty (F10): 0 the rules page's CPU row, 1 Easy, 2 Normal, 3 Hard, 4 Very Hard,
 // 5 Impossible.
 std::atomic<int> cpuDifficulty{0};
-// [local_vs] very_hard_boost / impossible_boost (F10): the speed ai_impossible.cpp adds above Hard.
+// [local_vs] very_hard_boost (F10): the speed ai_impossible.cpp adds above Hard. Impossible has no setting (AIPace::kImpossibleSpeed).
 constexpr int kMaxCpuBoost = 200;
 std::atomic<int> veryHardBoost{40};
-std::atomic<int> impossibleBoost{80};
 // [local_vs] lap_ko_per_lap (F10, Retro Rewind): Lap KO knockouts per lap past 12 racers; 0 its own setting.
 constexpr int kMaxLapKoPerLap = 25;
 std::atomic<int> lapKoPerLap{0};
@@ -244,7 +246,6 @@ void TakeRaceSettings() {
     local_vs_detail::laps = std::clamp(int(c.localVsLaps.value_or(0)), 0, 99);
     local_vs_detail::cpuDifficulty = std::clamp(int(c.localVsCpuDifficulty.value_or(0)), 0, 5);
     local_vs_detail::veryHardBoost = std::clamp(int(c.localVsVeryHardBoost.value_or(40)), 0, local_vs_detail::kMaxCpuBoost);
-    local_vs_detail::impossibleBoost = std::clamp(int(c.localVsImpossibleBoost.value_or(80)), 0, local_vs_detail::kMaxCpuBoost);
     local_vs_detail::lapKoPerLap = std::clamp(int(c.localVsLapKoPerLap.value_or(0)), 0, local_vs_detail::kMaxLapKoPerLap);
     local_vs_detail::scoring = local_vs_detail::ParseKey(c.localVsScoring, local_vs_detail::scoringKeys);
     local_vs_detail::itemDistribution = c.localVsItemDistribution
@@ -266,6 +267,7 @@ void Initialize() {
     local_vs_detail::bigRaceNames = c.localVsBigRaceNames.value_or(false);
     KartWorkers::SetAllowed(c.localVsSeveralCores.value_or(true));
     local_vs_detail::startPosition = std::clamp(int(c.localVsStartPosition.value_or(0)), 0, local_vs_detail::kRandomStart);
+    LooseBlocks::SetKeepUpTo(std::clamp(c.localVsLooseBlocks.value_or(LooseBlocks::kKeepUpTo), 12u, PlayerSlots::kMaxPlayers));
     local_vs_detail::crowd = c.localVsCrowd ? CrowdRuleOf(*c.localVsCrowd)
         : c.localVsCrowdThrough.value_or(true) ? local_vs_detail::kCrowdDefault : CrowdRule::Solid;
     for (size_t i = 0; c.localVsItemsOut && i < local_vs_detail::kItemsOutNames.size(); ++i) {
@@ -281,11 +283,12 @@ void Initialize() {
     local_vs_detail::minimap = c.localVsMinimap.value_or(true);
     local_vs_detail::megaCloud = c.localVsMegaCloud.value_or(false);
 }
+bool CpuDifficultyChosen() { return local_vs_detail::cpuDifficulty.load() > 0; }
 int CpuTier() { return std::max(local_vs_detail::cpuTier.load(), local_vs_detail::bootTier.load()); }
 bool ImpossibleCpus() { return CpuTier() > 0; }
 void SetCpuTier(int tier) { local_vs_detail::bootTier = tier; }
 int LapKoPerLap() { return local_vs_detail::lapKoPerLap.load(); }
-int CpuSpeedBoost(int tier) { return tier >= 2 ? local_vs_detail::impossibleBoost.load() : local_vs_detail::veryHardBoost.load(); }
+int VeryHardBoost() { return local_vs_detail::veryHardBoost.load(); }
 ItemCycler CurrentItemCycler() { return ItemCycler(local_vs_detail::itemCycler.load()); }
 ItemDistribution CurrentItemDistribution() { return ItemDistribution(local_vs_detail::itemDistribution.load()); }
 bool ShowMinimap() { return local_vs_detail::minimap.load(); }
@@ -665,6 +668,16 @@ std::string ScoringNote() {
     return text + "At " + std::to_string(n) + " racers: 1st " + std::to_string(PointsFor(1, n)) + ", 2nd " + std::to_string(PointsFor(2, n)) + ", 3rd " +
            std::to_string(PointsFor(3, n)) + ", middle " + std::to_string(PointsFor((n + 1) / 2, n)) + ", last " + std::to_string(PointsFor(n, n)) + ".";
 }
+std::string DifficultyNote() {
+    static constexpr std::array<const char*, 6> kHelp{{
+        "",
+        "Easy: the slowest racers of the original game.",
+        "Normal: the middle level of the original game.",
+        "Hard: as in the original game.",
+        "Very Hard: faster than Hard, always drifting and doing tricks. Their speed does not depend on you or on their place.",
+        "Impossible: the ultimate challenge. As fast as they can drive, and whoever is behind you gets faster still. Nothing makes it easier."}};
+    return kHelp[size_t(std::clamp(local_vs_detail::cpuDifficulty.load(), 0, int(kHelp.size()) - 1))];
+}
 std::string DistributionNote() {
     static constexpr std::array<const char*, 4> kHelp{{
         "Even: the game's 12 position rows are spread evenly over the field.",
@@ -761,9 +774,13 @@ void BindSettings() {
     perLap.shown = [] { return RuntimeProduct::IsRetroRewind() && ModBuild::HasKnownRetroRewindCode(); };
     bind("lap_ko_per_lap", perLap);
     bind("start_position", {.get = [] { return startPosition.load(); }, .set = SetStartPosition, .high = kRandomStart, .draw = DrawStartPosition});
-    bind("cpu_difficulty", NumberSetting(cpuDifficulty, "cpu_difficulty", 0, 0, 5));
+    MenuValue difficulty = NumberSetting(cpuDifficulty, "cpu_difficulty", 0, 0, 5);
+    difficulty.note = DifficultyNote;
+    bind("cpu_difficulty", difficulty);
     bind("very_hard_boost", NumberSetting(veryHardBoost, "very_hard_boost", 40, 0, kMaxCpuBoost));
-    bind("impossible_boost", NumberSetting(impossibleBoost, "impossible_boost", 80, 0, kMaxCpuBoost));
+    bind("loose_blocks", {.get = [] { return int(LooseBlocks::KeepUpTo()); },
+                          .set = [](int to) { LooseBlocks::SetKeepUpTo(uint32_t(to)); SaveSetting("loose_blocks", std::to_string(to)); },
+                          .normal = int(LooseBlocks::kKeepUpTo), .low = 12, .high = int(PlayerSlots::kMaxPlayers)});
     bind("crowd", WordSetting(crowd, "crowd", kCrowdNames, kCrowdDefault));
     bind("careful_cpus", SwitchSetting(carefulCpus, "careful_cpus", false));
     MenuValue points = WordSetting(scoring, "scoring", scoringKeys, uint32_t(Scoring::Steps));
@@ -802,7 +819,9 @@ void BindSettings() {
     bind("item_cycler", WordSetting(itemCycler, "item_cycler", cyclerKeys, uint32_t(ItemCycler::Off)));
 
     bind("minimap", SwitchSetting(minimap, "minimap", true));
-    bind("speedometer", SwitchSetting(speedometer, "speedometer", true));
+    MenuValue ownSpeedometer = SwitchSetting(speedometer, "speedometer", true);
+    ownSpeedometer.shown = [] { return !::HudSpeedometerOfMod(); };
+    bind("speedometer", ownSpeedometer);
     bind("racer_total", SwitchSetting(racerTotal, "racer_total", false));
     bind("plain_map", SwitchSetting(plainMap, "plain_map", false));
     bind("simple_place", SwitchSetting(simplePlace, "simple_place", false));
@@ -833,6 +852,7 @@ void BindSettings() {
     MyStuff::BindSettings();
     ItemSlots_BindSettings();
     ItemWaits::BindSettings();
+    ItemOwnLimits::BindSettings();
 }
 
 // The stock position counter is a layout animation with twelve pictures, and the game's
@@ -876,7 +896,7 @@ float DrawSegmentNumber(ImDrawList* list, ImVec2 origin, float height, uint32_t 
 
 void DrawSpeedometer() {
     using namespace local_vs_detail;
-    if (::HudSpeedometerNative()) return;  // the base game draws it in its own HUD (hud_speedometer.cpp)
+    if (::HudSpeedometerNative() || ::HudSpeedometerOfMod()) return;  // the game or the mod draws one in its own HUD (hud_speedometer.cpp)
     if (!speedometer.load() || NowMs() - hudSpeedTime.load() > 250 + 2 * hudStep.load()) return;
     const auto* vp = ImGui::GetMainViewport();
     ImDrawList* list = ImGui::GetForegroundDrawList();
@@ -985,7 +1005,7 @@ void DrawHud() {
         : IM_COL32(int(230 - 190*f), int(240 - 150*f), 255, 255);
     const ImU32 outline = IM_COL32(15, 15, 30, 235);
     // Where the game's counter stands: its foot at 93% of the height, over the speedometer (one drawn here is taller than the HUD's).
-    const float foot = speedometer.load() && !::HudSpeedometerNative() ? 0.85f : 0.93f;
+    const float foot = speedometer.load() && !::HudSpeedometerNative() && !::HudSpeedometerOfMod() ? 0.85f : 0.93f;
     const ImVec2 at(vp->Pos.x + vp->Size.x * 0.06f, vp->Pos.y + vp->Size.y * foot - big);
     const float end = DrawSegmentNumber(list, at, big, rank, fill, outline);
     // "/N" in small digits on the baseline.
@@ -1072,6 +1092,7 @@ void PrepareRace(uint32_t rd) {
         const char* cc = std::getenv("MKW100_TEST_MENU_CC");
         const uint32_t engineClass = cc ? std::min<uint32_t>(uint32_t(std::atoi(cc)), 2) : 2;
         Memory::Write32(menu+0xB4C, engineClass);
+        if (Memory::Read32(menu+0xB50) == 0) Memory::Write32(menu+0xB5C, engineClass);  // as the Grand Prix' class page does
     }
     // The CPU row reads, by the game's stored option (vs_racers_option.cpp relabels the buttons):
     //   1P (3 buttons, 0-2):    Hard, Very Hard, Impossible
@@ -1089,19 +1110,25 @@ void PrepareRace(uint32_t rd) {
     // course intro, or whenever the value is not the one written here (the rules page set it).
     static uint32_t written = ~0u;
     static uint32_t keptShown = 1;
+    // A Grand Prix has no rules page: its class page writes the original's computer racers there (0x808AD180: 50cc Easy, 100cc Normal,
+    // 150cc and Mirror Hard). Read as the row, 100cc was Very Hard and 150cc Impossible (1.1.0 to 1.3.2).
+    static uint32_t keptClass = 2;
+    const uint32_t mode = Memory::Read32(menu+0xB50);
+    const bool grandPrix = mode == 0, hasRow = mode == 1 || mode == 3;  // VS, battle
     const bool fresh = cpuOption != written || (Memory::Read8(menu+0xB6C) == 0 && Memory::Read32(menu+0xB54) == 5);
-    if (fresh) keptShown = humans<=1 ? std::min<uint32_t>(cpuOption, 2) + 1 : std::min<uint32_t>(cpuOption, 3);
+    if (fresh && grandPrix) keptClass = std::min<uint32_t>(cpuOption, 2);
+    else if (fresh) keptShown = humans<=1 ? std::min<uint32_t>(cpuOption, 2) + 1 : std::min<uint32_t>(cpuOption, 3);
     // shown: 0 Normal, 1 Hard, 2 Very Hard, 3 Impossible
     const uint32_t shown = keptShown;
-    cpuTier = shown >= 2 ? int(shown) - 1 : 0;
-    uint32_t engine = shown == 0 ? 1u : 2u;  // the game's value: 0 Easy, 1 Normal, 2 Hard
+    cpuTier = hasRow && shown >= 2 ? int(shown) - 1 : 0;
+    uint32_t engine = grandPrix ? keptClass : shown == 0 ? 1u : 2u;  // the game's value: 0 Easy, 1 Normal, 2 Hard
     // F10 "CPU difficulty" overrides the row: 1 Easy, 2 Normal, 3 Hard, 4 Very Hard, 5 Impossible.
-    if (const int f10 = cpuDifficulty.load(); f10 > 0) {
+    if (const int f10 = cpuDifficulty.load(); f10 > 0 && (grandPrix || hasRow)) {
         engine = uint32_t(std::min(f10 - 1, 2));
         cpuTier = std::max(f10 - 3, 0);
     }
-    Memory::Write32(menu+0xB5C, engine);
-    written = engine;
+    // Not a time trial: with the row's value its empty places got eleven Very Hard racers (up to 1.3.2).
+    if (grandPrix || hasRow) Memory::Write32(menu+0xB5C, engine), written = engine;
     if (cpuTier.load() > 0) {
         const uint32_t base=Memory::Read32(Player(menu,0)+0xC);
         for (uint32_t i=1;i<12;++i) {
@@ -1122,7 +1149,6 @@ void PrepareRace(uint32_t rd) {
     // Offline VS, solo or Team VS (past 12 racers teams.cpp takes it over after InitRace).
     const bool teamVs = (Memory::Read32(menu+0xB70)&2)!=0;
     // Offline GP, VS or battle (gameMode 0, 1, 3: battles are always red/blue teams; balloon_battle.cpp).
-    const uint32_t mode = Memory::Read32(menu+0xB50);
     const bool eligible = solo && (mode==0 || mode==1 || mode==3) && (gameType==0 || preview);
     // Retro Rewind's "restart race" restarts the race scene with the same scenario and no course
     // intro: restarting a series' first race looks like a new series (race 0 again). It keeps the

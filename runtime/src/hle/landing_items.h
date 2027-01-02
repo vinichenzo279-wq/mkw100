@@ -4,11 +4,12 @@
 
 struct CpuContext;
 
-// mkw100: every item can lie on the road (chaos option `all_land`, landing_items.cpp). Base game, offline, by default with more
-// than 12 racers: with 12 a race stays the original's.
+// mkw100: every item can lie on the road (chaos option `all_land`, landing_items.cpp). Base game, offline, off by default since
+// 1.3.3, so that the normal game is the original's (until then on with more than 12 racers).
 namespace LandingItems {
 
 bool On();                                             // in this race
+bool InThisGame();                                     // whether it can be had here at all
 uint32_t Extra();                                      // places more of each of these kinds in this race, for those on the road
 uint32_t OnRoad(uint32_t kind);                        // dropped ones of this kind (ItemObjId) that are out now
 void OnItemProperties(uint32_t properties, uint32_t racers);  // the race's Item::ObjProperties[15], fresh, before anything reads them (item_limits.cpp)

@@ -40,12 +40,12 @@ How fast 1,000 racers run in each version:
 - **Laps**: 1 to 99 laps per race (F10 → Race → Laps). The lap counter shows up to 9.
 - **Place change sound**: it plays all the time in a big race. F10 → Screen and sound → **Sound when your place changes** turns it off.
 - **200cc** in place of Mirror (the class button reads 200cc), with Pulsar's brake drifting, fast falling and cannon cap. A 200cc Grand Prix has Very Hard CPUs.
-- **Easier or harder computer racers**: F10 → Race → CPU difficulty goes from Easy to Impossible. The CPU row on the rules page has Hard, Very Hard and Impossible. Under Advanced in F10 you set the speed of the last two (+40 and +80 by default).
+- **Easier or harder computer racers**: F10 → Race → CPU difficulty goes from Easy to Impossible. The CPU row on the rules page has Hard, Very Hard and Impossible; a Grand Prix has the racers of its class, as in the original. Hard is the original game; Very Hard racers are faster and never wait for you; Impossible is the ultimate challenge: as fast as they can drive, and faster still when they are behind you. Under Advanced in F10 you set how much faster Very Hard is; Impossible has no setting.
 - Position icons for every place past 12th, coloured by how far up the field you are, a speedometer in the race HUD (Pulsar's, as Retro Rewind shows it), instant item boxes, scoring and item-distribution options for big fields, all characters/vehicles/cups unlocked, and optional 30 FPS rendering.
-- **Several CPU cores** (F10 → Race → Advanced, on by default): offline races of more than 12 racers update their karts on up to six cores, and past 255 racers on up to eleven threads, for a higher frame rate in big races (on an 8-core laptop 17% with 100 racers, 31% with 255; nothing up to 24). The race should come out the same. Not online, in team races, battles or split screen, or in the mods.
+- **Several CPU cores** (F10 → Race → Advanced, on by default): offline races of more than 12 racers update their karts on up to six cores, and past 255 racers on up to eleven threads, for a higher frame rate in big races (on an 8-core laptop 17% with 100 racers, 31% with 255; nothing up to 24). The race should come out the same. Not online, in coin battles, in split screen, or in the mods.
 - **Race recording** (off by default): F10 → Recording → **Record races as video** saves every race as an MP4 file in `UserData/Recordings`. The video is smooth and at normal speed even when the race runs slower than that on your PC. See `docs/mkw100/race-recording.md`.
 - **Low-detail computer racers** (F10 → Screen and sound, on by default): in races of more than 12 racers, CPUs use the game's split-screen models, for a higher frame rate. With more than 2,000 racers they always do. Online the switch does not count: there they always do in the normal game, and never in Retro Rewind.
-- **Every item can lie on the road** (on with more than 12 racers, offline): whoever is hit also drops a Golden Mushroom, a blue shell, a Bullet Bill and the like, and anybody can pick it up. F10 → Items turns it off, or on for 12 racers too.
+- **Every item can lie on the road** (off by default, offline): whoever is hit also drops a Golden Mushroom, a blue shell, a Bullet Bill and the like, and anybody can pick it up. F10 → Items turns it on. Item rain needs it.
 - **Debug item cycler**: a port of _Ro's code. In a race, hold Y and press D-pad left/right to pick an item. It is off by default.
 - **F10** opens the settings, in nine groups with a search (`docs/mkw100/f10-menu.md` lists them all). They are saved to `UserData/Config.toml` in the play folder.
 
@@ -61,7 +61,7 @@ Character skin packs that install into the Retro Rewind folder, such as **Charac
 
 Step by step for a new PC: [INSTALL.md](INSTALL.md).
 
-You need [**WiiCompiled**](https://github.com/patchzyy/Wiicompiled/releases) first, installed and run once with the full build kit: the folder with `Base`, `Toolkit`, `BuildWorkspace` (including `Assets` with the clean PAL `main.dol`/`StaticR.rel`, and `Dependencies`) and `GameAssets\DATA`. A copy that only has the executable is not enough.
+You need [**WiiCompiled**](https://github.com/patchzyy/Wiicompiled) first, installed with [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard/releases/latest) and run once: the folder with `Base`, `Toolkit`, `BuildWorkspace` (including `Assets` with the clean PAL `main.dol`/`StaticR.rel`, and `Dependencies`) and `GameAssets\DATA`. A copy that only has the executable is not enough.
 
 ### The easy way: one file
 
@@ -82,7 +82,7 @@ The window of **MKW100.cmd** installs, plays and updates MKW100:
 - It says when there is a newer version, and can go back to the one before.
 - It also opens the windows for starting a race, your own Mii and Gecko codes, and the folders with your saves and recordings.
 - If something goes wrong, it says what happened and what to do. **Copy report** puts everything we need to help you into one text, without your user name. Paste it into [a new report](https://github.com/vinichenzo279-wq/mkw100/issues/new/choose); **Help**, **Write to us** opens that page too.
-- When the game itself had to close, the window shows why, with the button that helps. **Repair** (also under **Versions**) checks your game files and installs the same version again; your saves stay.
+- When the game itself had to close, it says why and can copy the report for you. The MKW100 window shows it too, with the button that helps. **Repair** (also under **Versions**) checks your game files and installs the same version again; your saves stay.
 
 Create a new licence in the game's menus on the first launch.
 

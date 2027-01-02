@@ -79,6 +79,7 @@ constexpr uint32_t kUPos = 0x0, kURadius = 0x4, kURange = 0x8, kUFlag = 0xC, kUD
 constexpr uint32_t kUHigh = 0x14, kULow = 0x16, kUXMax = 0x18, kUXMin = 0x1C;
 
 constexpr uint32_t kItemOwner = 0x6C;  // Item::Obj: u8 racer, kept wide past 255
+constexpr uint32_t kItemUnit = 0xB0;   // Item::Obj: its unit, 0 when it is gone
 
 constexpr uint32_t kFlagIntangible = 0x200, kFlagActive = 0x400;
 constexpr uint32_t kFlagRecalc = 0x100, kFlagRecalcOnce = 0x800;
@@ -619,7 +620,7 @@ void SearchSphere(float radius, uint32_t posAddr, uint32_t flag) {
 
 } // namespace
 
-void KartGates_FoundFloor(uint32_t address);  // kart_gates.cpp
+uint32_t KartGates_FoundFloor(uint32_t address);  // kart_gates.cpp
 
 // Karts on several threads (kart_loops.cpp): a helper thread's searches keep their results to themselves.
 void EntityManager_OwnResults(int thread, bool on) {
@@ -633,16 +634,24 @@ void EntityManager_OwnResults(int thread, bool on) {
 // Which karts a parallel loop has to keep in order. units: each kart's own unit, 0 without one. The searches only look at a kart or
 // object whose box, as Update left it, overlaps the searching kart's, so these are all the pairs that can touch:
 //  - two karts with overlapping boxes, unless both pass through others (FarPairs_Units);
-//  - karts whose boxes overlap the same item or course object: each waits for its predecessor there, which is enough, as that one
-//    waits for its own. Not at drivable course parts: one kart at a time asks those (GetNextObjectKCL below);
-//  - a kart whose box overlaps an item's and the kart that item belongs to.
+//  - karts whose boxes overlap the same course object or an item that somebody holds: each waits for its predecessor there, which is
+//    enough, as that one waits for its own. Not at drivable course parts: kart_gates.cpp sees to those (GetNextObjectKCL below);
+//  - a kart whose box overlaps that item's and the kart it belongs to.
+// At any other item a kart that hits it waits for all before (KartGate_ItemHit_807a14d4). Only whom it belongs to waits for the karts at
+// it that come before: these pairs are in `owners`, for the loop with the hits.
 // A pair (a, b) means b waits for a, a < b.
-void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std::pair<uint32_t, uint32_t>>& pairs) {
-    struct Box { float x0, x1, z0, z1; int32_t kart; bool through; uint32_t item; };  // kart: -1 for anything else; item: Item::Obj
+// reach: the radius of each kart's sphere for hits by items.
+void KartGates_BeginItems();
+bool KartGates_ItemInOrder(uint32_t item, float radius, bool crowded);
+void KartGates_ItemLeaves(uint32_t item);
+void EntityManager_KartPairs(const std::vector<uint32_t>& units, const std::vector<float>& reach, std::vector<std::pair<uint32_t, uint32_t>>& pairs,
+                             std::vector<std::pair<uint32_t, uint32_t>>& owners) {
+    struct Box { float x0, x1, z0, z1, radius; int32_t kart; bool through; uint32_t item; };  // kart: -1 for anything else; item: Item::Obj
     static std::vector<Box> boxes;
     static std::vector<int32_t> kartOf;
     static std::vector<std::pair<uint32_t, uint32_t>> touch;  // object box, kart
-    pairs.clear(); boxes.clear(); touch.clear();
+    pairs.clear(); owners.clear(); boxes.clear(); touch.clear();
+    KartGates_BeginItems();
     Manager& m = g_mgr;
     g_parallelFloors = false;
     if (m.guest == 0) return;
@@ -659,7 +668,7 @@ void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std
         const int32_t kart = kartOf[size_t(l.unitId)];
         const uint32_t flag = R32(unit + kUFlag);
         if (kart < 0 && (flag & 0xF) == 0) continue;  // the two bounds, drivable course parts
-        boxes.push_back({RF(unit + kUXMin), RF(unit + kUXMax), l.z, m.high[l.highPoint].z, kart, FarPairs_Units(uint32_t(l.unitId)) != nullptr,
+        boxes.push_back({RF(unit + kUXMin), RF(unit + kUXMax), l.z, m.high[l.highPoint].z, RF(unit + kURadius), kart, FarPairs_Units(uint32_t(l.unitId)) != nullptr,
                          kart < 0 && (flag & kIteratorFlags[1]) != 0 ? R32(unit + kUData) : 0});
     }
     // Both searches below stop looking at a box where it ends, so none may begin nowhere: such a box is everywhere.
@@ -699,12 +708,35 @@ void EntityManager_KartPairs(const std::vector<uint32_t>& units, std::vector<std
         open[b.through ? 1 : 0].push_back(i);
     }
     std::sort(touch.begin(), touch.end());
+    // A kart with more than 256 results misses number 256 (Iterate). Which one that is changes when an item before it vanishes, so at an
+    // item near such a kart the order stays. 240: drivable course parts are results too, but not counted here.
+    constexpr uint32_t kCrowd = 240;
+    static std::vector<uint32_t> results;
+    results.assign(units.size(), 0);
+    static std::vector<float> beyond;  // by how much a kart is hit beyond its own box
+    beyond.assign(units.size(), 0.0f);
+    for (const Box& b : boxes) if (b.kart >= 0) beyond[size_t(b.kart)] = std::max(0.0f, reach[size_t(b.kart)] - b.radius);
+    for (const auto& [a, b] : pairs) ++results[a], ++results[b];
+    for (const auto& [box, kart] : touch) ++results[kart];
+    bool inOrder = true;
     for (size_t i = 0; i < touch.size(); ++i) {
         const auto [box, kart] = touch[i];
-        if (i > 0 && touch[i - 1].first == box && touch[i - 1].second != kart) pairs.emplace_back(touch[i - 1].second, kart);
-        if (boxes[box].item == 0) continue;
-        const uint32_t owner = WideBytes::Read(boxes[box].item + kItemOwner);
-        if (owner < units.size() && owner != kart) pairs.emplace_back(std::min(owner, kart), std::max(owner, kart));
+        const uint32_t item = boxes[box].item;
+        if (i == 0 || touch[i - 1].first != box) {
+            bool crowded = false;
+            float most = 0.0f;
+            for (size_t k = i; k < touch.size() && touch[k].first == box; ++k) {
+                crowded |= results[touch[k].second] >= kCrowd;
+                most = std::max(most, beyond[touch[k].second]);
+            }
+            inOrder = item == 0 || KartGates_ItemInOrder(item, boxes[box].radius - most, crowded);
+        }
+        else if (inOrder && touch[i - 1].second != kart) pairs.emplace_back(touch[i - 1].second, kart);
+        if (item == 0) continue;
+        const uint32_t owner = WideBytes::Read(item + kItemOwner);
+        if (owner >= units.size() || owner == kart) continue;
+        if (inOrder) pairs.emplace_back(std::min(owner, kart), std::max(owner, kart));
+        else if (owner > kart) owners.emplace_back(kart, owner);
     }
 }
 
@@ -748,6 +780,7 @@ extern "C" void EntityManager_RemoveEntity_80786578(CpuContext* ctx) {
     const uint32_t unit = R32(slot);
     if (unit == 0 || (R32(unit + kUFlag) & kFlagActive) == 0) return;
     KartWorkers::WaitForEarlier();
+    KartGates_ItemLeaves(slot - kItemUnit);
     const IndexUse use(true);
     Remove(unit);
     W32(slot, 0);
@@ -802,7 +835,7 @@ extern "C" void EntityManager_GetNext_80785ec4(CpuContext* ctx) {
         // that was the last kart on the thread, and races on Bowser's Castle ended differently each time.
         if (vt == 0x808D62F8 || vt == 0x808C1A20 || vt == 0x808C1B48 || vt == 0x808C1C70 || vt == 0x808C1D98) return;
     }
-    KartGates_FoundFloor(ctx->gpr[3]);
+    ctx->gpr[3] = KartGates_FoundFloor(ctx->gpr[3]);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80785EC4, EntityManager_GetNext_80785ec4, "EntityManager_GetNext_80785ec4");
 

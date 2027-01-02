@@ -20,6 +20,7 @@ param(
     [string]$Rivals = '',                                             # varied, standard, or '<how many> <character or any> on <vehicle or any>, ...'; 'together': each kind in one block; fk-23 for a character: with that skin
     [string]$GiveMe = '', [int]$FromLap = -1,                         # items for you while you race, from this lap on (0: from the start)
     [string]$ItemOdds = '',                                           # item:times,... e.g. "bullet:3,star:0.5": more or less often from item boxes
+    [string]$ItemLimits = '',                                         # item:number,... e.g. "banana:500,bomb:0": the most of it in the race at once
     [string]$Chaos = '',                                              # name:number,... (-List shows them)
     [ValidateSet('', 'you', 'leader', 'crowd', 'tv')][string]$Camera = '',   # whom it follows; tv: a new view every few seconds
     [ValidateRange(-1, 60)][int]$CameraFrom = -1,                     # your own view first, until this many seconds after GO
@@ -65,9 +66,9 @@ $options = @(
     @('size_mix', 0, 1, 0, 'Every kart another size'), @('size_wave', 0, 60, 0, 'Grow and shrink, seconds'), @('bullet_size', 0, 1000, 0, 'Bullet Bill size % (0: as kart)'), @('gravity', 5, 1000, 100, 'Gravity %'),
     @('weight', 1, 1000, 100, 'Weight %'), @('my_weight', 0, 1000, 0, 'Your weight % (0: same)'), @('handling', 10, 500, 100, 'Handling %'), @('acceleration', 5, 1000, 100, 'Acceleration %'),
     @('grip', 5, 200, 100, 'Grip in turns %'), @('off_road', 0, 1, 1, 'Off-road slows karts down'), @('item', -2, 18, -1, 'Item boxes', $items),
-    @('bullets', 0, 5000, 0, 'Bullet Bills at once (0: one)'),
+    @('bullets', 0, 5000, 0, 'Bullet Bills at once (0: one)'), @('bullet_places', 1, 100, 50, 'Bullet Bill gains places, %'), @('bullet_seconds', 1, 60, 8, 'Bullet Bill, seconds at most'),
     @('everyone', 0, 3, 0, 'Everybody starts with', @('Nothing', 'A star', 'A Mega Mushroom', 'A Bullet Bill')),
-    @('everyone_first', 0, 120, 0, '... first after, seconds (0: at GO)'), @('everyone_again', 0, 120, 0, '... again every, seconds'), @('everyone_who', 0, 3, 0, '... who gets it', @('Everybody', 'Light characters', 'Medium characters', 'Heavy characters')), @('items_every', 0, 600, 0, 'Items for all, seconds'), @('item_rain', 0, 60, 0, 'Item rain, a second'), @('all_land', -1, 1, -1, 'Every item can lie on the road', @('With more than 12 racers', 'No', 'Yes, with fewer too')), @('rain_cloud', 0, 1, 0, 'Item rain with Thunder Clouds'), @('rain_power', 0, 100, 20, '... stars, megas and Bullet Bills %'), @('lightning', 0, 600, 0, 'Lightning every, seconds'), @('lightning_length', 10, 2000, 100, 'Lightning lasts %'),
+    @('everyone_first', 0, 120, 0, '... first after, seconds (0: at GO)'), @('everyone_again', 0, 120, 0, '... again every, seconds'), @('everyone_who', 0, 3, 0, '... who gets it', @('Everybody', 'Light characters', 'Medium characters', 'Heavy characters')), @('items_every', 0, 600, 0, 'Items for all, seconds'), @('item_rain', 0, 60, 0, 'Item rain, a second'), @('all_land', -1, 1, 0, 'Every item can lie on the road', @('With more than 12 racers', 'No', 'Always')), @('rain_cloud', 0, 1, 0, 'Item rain with Thunder Clouds'), @('rain_power', 0, 100, 20, '... stars, megas and Bullet Bills %'), @('lightning', 0, 600, 0, 'Lightning every, seconds'), @('lightning_length', 10, 2000, 100, 'Lightning lasts %'),
     @('explosions', 10, 2000, 100, 'Size of explosions %'), @('blue_shells', 0, 300, 0, 'Blue shells a minute'),
     @('bombs_every', 0, 600, 0, 'Bob-ombs for others, seconds'), @('bombs_racers', 1, 100, 10, '... for how many %'),
     @('extra_boxes', 0, 20, 0, 'Extra rows of item boxes'), @('box_rain', 0, 10, 0, 'Item box rain, a second'), @('knockout', 0, 600, 0, 'Knockout every, seconds'),
@@ -236,7 +237,7 @@ $memory = Join-Path $stage 'UserData\race-studio.json'
 $setupFile = Join-Path $stage 'UserData\race-setups.json'
 
 # What to start with: the last choices, then what the command line names.
-$c = @{ track = 8; character = 22; vehicle = 23; racers = 100; laps = 3; start = 'last'; driver = 'you'; rivals = 'varied'; record = $false; scroll = $false; careful = $false; chaos = ''; giveme = 'none'; fromlap = 0; camera = 'you'; camerafrom = 0; camerastay = 8; cameraback = ''; looks = 'usual'; ownlook = ''; itemodds = ''; endafter = -1; number = '' }
+$c = @{ track = 8; character = 22; vehicle = 23; racers = 100; laps = 3; start = 'last'; driver = 'you'; rivals = 'varied'; record = $false; scroll = $false; careful = $false; chaos = ''; giveme = 'none'; fromlap = 0; camera = 'you'; camerafrom = 0; camerastay = 8; cameraback = ''; looks = 'usual'; ownlook = ''; itemodds = ''; itemlimits = ''; endafter = -1; number = '' }
 $usual = $c.Clone()
 function Use-Choices($from) { foreach ($k in @($c.Keys)) { $c[$k] = if ($null -ne $from.$k) { $from.$k } else { $usual[$k] } } }
 function Read-Setups {
@@ -278,7 +279,7 @@ if ($GiveMe) { $c.giveme = $GiveMe }; if ($FromLap -ge 0) { $c.fromlap = $FromLa
 if ($Record) { $c.record = $true }; if ($ScrollResults) { $c.scroll = $true }; if ($CarefulCpus) { $c.careful = $true }; if ($Chaos) { $c.chaos = $Chaos }
 if ($RaceNumber) { $c.number = $RaceNumber }; if ($Camera) { $c.camera = $Camera }; if ($Looks) { $c.looks = $Looks }
 if ($CameraFrom -ge 0) { $c.camerafrom = $CameraFrom }; if ($CameraStay -ge 0) { $c.camerastay = $CameraStay }; if ($CameraBack) { $c.cameraback = $CameraBack }
-if ($OwnLook) { $c.ownlook = $OwnLook }; if ($ItemOdds) { $c.itemodds = $ItemOdds }; if ($EndAfterFirst -ge 0) { $c.endafter = $EndAfterFirst }
+if ($OwnLook) { $c.ownlook = $OwnLook }; if ($ItemOdds) { $c.itemodds = $ItemOdds }; if ($ItemLimits) { $c.itemlimits = $ItemLimits }; if ($EndAfterFirst -ge 0) { $c.endafter = $EndAfterFirst }
 
 # 'size:50,cc:400' as a table; only what is not normal.
 function Read-Chaos([string]$text) {
@@ -324,6 +325,7 @@ function Get-Options {
     if ($c.scroll) { $o += '--race-results=scroll' }
     if ($c.careful) { $o += '--race-careful-cpus' }
     if ($c.itemodds) { $o += "--item-odds=$($c.itemodds -replace '\s')" }
+    if ($c.itemlimits) { $o += "--item-limits=$($c.itemlimits -replace '\s')" }
     if ([int]$c.endafter -ge 0) { $o += "--race-end-after-first=$($c.endafter)" }
     if ($c.camera -ne 'you') {
         $o += "--race-camera=$($c.camera)"
@@ -351,6 +353,7 @@ function Get-Command-Line {
     $t = "Start-Race.cmd -Track `"$($tracks[$c.track])`" -Character `"$($characters[$c.character])`" -Vehicle `"$($vehicles[$c.vehicle])`" -Racers $($c.racers) -Laps $($c.laps) -Start $($c.start) -Driver $($c.driver) -Rivals `"$($c.rivals)`""
     if ($AnyVehicle) { $t += ' -AnyVehicle' }
     if ($c.itemodds) { $t += " -ItemOdds `"$($c.itemodds)`"" }
+    if ($c.itemlimits) { $t += " -ItemLimits `"$($c.itemlimits)`"" }
     if ([int]$c.endafter -ge 0) { $t += " -EndAfterFirst $($c.endafter)" }
     if ($c.giveme -ne 'none') { $t += " -GiveMe $($c.giveme) -FromLap $($c.fromlap)" }
     if ($c.chaos) { $t += " -Chaos `"$($c.chaos)`"" }; if ($c.number) { $t += " -RaceNumber $($c.number)" }; if ($c.record) { $t += ' -Record' }; if ($c.scroll) { $t += ' -ScrollResults' }; if ($c.careful) { $t += ' -CarefulCpus' }
@@ -434,6 +437,7 @@ $bOwn = Add-Row 'Your look' (New-Object Windows.Forms.TextBox)
 $bGift = Add-Row 'Give me' (New-List ($gifts | ForEach-Object { $_[1] }))
 $bFromLap = Add-Row '... from lap' (New-Object Windows.Forms.NumericUpDown -Property @{ Minimum = 0; Maximum = 99 })
 $bOdds = Add-Row 'Item odds' (New-Object Windows.Forms.TextBox)
+$bLimits = Add-Row 'Most of each' (New-Object Windows.Forms.TextBox)                           # item:number,... at once
 $bEnd = Add-Row 'Race ends' (New-List $ends.Name)
 $bRandom = Add-Row '' (New-Object Windows.Forms.CheckBox -Property @{ Text = 'A different race every time' })
 $script:y -= 8; $bRecord = Add-Row '' (New-Object Windows.Forms.CheckBox -Property @{ Text = 'Record the race as a video' })
@@ -507,7 +511,7 @@ function Read-Window {
     $c.driver = ('you', 'computer')[$bDriver.SelectedIndex]; $c.rivals = ('varied', 'standard', $script:mix)[$bRivals.SelectedIndex]
     if ($bRandom.Checked) { if (!$c.number) { $c.number = 'random' } } else { $c.number = '' }; $c.record = $bRecord.Checked; $c.scroll = $bScroll.Checked; $c.careful = $bCareful.Checked; $c.giveme = $gifts[$bGift.SelectedIndex][0]; $c.fromlap = [int]$bFromLap.Value
     $c.camera = $cameras[$bCamera.SelectedIndex][0]; $c.looks = $looksOf[$bLooks.SelectedIndex][0]
-    $c.camerafrom = [int]$bFrom.Value; $c.ownlook = $bOwn.Text.Trim(); $c.itemodds = $bOdds.Text.Trim()
+    $c.camerafrom = [int]$bFrom.Value; $c.ownlook = $bOwn.Text.Trim(); $c.itemodds = $bOdds.Text.Trim(); $c.itemlimits = $bLimits.Text.Trim()
     if ($bBack.SelectedIndex -ge 0) { $c.cameraback = $backs[$bBack.SelectedIndex] }; if ($bEnd.SelectedIndex -ge 0) { $c.endafter = $ends[$bEnd.SelectedIndex].n }
     $c.chaos = ($options | ForEach-Object {
         $b = $bChaos[$_[0]]; $n = if ($b -is [Windows.Forms.ComboBox]) { $b.SelectedIndex + $_[1] } elseif ($b -is [Windows.Forms.CheckBox]) { [int]$b.Checked } else { [int]$b.Value }
@@ -521,7 +525,7 @@ function Show-Choices {
     $bDriver.SelectedIndex = [int]($c.driver -eq 'computer'); if ($c.rivals -in 'varied', 'standard') { $bRivals.SelectedIndex = [int]($c.rivals -eq 'standard') } else { $script:mix = "$($c.rivals)"; $bRivals.SelectedIndex = 2 }; $bRandom.Checked = [bool]$c.number; $bRecord.Checked = $c.record; $bScroll.Checked = $c.scroll; $bCareful.Checked = [bool]$c.careful
     $bGift.SelectedIndex = & $at $gifts $c.giveme; $bFromLap.Value = [Math]::Min([Math]::Max([int]$c.fromlap, 0), 99)
     $bCamera.SelectedIndex = & $at $cameras $c.camera; $bLooks.SelectedIndex = & $at $looksOf $c.looks
-    $bFrom.Value = [Math]::Min([Math]::Max([int]$c.camerafrom, 0), 60); $bOwn.Text = "$($c.ownlook)"; $bOdds.Text = "$($c.itemodds)"
+    $bFrom.Value = [Math]::Min([Math]::Max([int]$c.camerafrom, 0), 60); $bOwn.Text = "$($c.ownlook)"; $bOdds.Text = "$($c.itemodds)"; $bLimits.Text = "$($c.itemlimits)"
     $bBack.SelectedIndex = [array]::IndexOf($backs, "$($c.cameraback)"); $bEnd.SelectedIndex = [array]::IndexOf(@($ends.n), [int]$c.endafter)  # -1: another one, from the command line, stays
     try { Set-Chaos (Read-Chaos $c.chaos) } catch { Set-Chaos @{} }
     Set-Note

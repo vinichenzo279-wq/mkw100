@@ -28,6 +28,7 @@ namespace Mkw100.Window
         public Action Changed = delegate { };
         public Task<JobResult> Result { get { return result.Task; } }
         public bool Ended { get { return result.Task.IsCompleted; } }
+        public bool Running { get { return child.Running; } }
 
         // The options file must be there already; it is deleted at the end.
         public JobRun(string script, string job, string optionsFile, Work work, Action<Action> post)

@@ -22,8 +22,11 @@ namespace Mkw100.Window
         List<string> seenCrashes;       // null: not looked up yet
         ICollection<string> lastEditions = new string[0];   // of the last installation or update
         bool lastWasUpdate;
+        string gameFolder;          // the WiiCompiled that the game file is unpacked for
+        Func<Task> afterGame;       // what was stopped by the wrong disc and goes on after that; null: nothing
         Action cancelWork;          // ends the job of the working page; null when there is none
         Task workEnd;
+        Task unpacked;              // ends when the half files of a stopped one are away too
 
         public string FirstStartText { get { return "*The first start takes one to three minutes.* The screen stays black and counts down. That happens only once."; } }
         public string GoodToKnow { get; internal set; }
@@ -58,6 +61,7 @@ namespace Mkw100.Window
             string file = await Task.Run(() => JobRun.WriteOptions(options));
             var run = new JobRun(start.JobScript, job, file, Work, Post);
             run.Changed = delegate { if (View == View.Working) Refresh(); };
+            Work.Alive = () => run.Running;
             cancelWork = run.Cancel;
             workEnd = run.Result;
             CloseWorkingDetails();
@@ -88,6 +92,9 @@ namespace Mkw100.Window
             if (start.Repo == null && start.JobScript == null) { await ShowGet(start.Found); return; }
             if (start.HandOver && await TryHandOver(start.Repo)) return;
             await LoadState();
+            if (!start.Report || State == null) return;
+            start.Report = false;
+            Go("report", ReportCrash);
         }
 
         public async Task LoadState()
@@ -170,22 +177,78 @@ namespace Mkw100.Window
                     if (chosen == 1) return found;
                     if (chosen == 2) return null;
                 }
+                else if (found.WrongDisc)
+                {
+                    int chosen = await Ask("This WiiCompiled does not have the right game", (found.Problem ?? "").Trim() + " Do you have your European game as a file? MKW100 unpacks it into its own folder, and your WiiCompiled stays as it is.",
+                        "Choose your European game file", "Choose another folder", "Cancel");
+                    if (chosen == 0) return found;
+                    if (chosen == 2) return null;
+                }
                 else if (await Ask("This is not the right folder", found.Problem ?? "Something is missing in it.", "Choose another folder", "Cancel") == 1) return null;
             }
         }
 
-        async Task<bool> ChooseWii()
+        // then: what goes on afterwards, if that is why it is asked.
+        async Task<bool> ChooseWii(Func<Task> then)
         {
             FolderCheck found = await ChooseFolder("wiicompiled", null);
             if (found == null) return false;
+            if (found.WrongDisc && !await TakeGame(found.Folder, then)) return false;
             Choice.WiiCompiled = found.Folder;
             Choice.WiiCompiledChosen = true;
             return true;
         }
 
-        public async Task ChooseWiiCompiled() { await ChooseWii(); }
+        public async Task ChooseWiiCompiled() { if (await ChooseWii(null)) Refresh(); }
 
-        public async Task ChooseWiiCompiledAndRetry() { if (await ChooseWii()) await Trouble.Retry(); }
+        public async Task ChooseWiiCompiledAndRetry()
+        {
+            // Where a game file could not be unpacked, it goes on with what that was for. Once more with the old folder would not help.
+            Func<Task> then = Trouble.Headline == NotUnpacked ? afterGame : Trouble.Retry;
+            if (!await ChooseWii(then)) return;
+            if (then != null) await then(); else ShowHome();
+        }
+
+        // ---- the European game as a file, for a WiiCompiled that was installed with another version of it
+
+        const string NotUnpacked = "Your game was not unpacked";
+
+        public async Task ChooseGame() { await TakeGame(Choice.WiiCompiled, null); }
+
+        public async Task ChooseGameAndRetry()
+        {
+            // The file itself was wrong: then it goes on with what the first one was chosen for.
+            bool again = Trouble.Failure.Id != "wrong-disc";
+            Func<Task> then = again ? afterGame : Trouble.Retry;
+            if (await TakeGame(again ? gameFolder : Choice.WiiCompiled, then) && then != null) await then();
+        }
+
+        // True: the game is unpacked.
+        async Task<bool> TakeGame(string wiiCompiled, Func<Task> then)
+        {
+            string file = host.PickGame("Choose the file of your European Mario Kart Wii (PAL)");
+            return file != null && await UnpackGame(file, wiiCompiled, then);
+        }
+
+        async Task<bool> UnpackGame(string file, string wiiCompiled, Func<Task> then)
+        {
+            gameFolder = wiiCompiled;
+            afterGame = then;
+            var end = new TaskCompletionSource<bool>();
+            unpacked = end.Task;
+            JobResult result;
+            try
+            {
+                result = await RunMain("game-file", new Dictionary<string, object> { { "game", file }, { "wiicompiled", wiiCompiled } }, "Unpacking your European game", "unpacking your game",
+                    "This takes a minute or two and 2.5 GB in the MKW100 folder. Your game file and your WiiCompiled stay as they are.");
+                if (result.Cancelled) await RunQuiet("game-file", new Dictionary<string, object> { { "clean", true } }, 60);
+            }
+            finally { end.SetResult(true); }
+            // The folder it worked with, and not one that was chosen earlier and is gone.
+            if (result.Ok && wiiCompiled != null && Choice.WiiCompiledChosen) Choice.WiiCompiled = wiiCompiled;
+            await After(result, NotUnpacked, async () => { if (await UnpackGame(file, wiiCompiled, then) && then != null) await then(); }, null);
+            return result.Ok && View != View.Trouble;
+        }
 
         // False: a folder is missing, because the player gave up.
         async Task<bool> ChooseFolders(string edition, bool anew)
@@ -235,6 +298,48 @@ namespace Mkw100.Window
             await Replaced(result, editions);
             await After(result, "The installation stopped", () => Install(editions, repair, codes),
                 "*" + what + " is ready.* " + (first ? "The first start takes one to three minutes. In the game, first create a licence." : "The first start takes one to three minutes."));
+            if (first && result.Ok && View == View.Ready) Go("shortcut", OfferShortcut);
+        }
+
+        // ---- the shortcut on the desktop
+
+        // Once, after the first installation. Whoever says no finds it under Help.
+        async Task OfferShortcut()
+        {
+            if (!await Task.Run(() => Shortcut.IsPossible(start.Repo) && Places.Desktop().Length > 0)) return;
+            try { if (await Shortcut.Find(start.Repo) != null) return; }
+            catch (Exception e) { if (!Shortcut.IsTrouble(e)) throw; return; }
+            if (await AskForShortcut() != 0) return;
+            string name = await MakeShortcut();
+            if (name == null || Notice == null) return;
+            Notice += "\nThe shortcut *" + name + "* is on your desktop.";
+            Refresh();
+        }
+
+        internal Task<int> AskForShortcut()
+        {
+            return Ask("Do you want MKW100 on your desktop?", "A double-click there opens this window, where you play and update MKW100. You can also do this later, under *Help*.", "Yes, make a shortcut", "No, thanks");
+        }
+
+        public async Task AddShortcut()
+        {
+            ShortcutNote = null;
+            Refresh();
+            string name = await MakeShortcut();
+            if (name != null) ShortcutNote = "*Done.* The shortcut *" + name + "* is on your desktop.";
+        }
+
+        // Its name, or null when it did not work, and then the player knows that.
+        async Task<string> MakeShortcut()
+        {
+            string problem = "A part of the MKW100 folder is missing: MKW100.cmd";
+            if (await Task.Run(() => Shortcut.IsPossible(start.Repo)))
+            {
+                try { return await Shortcut.Make(start.Repo); }
+                catch (Exception e) { if (!Shortcut.IsTrouble(e)) throw; problem = "Windows says: " + e.Message; }
+            }
+            await Ask("The shortcut was not made", problem, "OK");
+            return null;
         }
 
         // The same version once more, for files that are gone or damaged. What the build has already is not made again.
@@ -384,6 +489,7 @@ namespace Mkw100.Window
             // Two gits that fetch into one folder get in each other's way.
             for (int i = 0; i < 100 && busy.Contains("news"); i++) await Task.Delay(100);
             string newest = News != null && News.Available ? News.Newest : Texts.Version(State.Version);
+            bool first = State.Main == null;
             var options = new Dictionary<string, object> { { "editions", editions } };
             // Chosen since the last installation, because the old ones were not there any more.
             if (Choice.WiiCompiledChosen) options["wiicompiled"] = Choice.WiiCompiled;
@@ -393,6 +499,7 @@ namespace Mkw100.Window
                 "You can keep using your PC, it is only a bit slower.\nSettings and saves are copied first. The version you have now is kept, and you can go back to it.");
             await Replaced(result, editions);
             await After(result, "The update stopped", () => Update(editions), "*MKW100 is up to date.* The first start after an update can take a little longer.");
+            if (first && result.Ok && View == View.Ready) await OfferShortcut();        // that was the first installation too
             if (result.Ok) await TryNewWindow();
         }
 
@@ -432,7 +539,7 @@ namespace Mkw100.Window
             bool game = State != null && State.Main != null;
             if (await Ask(0, "MKW100 is still working", "Closing the window stops it. " + (Copying ? NotWhole : game ? Keeps : "You can start again at any time."), "Go on working", "Stop and close") != 1) return;
             if (cancelWork == cancel && cancel != null) cancel();
-            await Task.WhenAny(workEnd, Task.Delay(10000));
+            await Task.WhenAny(unpacked == null ? workEnd : Task.WhenAll(workEnd, unpacked), Task.Delay(10000));
             host.Close();
         }
 
@@ -477,6 +584,14 @@ namespace Mkw100.Window
         {
             ShowPage("Help");
             if (await CopyReport()) await CloseCrash();
+        }
+
+        // The game asks for it while this window is open already (--report): what the window knows is from before the crash.
+        public async Task ReportNow()
+        {
+            if (State == null) { start.Report = true; return; }      // it is still looking, and then goes on with this
+            if (!busy.Contains("main") && !IsWorking) await Look();
+            await ReportCrash();
         }
 
         // ---- playing

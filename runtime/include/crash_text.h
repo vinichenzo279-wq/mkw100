@@ -125,7 +125,8 @@ inline std::string Title(std::string_view version) {
     return version.empty() ? "MKW100" : "MKW100 " + std::string(version);
 }
 
-inline std::string Window(std::string_view category, std::string_view details) {
+// canCopy: Yes and No instead of OK, and Yes opens the MKW100 window with the report already copied.
+inline std::string Window(std::string_view category, std::string_view details, bool canCopy = false) {
     constexpr size_t kMostDetails = 1200;   // more would not fit on a small screen
     const Words words = For(category, details);
     std::string text(words.happened.empty() ? "The game had to close because of an error." : words.happened);
@@ -135,9 +136,11 @@ inline std::string Window(std::string_view category, std::string_view details) {
         text.append(known                   ? "\n\nDoes it keep happening? Then send us a report, please:"
                     : words.kind == "start" ? " If you can't put that right, please send us a report:"
                                             : " And please send us a report, so that we can repair it:");
-        text.append(" start MKW100.cmd, press Copy report (under Help) and paste it here:");
+        text.append(canCopy ? " the MKW100 window makes it now if you want. It has all we need, and you only paste it (Ctrl+V), for example here:"
+                            : " start MKW100.cmd, press Copy report (under Help) and paste it here:");
         text.append("\ngithub.com/vinichenzo279-wq/mkw100/issues");
     }
+    if (words.report && canCopy) text.append("\n\nCopy the report now?");
     text.append("\n\nTechnical details:\n").append(category.empty() ? "a fatal error occurred" : category);
     if (!details.empty()) {
         text.append("\n").append(details.substr(0, kMostDetails));

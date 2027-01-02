@@ -23,13 +23,15 @@
 // __construct_new_array (0x80020E34) with ClipInfo's constructor (0x80787BD8) and destructor
 // (0x80787BE4). The stock array stays unused in the race heap (18 KB), which the scene frees as a
 // whole. ClipInfoMgr::Update only walks the ClipInfos in use, and every per-object value lives in
-// the ClipInfo itself. Up to 12 racers nothing changes; Insert counts the requests it refuses
+// the ClipInfo itself. More items than usual (the player's own limits, item_own_limits.cpp) get room too, with any
+// number of racers. Up to 12 racers nothing changes otherwise; Insert counts the requests it refuses
 // ([clip-info] in the log) at any racer count. MKW100_TEST_CLIP_STOCK=1 keeps the stock 512 (comparisons).
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "guest_abi/player_slots.h"
 #include "guest_abi/wide_bytes.h"
+#include "hle/item_own_limits.h"
 #include "memory.h"
 #include "runtime_log.h"
 
@@ -80,12 +82,13 @@ extern "C" void ClipInfo_CreateInstance_8078746c(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
     const uint32_t racers = cil::Racers();
     static const bool stock = std::getenv("MKW100_TEST_CLIP_STOCK") != nullptr;
-    if (mgr == 0 || racers <= 12 || stock) return;
+    const uint32_t items = ItemOwnLimits::More();
+    if (mgr == 0 || (racers <= 12 && items == 0) || stock) return;
     if (Memory::Read32(mgr + cil::kMgrCapacity) != cil::kStockCapacity ||
         Memory::Read32(mgr + cil::kMgrCount) != 0) {
         return;
     }
-    const uint32_t capacity = cil::kStockCapacity + cil::kPerRacer * racers;
+    const uint32_t capacity = cil::kStockCapacity + (racers > 12 ? cil::kPerRacer * racers : 0) + items;
     const uint32_t block = cil::Call(ctx, cil::kOperatorNewArray, capacity * cil::kClipInfoSize + cil::kArrayHeader);
     if (block == 0) {
         RT_LOGF("clip-info", "%u racers: no memory for %u clip infos, the stock 512 stay\n",

@@ -39,7 +39,7 @@ namespace Mkw100.Window
             needs.Children.Clear();
             needs.Children.Add(GameRow());
             needs.Children.Add(ToolsRow(chosen, missing));
-            if (!Shell.State.CpuOk) needs.Children.Add(Ui.Row(Mark.Todo, "This PC's processor is too old for MKW100", "It needs an Intel from about 2013 or an AMD from about 2015, or newer."));
+            if (!Shell.State.CpuOk) needs.Children.Add(Ui.Row(Mark.Todo, "This PC's processor can't run MKW100", "It needs AVX2. Intel Core processors have that since 2013 and AMD processors since 2015, but many newer Pentium and Celeron models do not."));
             if (Shell.State.SmartAppControl) needs.Children.Add(Ui.Row(Mark.Todo, "Smart App Control is on in Windows",
                 "Windows will probably stop MKW100, because it is built on your own PC and nobody has signed it."));
             RefreshTiles();
@@ -64,9 +64,15 @@ namespace Mkw100.Window
         Border GameRow()
         {
             if (Shell.GameFound && Shell.GameRight)
-                return Ui.Row(Mark.Ok, "Mario Kart Wii, European version", Shell.Choice.WiiCompiledChosen ? "In " + Shell.Choice.WiiCompiled : "Found through your WiiCompiled");
+                return Ui.Row(Mark.Ok, "Mario Kart Wii, European version", Shell.State.OwnGame ? "Unpacked from your own game file"
+                    : Shell.Choice.WiiCompiledChosen ? "In " + Shell.Choice.WiiCompiled : "Found through your WiiCompiled");
             Button choose = Ui.Button("Button", "Choose folder", delegate { Shell.Go("main", Shell.ChooseWiiCompiled); }, "Choose the WiiCompiled folder");
-            if (Shell.GameFound) return Ui.Row(Mark.Todo, "Mario Kart Wii, European version", Shell.State.DiscProblem ?? "MKW100 needs the European disc (PAL, RMCP01).", choose);
+            if (Shell.GameFound)
+            {
+                choose.Style = Ui.Style("LineButton");
+                return Ui.Row(Mark.Todo, "Mario Kart Wii, European version", Shell.State.DiscProblem ?? "MKW100 needs the European disc (PAL, RMCP01).", choose,
+                    Ui.Button("Button", "Choose your European game file", delegate { Shell.Go("main", Shell.ChooseGame); }));
+            }
             // Then another WiiCompiled is no help, and nothing else on this page leads to a newer MKW100.
             if ((Shell.State.WiiCompiledProblem ?? "").Contains("newer than this MKW100"))
                 return Ui.Row(Mark.Todo, "WiiCompiled with your own Mario Kart Wii disc", Shell.State.WiiCompiledProblem, choose,

@@ -65,7 +65,7 @@ namespace Mkw100.Window
             }
             what.Children.Clear();
             what.Children.Add(Ui.Row(Mark.None, failure.Title, failure.Hint));
-            string foot = failure.Action + "|" + failure.GameOk + "|" + installed + "|" + (Shell.CanGoBack ?? "") + "|" + string.Join(" ", Shell.UpdateRest);
+            string foot = failure.Id + "|" + failure.Action + "|" + failure.GameOk + "|" + installed + "|" + (Shell.CanGoBack ?? "") + "|" + string.Join(" ", Shell.UpdateRest);
             if (foot != shownFoot) { shownFoot = foot; BuildFoot(failure); }
             Ui.Write(copied, Shell.ReportNote);
             copied.Visibility = string.IsNullOrEmpty(Shell.ReportNote) ? Visibility.Collapsed : Visibility.Visible;
@@ -83,6 +83,8 @@ namespace Mkw100.Window
             if (back) main = Ui.Button("MiddleButton", "Back", Shell.LeaveTrouble);
             if (failure.Action == "get_wiicompiled")
                 other = Ui.Button("Button", "Choose folder", delegate { Shell.Go("main", Shell.ChooseWiiCompiledAndRetry); }, "Choose the WiiCompiled folder");
+            if (failure.Id == "wrong-disc" && failure.Action == "choose_game")
+                other = Ui.Button("Button", "Other WiiCompiled", delegate { Shell.Go("main", Shell.ChooseWiiCompiledAndRetry); }, "Choose another WiiCompiled folder");
             if (failure.Action == "choose_mod" && Shell.UpdateRest.Count > 0)
                 other = Ui.Button("Button", "Update without it", delegate { Shell.Go("main", () => Shell.Update(Shell.UpdateRest)); });
             Main = main;
@@ -105,6 +107,7 @@ namespace Mkw100.Window
                 case "free_space": return Help("Try again", Shell.Retry);
                 case "choose_wiicompiled": return Help("Choose WiiCompiled folder", Shell.ChooseWiiCompiledAndRetry);
                 case "get_wiicompiled": return Help("Get WiiCompiled", () => Shell.OpenWebsite(Places.WiiCompiled));
+                case "choose_game": return Help("Choose your European game file", Shell.ChooseGameAndRetry);
                 case "install_tools": return Help("Install what is missing", Shell.InstallToolsAndRetry, "accepts the licences");
                 case "choose_mod": return Help("Choose another folder", Shell.ChooseModAndRetry);
                 case "update": return Help("Update MKW100", () => Shell.Update(null));

@@ -2,7 +2,9 @@
 
 These steps are for a Windows PC that already has **WiiCompiled** (the Mario Kart Wii PC port) but nothing from MKW100 yet. MKW100 is built on your own PC from your own game files. Nothing here is downloaded as a finished game.
 
-You don't have WiiCompiled yet? Get it from [its release page](https://github.com/patchzyy/Wiicompiled/releases) and install it with its full build kit and your own PAL disc. If you have it from Wheel Wizard, the build kit may be missing; step 1 shows what has to be there.
+You don't have WiiCompiled yet? It is installed with [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard/releases/latest): choose your own PAL (European) game file in its **Settings**, turn on **WiiCompiled (beta)** there, and press install on its home page. The program on WiiCompiled's own release page does nothing when you double-click it.
+
+You installed WiiCompiled with an American or Japanese game? MKW100 only works with the European one: [how to change it](#your-wiicompiled-has-the-american-or-japanese-game).
 
 On a Mac, go to [Installing on a Mac](#installing-on-a-mac).
 
@@ -24,9 +26,26 @@ Open the folder where WiiCompiled is installed, for example `D:\Games\WiiCompile
 | `BuildWorkspace\Dependencies` | libraries the build needs |
 | `GameAssets\DATA` | the game data from your disc |
 
-Use a current WiiCompiled: 0.9 or newer. Older ones (0.2.x) do not fit, and the installer says so before it builds. If one of the things in the table is missing, run the [WiiCompiled installer](https://github.com/patchzyy/Wiicompiled/releases) again with its full build kit and let it finish. A copy that only has the game's `.exe` is not enough. Your disc must be the **PAL** version (game ID RMCP01).
+Use a current WiiCompiled: 0.9 or newer. Older ones (0.2.x) do not fit, and the installer says so before it builds. If one of the things in the table is missing, uninstall WiiCompiled in the Settings of Wheel Wizard, install it again there and let it finish. A copy that only has the game's `.exe` is not enough. Your disc must be the **PAL** version (game ID RMCP01).
 
 Remember where that folder is. MKW100 finds it by itself when it is in the usual place, and asks for it otherwise.
+
+### Your WiiCompiled has the American or Japanese game
+
+MKW100 only works with the European one. If you also have your European disc as a file, the MKW100 window unpacks it itself, and your WiiCompiled stays as it is:
+
+1. Open the MKW100 window. Beside "Mario Kart Wii, European version" press **Choose your European game file**. The button is also there when an installation, an update or a repair stops because of the wrong disc.
+2. Choose the file. Its name ends in .iso, .wbfs, .rvz, .wia, .ciso, .gcm or .gcz. MKW100 looks at it first and says so if it is another version.
+3. Wait a minute or two, then press **Install**. The unpacked game takes 2.5 GB in the folder `game-files` of MKW100. It is only on your PC.
+
+**No such button?** Then your MKW100 is older than 1.3.3. Close its window, double-click **Update-MKW100.cmd** in the MKW100 folder and answer `y`. It gets the new version first. When it then asks for your WiiCompiled folder, or stops because of your disc, close the black window and double-click **MKW100.cmd**: now the button is there.
+
+You want WiiCompiled itself to have the European game as well, or you install [without the window](#without-the-window)? Then WiiCompiled has to be installed once more with it:
+
+1. Open Wheel Wizard, **Settings**, and there the page **Wheel Wizard**. Under "Mario Kart Wii Game File" choose your European (PAL) file.
+2. On the page **WiiCompiled** of the same settings press **Uninstall**. This also deletes the saves and Miis you made in WiiCompiled itself. Those of Dolphin stay.
+3. Go back to Wheel Wizard's first page, install WiiCompiled again and let it finish.
+4. Open MKW100 again. It finds the new one by itself.
 
 ## Step 2: Get MKW100
 
@@ -50,18 +69,21 @@ The window shows what your PC has and what is missing:
 
 MKW100 is built on your own PC, so this takes a while. If something stops it, the window says why and has a button for what to do.
 
+After the first installation the window asks whether you want a shortcut to MKW100 on your desktop. You can also make one later: **Help**, **Shortcut on the desktop**.
+
 Your WiiCompiled folder is only read from; nothing in it is changed, and your normal WiiCompiled saves are left alone.
 
 Does no window open? Look in **Windows Security**, App & browser control. If **Smart App Control** is on there, Windows blocks programs that are built on your own PC, and MKW100 is one: it can't run on this PC while that is on. Otherwise take the other way: [Without the window](#without-the-window).
 
 ## Step 4: Play
 
-Press **Play** in the window. Next time, double-click **MKW100.cmd** in your MKW100 folder.
+Press **Play** in the window. Next time, double-click the shortcut on your desktop, or **MKW100.cmd** in your MKW100 folder.
 
 - The first start takes longer, once: a black screen says "Compiling shaders, please hold on" and counts down. Just wait, the game opens by itself after three minutes at most.
 - On the first launch, create a new licence in the game's menus.
 - Set the number of racers in **F10**, Race, or in the **Racers** row of the VS rules page.
 - Press **F10** in the game for MKW100's settings (racers, teams, items, elimination, chaos, picture, sound, controls and more). They are saved in `play\UserData\Config.toml`.
+- Your own tracks, textures and music go into the folder `play\MyStuff`, with the names of the game's files. **My Stuff** under **Help** opens it. Retro Rewind, Item Fever and the others have a `MyStuff` in their own folders ([more about it](README.md#my-stuff-replacement-files)).
 - Online play is still being tested: in the main menu press **F10**, Online, to open a room or join a friend's. Everybody needs the same version. [How it works](docs/mkw100/netplay-tester.md), also between Windows and a Mac.
 - Big races are heavy. Start with about 100 racers and go up while "Game speed" at the bottom right stays near 100%.
 
@@ -156,13 +178,22 @@ Installed. Run Play-MKW100.cmd. Settings and saves are kept on updates.
 
 ## Your own Mii
 
-Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-Mii.cmd**. Pick your Mii and click **Use this Mii**. It lists the Miis Dolphin has on this PC, and opens Wii Mii files (`.mii`, `.miigx`, `.mae`, `.rsd`, `RFL_DB.dat`). Then choose it in the game: licence settings, Change Mii. Dolphin's and WheelWizard's files are only read. Miis from a 3DS, Wii U or Switch don't work.
+Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-Mii.cmd**. Pick your Mii and click **Use this Mii**. Then choose it in the game: licence settings, Change Mii.
+
+The list has the Miis of Dolphin and WheelWizard on this PC. **Open Mii files** adds Wii Mii files (`.mii`, `.miigx`, `.mae`, `.rsd`, `RFL_DB.dat`), and **Open a folder** all Mii files of a folder. For a portable Dolphin choose the folder that `Dolphin.exe` is in. You made a new Mii while the list was open? Press **Read again**. Miis that the game can't use are named below the list, each with the reason. Two Miis with the same ID are one for the game: the one copied last replaces the other.
+
+**Copy all of them** takes the whole list at once:
+
+- **For the computer racers**: into `UserData\Miis` of the normal game, up to 2,000. Then press F10 in the game: Racers, Computer racers as Miis.
+- **For me, into the game**: to the Miis you can choose from in the licence settings. The game has room for 100. Close the game first.
+
+It says how many were copied, how many were there already and how many did not fit. Dolphin's and WheelWizard's files are only read, and the game's list as it was before stays beside the new one as `RFL_DB.dat.bak`. Miis from a 3DS, Wii U or Switch don't work.
 
 ## If something goes wrong
 
 **In the MKW100 window:** it says what happened and has a button for what to do. If it happens again, press **Copy report**, then **Write to us** (or open [a new report](https://github.com/vinichenzo279-wq/mkw100/issues/new/choose)), and paste it there. It has the version, the reason and the end of the log, but not your user name.
 
-**When the game closes with an error:** its window says what happened and what helps, and the MKW100 window shows it as well. **Repair** there, or under **Versions**, checks your game files and installs the same version again, for files that are gone or damaged. Your saves and settings stay. If the game can't read its settings file, the **Repair** button beside that message puts the file aside as `Config.damaged.toml` and makes a new one.
+**When the game closes with an error:** its window says what happened and what helps. If it asks **Copy the report now?**, press Yes: the MKW100 window opens with the report already copied, and you only paste it (Ctrl+V) into [a new report](https://github.com/vinichenzo279-wq/mkw100/issues/new/choose). The MKW100 window also shows later what happened. **Repair** there, or under **Versions**, checks your game files and installs the same version again, for files that are gone or damaged. Your saves and settings stay. If the game can't read its settings file, the **Repair** button beside that message puts the file aside as `Config.damaged.toml` and makes a new one.
 
 **With the .cmd files:** the black window shows an error and stops. The common ones:
 
@@ -170,8 +201,8 @@ Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-M
 |---|---|
 | `Missing game data: ...GameAssets\DATA` or `There is no folder ...` | The path you typed is not the WiiCompiled folder. Check step 1 and run again. |
 | `WiiCompiled is not in the folder ... any more` | You moved WiiCompiled. Give its new folder; your settings and saves stay. |
-| `Missing user-owned main.dol` / `StaticR.rel` / `original cached dependencies` | Your WiiCompiled install has no build kit. Rerun the WiiCompiled installer with it (step 1). |
-| `The game files are not the ones needed` or `The game in this WiiCompiled folder is ...` | The message says what was found: another region, another revision, or a changed or damaged file. MKW100 only works with an unmodified European (PAL) disc, `RMCP01`, although WiiCompiled itself also accepts the American and Japanese ones. Run the WiiCompiled installer again with a PAL disc image, then this one. |
+| `Missing user-owned main.dol` / `StaticR.rel` / `original cached dependencies` | Your WiiCompiled is not complete. Uninstall it in the Settings of Wheel Wizard and install it again there (step 1). |
+| `The game files are not the ones needed` or `The game in this WiiCompiled folder is ...` | The message says what was found: another region, another revision, or a changed or damaged file. MKW100 only works with an unmodified European (PAL) disc, `RMCP01`, although WiiCompiled itself also accepts the American and Japanese ones. Here is [how to change to your European game](#your-wiicompiled-has-the-american-or-japanese-game). |
 | `dotnet.exe not on PATH`, `no SDK installed` or `The .NET SDK on this PC is too old` | Install the .NET SDK as in [Without the window](#without-the-window), then open a **new** window and rerun. |
 | `Python is needed` | Only for Item Fever's items in Retro Rewind, Gecko codes and 8P Splitscreen: install Python from python.org with "Add python.exe to PATH" ticked, then open a **new** window and rerun. |
 | `git.exe is needed` | Install Git ([how](#get-mkw100-with-powershell)), then open a new window and rerun. |
@@ -179,12 +210,27 @@ Press **My Mii** in the window and then **Choose a Mii**, or double-click **My-M
 | `error NU1100: Unable to resolve 'YamlDotNet'` (or `Tomlyn`) | The .NET SDK could not download its packages. Check that you are online, update to the latest `mkw100` (it brings its own package source), then rerun. |
 | `Your WiiCompiled is newer than this MKW100 knows` | Double-click **Update-MKW100.cmd**. If there is no newer MKW100 yet, one will follow. |
 | `MKW100 needs ... GB of free space` | Make room on that drive and run it again. |
-| `Your WiiCompiled install does not fit this MKW100` | Your WiiCompiled is too old. Get the newest one with its full build kit (step 1), then run this installer again. |
-| `The processor of this PC is too old` | MKW100 can't run on this PC. |
+| `Your WiiCompiled install does not fit this MKW100` | Your WiiCompiled is too old. Update it in Wheel Wizard (step 1), then run this installer again. |
+| `The processor of this PC can't run MKW100` | It has no AVX2, which MKW100 needs. Intel Core processors have it since 2013 and AMD processors since 2015, but many newer Pentium and Celeron models do not. |
 | `Close ...WiiCompiled.exe, then rerun the installer` | The game is still open. Close it and run the installer again. |
 | `Build failed` | Something went wrong while building. The reason is in `build_failure.txt` in the folder `mkw100\build-logs\`: attach it, and `build_steps.txt` from the same folder, to [a report to us](https://github.com/vinichenzo279-wq/mkw100/issues/new/choose). |
 
-If you want to start over, delete the `install-options.json` file in the `mkw100` folder. The installer then asks for your WiiCompiled folder again.
+If only the folder of WiiCompiled is wrong, delete the `install-options.json` file in the `mkw100` folder. The installer then asks for it again.
+
+## Starting over, or removing MKW100
+
+MKW100 is only its own folder. There is nothing to uninstall in Windows, and your WiiCompiled stays as it is.
+
+**First try the small things:** **Repair** under **Versions** installs the same version again and keeps saves and settings. If the settings are mixed up, close the game, rename `play\UserData\Config.toml` and press **Repair** then: it makes a new one with the normal settings.
+
+**A completely new installation:**
+
+1. Close the game and the MKW100 window, and rename the folder `mkw100` to `mkw100-old`.
+2. Start **MKW100-Setup.exe** ([step 2](#step-2-get-mkw100)) and choose a new folder.
+3. To keep your licence and records, copy the folder `NAND` from `mkw100-old\play\UserData` into the new `play\UserData` before you play. Your videos are in `mkw100-old\play\UserData\Recordings`, and your own tracks and textures in `mkw100-old\play\MyStuff`.
+4. When everything works, delete `mkw100-old`. A shortcut on your desktop that belongs to the old folder goes too: the new installation offers a new one.
+
+**To remove MKW100,** keep what you want from `play\UserData` and `play\MyStuff`, and delete the shortcut on your desktop and the `mkw100` folder. Delete the folder in Explorer (right click, Delete), not with a command: the folder `Dependencies` in it is a link into WiiCompiled, and some commands would empty what it leads to.
 
 Retro Rewind and Item Fever versions are described in `README.md`.
 
@@ -213,7 +259,7 @@ curl -fsSL "https://github.com/encounter/nod/releases/download/v2.0.0-alpha.12/n
 chmod +x nodtool
 ```
 
-**4. Build.** Put the path of your disc image after `--game`:
+**4. Build.** Put the path of your disc image after `--game`. It may also be a .wbfs file:
 
 ```bash
 Launcher/local-build-macos.command --output-dir build-macos/Products --game /path/to/RMCP01.iso --nodtool ./nodtool

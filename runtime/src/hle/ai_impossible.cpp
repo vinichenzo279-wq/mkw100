@@ -12,12 +12,13 @@
 //
 // With the setting on and the race on Hard, after the game's Load the first speed float gets
 // kSpeedStep added and every non-zero chance becomes 100 (zero stays zero: those actions are off
-// for Hard too). Measured, headless all-CPU 12-racer VS race (oracle seed): +10 1:27.464, +40 1:09.099,
+// for Hard too). How they drive that speed, without the game's places, is in ai_pace.cpp. Measured, headless all-CPU 12-racer VS race (oracle seed): +10 1:27.464, +40 1:09.099,
 // +80 1:05.896 (Very Hard is +40, Impossible +80; above +40 single runs vary, +60 gave 1:11.837),
 // against 1:38.440 on Hard, race over at frame 5,530 against 6,255.
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
+#include "ai_pace.h"
 #include "hle/cc200.h"
 #include "local_vs.h"
 #include "memory.h"
@@ -33,25 +34,33 @@ constexpr uint32_t kImpossibleRacedata = 0x809BD728;  // RaceConfig::spInstance
 constexpr uint32_t kImpossibleCpuMode = 0x20 + 0xB48 + 0x14;  // races scenario settings cpuMode
 constexpr uint32_t kImpossibleHard = 2;
 constexpr uint32_t kImpossibleGameMode = 0x20 + 0xB48 + 0x8;  // races scenario settings gameMode (0 GP)
-// Hard - Normal is 3 to 10 across the tables. Very Hard and Impossible add LocalVs::CpuSpeedBoost
-// (F10, [local_vs] very_hard_boost / impossible_boost, 40 and 80 by default); MKW100_TEST_CPU_STEP
-// overrides Impossible's for tuning.
+// Hard - Normal is 3 to 10 across the tables. Very Hard adds LocalVs::VeryHardBoost (F10, [local_vs] very_hard_boost, 40 by default),
+// Impossible always AIPace::kImpossibleSpeed; MKW100_TEST_CPU_STEP overrides that for tuning.
 constexpr uint32_t kImpossibleActionBytes = 12 * 8;
 
+int ImpossibleTier(uint32_t racedata) {
+    if (racedata == 0 || Memory::Read32(racedata + kImpossibleCpuMode) != kImpossibleHard) return 0;
+    // A 200cc Grand Prix (the GP class page's Mirror button, Hard CPUs) is Very Hard, unless the player chose Hard in F10.
+    return std::max(LocalVs::CpuTier(), !LocalVs::CpuDifficultyChosen() && Cc200::Active() && Memory::Read32(racedata + kImpossibleGameMode) == 0 ? 1 : 0);
+}
+
 } // namespace
+
+int AIPace::Tier() {
+    const uint32_t racedata = Memory::Read32(kImpossibleRacedata);
+    return racedata == 0 || Memory::Read32(racedata + kImpossibleGameMode) > 1 ? 0 : ImpossibleTier(racedata);  // Grand Prix and VS
+}
 
 extern "C" void AIParams_Load_8073aca8(CpuContext* ctx) {
     const uint32_t params = ctx->gpr[3];
     MKW_GUEST_NEXT(8073ACA8)(ctx);
-    const uint32_t racedata = Memory::Read32(kImpossibleRacedata);
-    if (params == 0 || racedata == 0 || Memory::Read32(racedata + kImpossibleCpuMode) != kImpossibleHard) return;
-    // A 200cc Grand Prix (the GP class page's Mirror button, Hard CPUs) is Very Hard at least.
-    const bool gp200 = Cc200::Active() && Memory::Read32(racedata + kImpossibleGameMode) == 0;
-    const int tier = std::max(LocalVs::CpuTier(), gp200 ? 1 : 0);
-    if (tier == 0) return;
+    AIPace::NewRace();
+    const int tier = ImpossibleTier(Memory::Read32(kImpossibleRacedata));
+    if (params == 0 || tier == 0) return;
     static const char* const tuned = std::getenv("MKW100_TEST_CPU_STEP");
-    const float step = tier >= 2 && tuned ? float(std::atof(tuned)) : float(LocalVs::CpuSpeedBoost(tier));
-    RT_LOGF("ai", "CPU tier %d (%s), speed +%.0f\n", tier, gp200 && LocalVs::CpuTier() < 1 ? "200cc Grand Prix" : "CPU row", step);
+    const float step = tier < 2 ? float(LocalVs::VeryHardBoost()) : tuned ? float(std::atof(tuned)) : AIPace::kImpossibleSpeed;
+    RT_LOGF("ai", "CPU tier %d (%s), speed +%.0f, catch-up +%.0f\n", tier, LocalVs::CpuTier() < tier ? "200cc Grand Prix" : "CPU row", step,
+            tier >= 2 ? AIPace::kImpossibleCatchUp : 0.0f);
     const uint32_t speed = Memory::Read32(params + 0x4);
     if (speed != 0) Memory::WriteFloat32(speed, Memory::ReadFloat32(speed) + step);
     const uint32_t actions = Memory::Read32(params + 0x8);

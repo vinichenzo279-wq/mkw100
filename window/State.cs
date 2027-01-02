@@ -85,7 +85,7 @@ namespace Mkw100.Window
     sealed class AppState
     {
         public string Version, WiiCompiled, WiiCompiledProblem, DiscProblem, DotNetVersion;
-        public bool IsGit, WiiCompiledFound, DiscOk, GitOk, DotNetOk, PythonOk, DiskOk, CpuOk, SmartAppControl, GameRunning;
+        public bool IsGit, WiiCompiledFound, DiscOk, OwnGame, GitOk, DotNetOk, PythonOk, DiskOk, CpuOk, SmartAppControl, GameRunning;
         public double? FreeGb, NeedGb;
         public int SavedRaces, InstallMinutes;
         public List<Edition> Editions = new List<Edition>();
@@ -103,7 +103,7 @@ namespace Mkw100.Window
             {
                 Version = Json.Text(from, "version"), IsGit = Json.Flag(from, "is_git", false),
                 WiiCompiledFound = Json.Flag(wii, "found", false), WiiCompiled = Json.Text(wii, "path"), WiiCompiledProblem = Json.Text(wii, "problem"),
-                DiscOk = Json.Flag(disc, "ok", false), DiscProblem = Json.Text(disc, "problem"),
+                DiscOk = Json.Flag(disc, "ok", false), DiscProblem = Json.Text(disc, "problem"), OwnGame = Json.Flag(disc, "own", false),
                 GitOk = Json.Flag(Json.Part(tools, "git"), "ok", false), PythonOk = Json.Flag(Json.Part(tools, "python"), "ok", false),
                 DotNetOk = Json.Flag(Json.Part(tools, "dotnet"), "ok", false), DotNetVersion = Json.Text(Json.Part(tools, "dotnet"), "version"),
                 FreeGb = Json.Number(disk, "free_gb"), NeedGb = Json.Number(disk, "need_gb"), DiskOk = Json.Flag(disk, "ok", true),
@@ -162,14 +162,14 @@ namespace Mkw100.Window
 
     sealed class FolderCheck
     {
-        public bool Ok, Known;
+        public bool Ok, Known, WrongDisc;       // WrongDisc: a good WiiCompiled, but with another version of the game
         public string Folder, Version, Problem;
 
         public static FolderCheck From(Dictionary<string, object> from, string folder)
         {
             return new FolderCheck
             {
-                Ok = Json.Flag(from, "ok", false), Known = Json.Flag(from, "known", true),
+                Ok = Json.Flag(from, "ok", false), Known = Json.Flag(from, "known", true), WrongDisc = Json.Flag(from, "wrong_disc", false),
                 Folder = Json.Text(from, "folder") ?? folder, Version = Json.Text(from, "version"), Problem = Json.Text(from, "problem")
             };
         }

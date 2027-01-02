@@ -17,6 +17,12 @@
 // straight at it (play-test 21.12.2026): Init runs again with its own arguments (r4, f1, recorded
 // below) whenever +8 changes. Up to 12 racers, and on the block grid up to 255, nothing changes.
 //
+// The game reads +8 once more, for a player's kart only: at the finish the computer drives it on, and 0x80732C70 calls Init again
+// (through 0x8072A2F0 and 0x8073BAEC; a computer racer keeps its point there, 0x8073BB40). That is why +8 is 0, the line, in the original.
+// With the grid slot's point still in it the kart that had just crossed the line was sent back to where it had started, straight across
+// whatever was between, and stood at the first wall (the user, 02.01.2027, with 2,500 racers on many tracks). Now +8 is 0 again by then, or the
+// point ahead of the kart if the race was ended for it somewhere else on the lap.
+//
 // Until 30.12.2026 this was for races past 255 racers only. The road grid of a smaller field reaches round bends too: of 255
 // racers on Wario's Gold Mine 58 drove or were pushed off the road at the start, 27 with this. With karts that pass through
 // each other (MKW100_TEST_FAR_PAIRS=1), so that nobody is pushed, it was 41 and 0 (racers-1024.md, "Smaller fields").
@@ -62,7 +68,8 @@ struct InitArgs { uint32_t r4; double f1; };
 std::unordered_map<uint32_t, InitArgs> g_initArgs;  // tracker -> ENPTController::Init arguments
 uint32_t g_setFor = 0;                              // Raceinfo the points were last set for
 bool g_logged = false;
-MKW_SAVE_STATE(g_trackers, g_watched, g_initArgs, g_setFor, g_logged);
+bool g_slotPoints = false;                          // this race's trackers have the points of the grid slots in +8
+MKW_SAVE_STATE(g_trackers, g_watched, g_initArgs, g_setFor, g_logged, g_slotPoints);
 
 // MKW100_TEST_NO_START_ROUTE (tests): leave the game's start points alone.
 bool Off() {
@@ -157,9 +164,22 @@ uint32_t PointAhead(const Route& route, float x, float y, float z) {
     return ax * kx + az * kz > 0 ? n : nearest;
 }
 
-Route g_route;
+Route g_route;  // written before GO only: AtTheFinish reads it while the karts drive
 std::vector<uint16_t> g_chosen;  // per racer: the point, +0x100 with its lane's offset, +0x200 with a goal of its own; 0xFFFF not chosen yet
 MKW_SAVE_STATE(g_route, g_chosen);
+
+// A player's race is over and the computer drives on from +8. Reads this kart and g_route only.
+void AtTheFinish(uint32_t tracker) {
+    static const bool off = [] { const char* t = std::getenv("MKW100_TEST_DRIVE_ON"); return t && t[0] == '0'; }();  // to compare
+    const uint32_t racer = Memory::Read32(tracker + 0x30), info = Memory::Read32(0x809BD730), players = Ram(info) ? Memory::Read32(info + 0xC) : 0;
+    const uint32_t player = Ram(players) && racer < g_chosen.size() ? Memory::Read32(players + 4 * racer) : 0;
+    if (off || !Ram(player)) return;
+    const bool ended = (Memory::Read32(player + 0x38) & 0x40) != 0;  // for it, without the line (RaceinfoPlayer::EndRace)
+    float x = 0, y = 0, z = 0;
+    const uint32_t before = Memory::Read8(tracker + kTrackerPoint), point = ended && KartPosition(racer, x, y, z) ? PointAhead(g_route, x, y, z) : 0;
+    Memory::Write8(tracker + kTrackerPoint, uint8_t(point));
+    if (before != point) RT_LOGF("start-route", "racer %u's race is over: on from route point %u, not %u\n", racer, point, before);
+}
 
 } // namespace start_route
 
@@ -172,12 +192,18 @@ extern "C" void StartRoute_SetStart_8073c5f8(CpuContext* ctx) {
     // A new race sets its trackers up: nothing chosen for the last one counts any more. One left before GO never came to
     // stage 2, and the next one's Raceinfo can be at the same address.
     start_route::g_setFor = 0;
+    start_route::g_slotPoints = false;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8073C5F8, StartRoute_SetStart_8073c5f8, "StartRoute_SetStart_8073c5f8");
 
 // AI::ENPTController::Init(tracker r3, u8 r4, float f1).
 extern "C" void StartRoute_Init_8073c644(CpuContext* ctx) {
-    if (!start_route::Off()) start_route::g_initArgs[ctx->gpr[3]] = {ctx->gpr[4], ctx->fpr[1].d};
+    namespace sr = start_route;
+    const uint32_t tracker = ctx->gpr[3];
+    if (!sr::Off()) {
+        if (!sr::g_trackers.empty()) sr::g_initArgs[tracker] = {ctx->gpr[4], ctx->fpr[1].d};
+        else if (sr::g_slotPoints && sr::Ram(tracker)) sr::AtTheFinish(tracker);
+    }
     MKW_GUEST_NEXT(8073C644)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8073C644, StartRoute_Init_8073c644, "StartRoute_Init_8073c644");
@@ -207,6 +233,7 @@ void RaceFrame(CpuContext* ctx, uint32_t raceinfo) {
         if (!sr::LoadRoute(sr::g_route)) return;
         sr::g_chosen.assign(racers, 0xFFFF);
         sr::g_setFor = raceinfo;
+        sr::g_slotPoints = true;
         RT_LOGF("start-route", "%zu route trackers, %zu route points\n", sr::g_trackers.size(),
                 sr::g_route.x.size());
     }

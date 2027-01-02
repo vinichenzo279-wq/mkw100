@@ -7,6 +7,7 @@
 #include "fall_trace.h"
 #include "guest_abi/access_trace.h"
 #include "guest_function_imports.h"
+#include "hle/bullet_bill.h"
 #include "kart_workers.h"
 #include "memory.h"
 #include "start_grid.h"
@@ -14,10 +15,13 @@
 #include "runtime_log.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <mutex>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -83,7 +87,13 @@ extern "C" void KartGate_EffectsHit_806a65ec(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x806A65EC, KartGate_EffectsHit_806a65ec, "KartGate_EffectsHit_806a65ec");
 
+// A kart that a POW Block hit calls this in every step until its timer is over (0x805810A8). In a race with many items a few hundred do at
+// once, nearly all of them out of sight.
 extern "C" void KartGate_EffectsMegaA_806aa1c8(CpuContext* ctx) {
+    if (EffectsOrder_Hidden(ctx->gpr[3])) {
+        Memory::Write8(ctx->gpr[3] + 0x68, 1);  // the first thing in there
+        return;
+    }
     KartWorkers::WaitForEarlier();
     MKW_GUEST_NEXT(806AA1C8)(ctx);
 }
@@ -196,8 +206,17 @@ extern "C" void KartGate_SoundBush_8070b09c(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8070B09C, KartGate_SoundBush_8070b09c, "KartGate_SoundBush_8070b09c");
 
+// (own sound actor, the other kart's): two karts touch, in every frame that they do. It seldom gets as far as a sound: once in 120 frames
+// a kart, and then only every second time. Until then it only reads the two karts and counts in its own actor, so it waits for
+// nobody: karts that touch run in the game's order anyway.
+static bool KartGate_HornSounds(uint32_t own, uint32_t other) {
+    if (Memory::Read32(Memory::Read32(Memory::Read32(Memory::Read32(own + 0xDC)) + 4) + 8) & 0x11) return false;
+    const uint32_t kind = Memory::Read32(own + 0xE4);
+    if (kind < 2 && kind == Memory::Read32(other + 0xE4)) return false;
+    return int8_t(Memory::Read8(own + 0xD3)) >= 120 && uint8_t(Memory::Read8(own + 0xD4) + 1) != 2;
+}
 extern "C" void KartGate_SoundHorn_807091ac(CpuContext* ctx) {
-    KartWorkers::WaitForEarlier();
+    if (KartWorkers::CurrentThread() < 0 || KartGate_HornSounds(ctx->gpr[3], ctx->gpr[4])) KartWorkers::WaitForEarlier();
     MKW_GUEST_NEXT(807091AC)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807091AC, KartGate_SoundHorn_807091ac, "KartGate_SoundHorn_807091ac");
@@ -304,6 +323,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8059D97C, KartGate_KillerSetup_8059d97c, "KartGate_
 
 extern "C" void KartGate_KillerCancel_8059c118(CpuContext* ctx) {
     KartWorkers::WaitForEarlier();
+    BulletBill::Ends(ctx->gpr[3]);
     MKW_GUEST_NEXT(8059C118)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8059C118, KartGate_KillerCancel_8059c118, "KartGate_KillerCancel_8059c118");
@@ -338,15 +358,201 @@ extern "C" void KartGate_ItemSlotReset_80798848(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80798848, KartGate_ItemSlotReset_80798848, "KartGate_ItemSlotReset_80798848");
 
+// A battle's rules for a racer who was hit by an item or by a kart, fell, or came back: they count points, also the other racer's, and move
+// balloons.
+extern "C" void KartGate_BattleItemHit_80538770(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538770)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538770, KartGate_BattleItemHit_80538770, "KartGate_BattleItemHit_80538770");
+
+extern "C" void KartGate_BattleKartHit_80538994(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538994)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538994, KartGate_BattleKartHit_80538994, "KartGate_BattleKartHit_80538994");
+
+extern "C" void KartGate_BattleFall_80538bc0(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538BC0)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538BC0, KartGate_BattleFall_80538bc0, "KartGate_BattleFall_80538bc0");
+
+extern "C" void KartGate_BattleBack_80538e00(CpuContext* ctx) {
+    KartWorkers::WaitForEarlier();
+    MKW_GUEST_NEXT(80538E00)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80538E00, KartGate_BattleBack_80538e00, "KartGate_BattleBack_80538e00");
+// Karts at an item. In the game's order each finds the item as the karts before left it. But most of these karts do not touch it: what
+// decides is the box an item has in the entity index, and a ticking Bob-omb's is as large as its blast will be. In a race with many
+// Bob-ombs a hundred karts round each one waited for each other. What a kart does to an item that lies, flies or rolls on its own:
+//  - flags of a hit or a pick-up, and it is gone. A kart that missed it misses it then as well. So one that misses goes on, and one that
+//    hits waits for all karts before it and looks again.
+//  - a Bob-omb or a blue shell that a kart drives into also sinks by its own height (0x807A5F6C, 0x807AE414; 92 units at most in five
+//    races): a miss can become a hit. Whoever is not far from one waits before looking at all.
+//  - a Bob-omb that went off before the loop stays as it is. It hits every kart inside the blast again in each step, but nearly all of
+//    them spin already: then the hit does nothing to the kart, which goes on at once, and the bomb only notes speed, direction and
+//    number of the kart that hit it last, in the game's order the one with the highest number.
+// An item that somebody holds can come off while another kart looks, and a kart that was just hit is safe from held ones only: there
+// the order stays. An item's owner waits for the karts at it that come before, as the owner of a hit is told (EntityManager_KartPairs).
+namespace {
+constexpr uint32_t kObjKind = 0x4, kObjPlace = 0x44, kObjState = 0x78, kObjMore = 0x7C, kObjSink = 0xB4, kObjRadius = 0xB8, kBombState = 0x1A8, kBomb = 9, kBlueShell = 5;
+// Bombs that went off before the loop: the last kart that hit it in this one, written with g_burstTurn only. kBombGone: an earlier kart
+// took it out of the race since. That happens when a hit kart drops a Bob-omb and the race has no room for one more: the game ends the
+// oldest and hands the same object out again, as a fresh bomb (0x80795E04).
+constexpr uint32_t kBombGone = 0xFFFFFFFF;
+std::unordered_map<uint32_t, std::atomic<uint32_t>> g_burstBombs;
+KartWorkers::Turn g_burstTurn;
+
+// The running kart's look at all items (0x80799CAC). The game goes on with the first kListed of the items it hit.
+constexpr uint32_t kListed = 15;
+struct ItemLook { uint32_t skipped = 0; bool hit = false; };  // blasts that did nothing, all before the first other hit
+thread_local ItemLook t_look;
+
+// Item::Obj::OnPlayerCollision (0x807A3790) only notes the kart then.
+bool BombBurst(uint32_t item) {
+    constexpr uint32_t kKinds = 0x809C2F48, kKindBytes = 0x74;  // +0x58 to +0x5A: what a kart does to this kind
+    if (Memory::Read32(item + kObjKind) != kBomb || Memory::Read16(item + kBombState) != 2) return false;
+    const uint32_t state = Memory::Read32(item + kObjState), more = Memory::Read32(item + kObjMore), kind = kKinds + kBomb * kKindBytes;
+    // hit or going off (0xC0), nobody holds it (1), its speed is not added up (8), nothing is sent to others (0x20)
+    return (state & 0xC0) != 0 && (state & 9) == 0 && (more & 0x20) == 0 && Memory::Read8(kind + 0x58) != 0 && Memory::Read8(kind + 0x59) != 0 &&
+           Memory::Read8(kind + 0x5A) != 0;
+}
+
+// Whether the blast of such a bomb changes nothing at this kart: what Kart::Damage::SetDamage (0x805675DC) turns down. Not for a mega
+// kart, a star or a Bullet Bill: those take another way through the game's code.
+bool BlastDoesNothing(uint32_t item, uint32_t kart) {
+    if (Chaos::Value(Chaos::kRandomHits) != 0 || Chaos::Value(Chaos::kKnockoutHit) != 0) return false;
+    constexpr uint32_t kRacedata = 0x809BD728, kMode = 0xB70, kHits = 0x808B4C58, kHitBytes = 12;  // hits by kind: +8 how strong
+    const uint32_t pointers = Memory::Read32(kart), state = Memory::Read32(pointers + 4), damage = Memory::Read32(pointers + 0x2C);
+    const uint32_t f4 = Memory::Read32(state + 4), f8 = Memory::Read32(state + 8), fc = Memory::Read32(state + 0xC);
+    if ((Memory::Read32(state + 0x14) & 8) != 0 || (f8 & 0x80000000) != 0 || (fc & 0x08008000) != 0) return false;
+    if (Memory::Read32(Memory::Read32(damage + 0xC) + 0xC) != 0x805675DC) return false;
+    if (Memory::Read32(Memory::Read32(kRacedata) + kMode) > 2) return false;  // Grand Prix, VS, time trial
+    if ((f8 & 0x112) != 0 || (fc & 0x020C6100) != 0 || (f4 & 0x10) != 0) return true;
+    const uint32_t kind = Memory::Read8(item + 0x1D8) == 0 ? 7 : 0;  // 0x805731C8: in the blast or at its edge
+    return Memory::Read32(damage + 0x1C) != 0xFFFFFFFF && Memory::Read16(kHits + kind * kHitBytes + 8) <= Memory::Read16(damage + 0xF6);
+}
+
+// Too far from a Bob-omb or blue shell to hit it, wherever it sinks to meanwhile. The game adds the two radii as well (0x807A1584).
+bool FarFromItem(uint32_t item, uint32_t kart) {
+    constexpr float kMargin = 500;
+    const uint32_t pointers = Memory::Read32(kart), body = Memory::Read32(Memory::Read32(Memory::Read32(pointers + 8) + 0x90) + 4);
+    const float reach = Memory::ReadFloat32(item + kObjRadius) + Memory::ReadFloat32(Memory::Read32(pointers + 0x30) + 0x14) + kMargin;
+    float distance = 0;
+    for (uint32_t i = 0; i < 12; i += 4) {
+        const float way = Memory::ReadFloat32(item + kObjPlace + i) - Memory::ReadFloat32(body + 0x68 + i);
+        distance += way * way;
+    }
+    return distance > reach * reach;
+}
+}  // namespace
+
+// For the plan of a frame's loops (EntityManager_KartPairs), on the game's thread: a new frame begins; whether the karts at this item have
+// to keep their order. radius: of its box, less what the karts at it are hit beyond their own boxes: Chaos makes karts up to ten times as
+// large, but not their boxes. crowded: one of them must not find it gone too early or too late; a bomb that went off does not vanish by
+// a hit. What sinks also moves sideways on a slope, and the search must find it before as after: a ticking Bob-omb's box of
+// 1044 leaves room for that, a fresh one's is as small as the bomb.
+void KartGates_BeginItems() { g_burstBombs.clear(); }
+bool KartGates_ItemInOrder(uint32_t item, float radius, bool crowded) {
+    constexpr uint32_t kKindsSeen = 14;  // the kinds whose hits were looked at: shells, bananas, boxes and what rains, up to the Bullet Bill
+    const uint32_t kind = Memory::Read32(item + kObjKind);
+    if (kind >= kKindsSeen || (Memory::Read32(item + kObjState) & 1) != 0) return true;
+    if (BombBurst(item)) {
+        g_burstBombs.try_emplace(item, 0);
+        return false;
+    }
+    if (kind != kBomb && kind != kBlueShell) return crowded;
+    if (Chaos::Value(Chaos::kBulletSize) > 100) return true;  // a kart can grow in the loop then, after radius was worked out
+    return crowded || !(radius >= Memory::ReadFloat32(item + kObjRadius) + Memory::ReadFloat32(item + kObjSink));
+}
+
+// From the EntityManager, as an item's entry goes: the kart that does it has waited for all before. Karts after it may be at the old blast
+// still. What they noted there goes with it: a fresh bomb gets its place and speed anew, and a hit writes the rest before anything reads it.
+void KartGates_ItemLeaves(uint32_t item) {
+    if (KartWorkers::CurrentThread() < 0) return;
+    const auto burst = g_burstBombs.find(item);
+    if (burst == g_burstBombs.end()) return;
+    KartWorkers::TakeTurn(g_burstTurn);
+    burst->second = kBombGone;
+    KartWorkers::EndTurn();
+}
+
+namespace {
+// The running kart is in the blast of a bomb that went off before the loop. Runs Item::Obj::OnPlayerCollision if no later kart did yet.
+// False: the bomb is gone.
+bool NoteBlast(CpuContext* ctx, std::atomic<uint32_t>& lastKart, uint32_t item, uint32_t kart) {
+    KartWorkers::TakeTurn(g_burstTurn);
+    const uint32_t self = KartWorkers::CurrentKart(), before = lastKart;
+    if (before <= self) {
+        lastKart = self;
+        ctx->gpr[3] = item, ctx->gpr[4] = kart, ctx->gpr[5] = 0;
+        MKW_GUEST_NEXT(807A3790)(ctx);
+    }
+    KartWorkers::EndTurn();
+    if (before == kBombGone) return false;
+    if (before > self) {
+        ctx->gpr[3] = kart;
+        MKW_GUEST_FUNC(80590570)(ctx);  // the last thing in there: the controller rumbles
+    }
+    return true;
+}
+}  // namespace
+
+// Item::Obj::OnPlayerCollision(this, kart, the kart is mega): what happens to the item.
+extern "C" void KartGate_ItemReacts_807a3790(CpuContext* ctx) {
+    const uint32_t item = ctx->gpr[3], kart = ctx->gpr[4];
+    const auto burst = KartWorkers::CurrentThread() >= 0 && ctx->gpr[5] == 0 ? g_burstBombs.find(item) : g_burstBombs.end();
+    if (burst != g_burstBombs.end() && NoteBlast(ctx, burst->second, item, kart)) return;
+    ctx->gpr[3] = item, ctx->gpr[4] = kart;
+    MKW_GUEST_NEXT(807A3790)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807A3790, KartGate_ItemReacts_807a3790, "KartGate_ItemReacts_807a3790");
+
+// Item::Manager::CheckKartCollision(this, kart): asks all items near the kart and returns how many it hit, kListed at most.
+extern "C" void KartGate_ItemsHit_80799cac(CpuContext* ctx) {
+    t_look = {};
+    MKW_GUEST_NEXT(80799CAC)(ctx);
+    ctx->gpr[3] = std::min(ctx->gpr[3], kListed - std::min(t_look.skipped, kListed));
+    t_look = {};
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80799CAC, KartGate_ItemsHit_80799cac, "KartGate_ItemsHit_80799cac");
 // Item::Obj::CheckKartCollision(this, kart, distance only): only a hit goes on to change items. For the exact shape it fills in one
 // ball that all items share (*0x809C3628), so one kart at a time; nothing in there waits for another kart.
 extern "C" void KartGate_ItemHit_807a14d4(CpuContext* ctx) {
     static std::atomic<bool> busy{false};
-    const bool shared = KartWorkers::CurrentThread() >= 0 && ctx->gpr[5] == 0;
-    if (shared) while (busy.exchange(true, std::memory_order_acquire)) KartWorkers::Relax();
-    MKW_GUEST_NEXT(807A14D4)(ctx);
-    if (shared) busy.store(false, std::memory_order_release);
-    if (ctx->gpr[3] != 0) KartWorkers::WaitForEarlier();
+    const uint32_t item = ctx->gpr[3], kart = ctx->gpr[4];
+    if (KartWorkers::CurrentThread() < 0 || ctx->gpr[5] != 0) {
+        MKW_GUEST_NEXT(807A14D4)(ctx);
+        if (ctx->gpr[3] != 0) KartWorkers::WaitForEarlier();
+        return;
+    }
+    const auto hits = [&] {
+        ctx->gpr[3] = item, ctx->gpr[4] = kart, ctx->gpr[5] = 0;
+        while (busy.exchange(true, std::memory_order_acquire)) KartWorkers::Relax();
+        MKW_GUEST_NEXT(807A14D4)(ctx);
+        busy.store(false, std::memory_order_release);
+        return ctx->gpr[3] != 0;
+    };
+    const uint32_t kind = Memory::Read32(item + kObjKind);
+    const auto noted = g_burstBombs.find(item);
+    const bool burst = noted != g_burstBombs.end() && noted->second != kBombGone;
+    if ((kind == kBomb && !burst) || kind == kBlueShell) {
+        if (FarFromItem(item, kart)) {
+            ctx->gpr[3] = 0;
+            return;
+        }
+        KartWorkers::WaitForEarlier();
+    }
+    if (!hits()) return;
+    // A hit before this one may still change the kart, so what the blast does is known only without one.
+    if (burst && !t_look.hit && BlastDoesNothing(item, kart) && NoteBlast(ctx, noted->second, item, kart)) {
+        ++t_look.skipped;
+        ctx->gpr[3] = 0;  // not into the game's list
+        return;
+    }
+    KartWorkers::WaitForEarlier();
+    t_look.hit = hits() || t_look.hit;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807A14D4, KartGate_ItemHit_807a14d4, "KartGate_ItemHit_807a14d4");
 
@@ -408,12 +614,16 @@ constexpr struct { uint32_t is, end, controllers[kMaxControllers]; } kFloorKinds
     {0x80802D98, 0x104, {0xAC}},
     {0x8086BB34, 0x104, {0xAC}},                       // the roulette wheel
 };
+// A gate that notes in itself, past kFloorKinds' end, that it was hit (0x8086DEF0): in a copy that would be lost. Missions have it, and a
+// custom track may.
+constexpr uint32_t kStarGate = 0x808DC148;
 constexpr uint32_t kNoLists = 0x80682914;   // vtable +0xE0 of the classes that make none: a function that only returns
 // More of those classes, by vtable. Any other without lists is asked in the game's order.
 //  - Ghost Valley 2's blocks are one floor with a grid. A question looks at the blocks in the nine cells around the kart. It moves a shape
 //    to each, and the shapes keep the direction where the last two met, so there the order matters. Without a block in those cells the
 //    answer is no and nothing is kept;
-//  - the conveyor belts of Toad's Factory and the bridge of DK Mountain: an answer changes nothing but what the kart gets.
+//  - the conveyor belts of Toad's Factory, the bridge of DK Mountain and the road of Rainbow Road that waves: an answer changes nothing
+//    but what the kart gets. The wave is worked out from the time of the race for each question.
 constexpr uint32_t kBlocks = 0x808D5CE8;
 constexpr uint32_t kBlockGrid = 0xB4;  // pointers to blocks or 0, row after row
 constexpr int kBlockColumns = 122, kBlockRows = 116;
@@ -423,44 +633,66 @@ constexpr uint32_t kBlockSphere = 0xB0, kSphereSize = 0x58;  // pointer to the s
 // the usual sizes no kart asks with 1. A tiny one does (Chaos: 2 % with a body sphere of 50). Then all karts ask the blocks in the game's
 // order, as before. Lightning still halves the size, and the smallest spheres are far bigger than 1 / kTiny.
 constexpr float kTiny = 0.4f;
-constexpr uint32_t kFree[] = {0x808D43D8, 0x808D4508, 0x808D4638, 0x808D52D8};  // BeltCurveA, BeltCrossing, BeltEasy, the bridge
+constexpr uint32_t kFree[] = {0x808D43D8, 0x808D4508, 0x808D4638, 0x808D52D8, 0x808D42A8};  // BeltCurveA, BeltCrossing, BeltEasy, bridge, wave
 constexpr uint32_t kPlaceSize = 0x68;       // of a controller: its matrices and scale; its lists' KCLController* is at +0
 constexpr uint32_t kControllerSize = 0x74;  // with the way it moves in this frame
 constexpr uint32_t kListsSize = 0x2A4;      // KCLController
 constexpr uint32_t kFloorFrom = 0x2C, kFloorMostEnd = 0x16C;
 constexpr uint32_t kFloorUnit = 0x24, kUnitFlags = 0xC;  // its entry in the EntityManager: a VolcanoPiece takes itself out of the searches
 
+constexpr uint32_t kFloorCopies = 0xF0400000, kCopiesEach = 0x80000, kCopySize = 0x2000;  // the threads' copies, see UseCopy
+constexpr size_t kMostCopies = 48;
+constexpr uint32_t kOwnBlocks = 0x60000, kOwnSphere = 0x70000;  // behind them: Ghost Valley 2's, see NoBlocks
 struct Floor {
     KartWorkers::Turn turn;  // all below is for its holder
     uint32_t address = 0;
     uint32_t end = 0;        // kFloorKinds
+    uint32_t size = 0;       // of the object, 0: not known, no copies of it
     int count = 0;           // of controllers
     uint32_t vtable = 0;
     uint32_t controllers[kMaxControllers] = {}, lists[kMaxControllers] = {};
-    bool placed = false, scaled = false;  // a question of this loop has worked it out, or would find it as it is
+    std::atomic<bool> placed{false}, scaled{false};  // a question of this loop has worked it out, or would find it as it is
+    bool copied = false;     // threads have copies (FloorCopy): the floor itself stays as it is until the loop ends
+    uint32_t index = 0;
+    std::mutex adding;
     std::vector<uint32_t> karts;          // those that made lists, in no order, and their lists. Entry 0: none, before the loop
-    std::vector<uint8_t> kept;
+    std::deque<std::array<uint8_t, kMaxControllers * kListsSize>> kept;  // stay where they are as more come
     size_t inside = 0, last = 0;          // whose lists are in the floor; the highest kart's
 
+    uint8_t* Kept(size_t entry, int i) {
+        std::lock_guard<std::mutex> lock(adding);
+        return kept[entry].data() + size_t(i) * kListsSize;
+    }
     void Copy(size_t entry, bool out) {
-        const size_t each = size_t(count) * kListsSize;
-        if (kept.size() < (entry + 1) * each) kept.resize(2 * (entry + 1) * each);
         for (int i = 0; i < count; ++i) {
-            uint8_t* const mine = kept.data() + entry * each + size_t(i) * kListsSize;
+            uint8_t* const mine = Kept(entry, i);
             uint8_t* const floor = Memory::GetPointer(lists[i], kListsSize);
             std::memcpy(out ? mine : floor, out ? floor : mine, kListsSize);
         }
     }
+    bool Still() const { return size != 0 && placed && scaled; }
     void LayIn(size_t entry) {
         if (inside == entry) return;
         Copy(inside, true);
         Copy(entry, false);
         inside = entry;
     }
-    size_t Add(uint32_t kart) {
+    size_t NewEntry(uint32_t kart) {
+        std::lock_guard<std::mutex> lock(adding);
         const size_t entry = karts.size();
         karts.push_back(kart);
+        if (kept.size() < karts.size()) kept.emplace_back();
         if (last == 0 || kart > karts[last]) last = entry;
+        return entry;
+    }
+    size_t Before(uint32_t kart) {  // the entry of the last kart before it that made lists
+        std::lock_guard<std::mutex> lock(adding);
+        size_t entry = 0;
+        for (size_t i = 1; i < karts.size(); ++i) if (karts[i] < kart && (entry == 0 || karts[i] > karts[entry])) entry = i;
+        return entry;
+    }
+    size_t Add(uint32_t kart) {
+        const size_t entry = NewEntry(kart);
         // The same start for all, so that no result depends on which thread came first.
         LayIn(0);
         Copy(0, true);
@@ -469,8 +701,21 @@ struct Floor {
     }
 };
 std::deque<Floor> g_floors;
+
+// Once a floor is where it belongs in this frame, a question changes nothing in it that another kart would see: it works out the same
+// place again, and the lists are the kart's own. So from then on each thread asks a copy of its own, and nobody waits for the floor.
+// The copy is in the game's memory (region MKW100_KART_FLOORS in memory.cpp): the floor, its controllers and their lists one behind the
+// other, with the pointers between them set to the copy's.
+constexpr uint32_t kCopiedFloor = 0x400, kCopyControllers = 0x400, kCopyLists = 0x600, kCopyListsEach = 0x2C0;
+static_assert(kMaxControllers * 0x80 <= kCopyLists - kCopyControllers && kCopyLists + kMaxControllers * kCopyListsEach <= kCopySize);
+static_assert(kControllerSize <= 0x80 && kListsSize <= kCopyListsEach && kFloorMostEnd < kCopiedFloor);
+uint32_t g_floorLoop = 0;  // counts the loops: a copy is of one of them
+bool g_floorsRun = false;  // in one of them
+struct FloorCopy { uint32_t loop = 0, kart = ~0u; };  // the kart that asks it
+FloorCopy g_floorCopies[KartWorkers::kMaxThreads][kMostCopies];
 // Per kart, only for the thread that runs it: the floors it made lists of in this loop, and which entry they are there.
 std::vector<std::vector<std::pair<Floor*, size_t>>> g_kartFloors;
+std::vector<std::vector<std::pair<Floor*, size_t>>> g_kartBorrowed;  // the floors it asked with an earlier kart's lists
 
 Floor* FindFloor(uint32_t address) {
     for (Floor& f : g_floors) if (f.address == address) return &f;
@@ -482,11 +727,105 @@ size_t EntryOf(const Floor& f, uint32_t kart) {  // 0: none
     return 0;
 }
 
+uint32_t CopyOf(const Floor& f, int thread) { return kFloorCopies + kCopiesEach * uint32_t(thread) + kCopySize * f.index; }
+
+// The lists of an entry into a thread's copy of a floor or out of it. Kept lists have the floor's own pointers.
+void MoveLists(Floor& f, uint32_t copy, size_t entry, bool out) {
+    for (int i = 0; i < f.count; ++i) {
+        const uint32_t to = copy + kCopyLists + kCopyListsEach * uint32_t(i);
+        uint8_t* const lists = Memory::GetPointer(to, kListsSize);
+        uint8_t* const mine = f.Kept(entry, i);
+        std::memcpy(out ? mine : lists, out ? lists : mine, kListsSize);
+        const uint32_t from = out ? to : f.lists[i], now = out ? f.lists[i] : to;
+        for (const uint32_t at : {0x68u, 0x28Cu, 0x290u}) {  // pointers into itself
+            uint32_t word;
+            std::memcpy(&word, lists + at, 4);
+            const uint32_t inside = __builtin_bswap32(word) - from;
+            word = __builtin_bswap32(now + inside);
+            if (inside < kListsSize) std::memcpy((out ? mine : lists) + at, &word, 4);
+        }
+    }
+}
+
+void TakeFloor(Floor& f);
+void LeaveFloor();
+// The running thread's copy of a floor that is where it belongs, made when the thread first asks for it in a loop.
+uint32_t UseCopy(Floor& f) {
+    const int thread = KartWorkers::CurrentThread();
+    FloorCopy& c = g_floorCopies[thread][f.index];
+    const uint32_t copy = CopyOf(f, thread);
+    if (c.loop == g_floorLoop) return copy;
+    TakeFloor(f);  // nobody is at the floor itself
+    if (!f.copied) {
+        f.Copy(f.inside, true);
+        f.copied = true;
+    }
+    std::memcpy(Memory::GetPointer(copy, f.size), Memory::GetPointer(f.address, f.size), f.size);
+    const auto moved = [&](uint32_t pointer) {
+        for (int i = 0; i < f.count; ++i) {
+            if (pointer - f.controllers[i] < kControllerSize) return pointer - f.controllers[i] + copy + kCopyControllers + 0x80 * uint32_t(i);
+            if (pointer - f.lists[i] < kListsSize) return pointer - f.lists[i] + copy + kCopyLists + kCopyListsEach * uint32_t(i);
+        }
+        if (pointer - f.address < f.size) return pointer - f.address + copy;
+        return pointer;
+    };
+    for (uint32_t at = 0; at < f.size; at += 4) {
+        if (const uint32_t word = Memory::Read32(copy + at); moved(word) != word) Memory::Write32(copy + at, moved(word));
+    }
+    for (int i = 0; i < f.count; ++i) {
+        const uint32_t to = copy + kCopyControllers + 0x80 * uint32_t(i);
+        std::memcpy(Memory::GetPointer(to, kControllerSize), Memory::GetPointer(f.controllers[i], kControllerSize), kControllerSize);
+        for (uint32_t at = 0; at < kControllerSize; at += 4) {
+            if (const uint32_t word = Memory::Read32(to + at); moved(word) != word) Memory::Write32(to + at, moved(word));
+        }
+    }
+    LeaveFloor();
+    c = {g_floorLoop, ~0u};
+    return copy;
+}
+
+// Ghost Valley 2's blocks for a question far from all of them: only its shape is moved, so each thread has its own, with an empty grid.
+uint32_t g_noBlocksLoop[KartWorkers::kMaxThreads];
+uint32_t NoBlocks(const Floor& f) {
+    constexpr uint32_t kBehind = kBlockGrid + 4 * kBlockColumns * kBlockRows;
+    const int thread = KartWorkers::CurrentThread();
+    const uint32_t own = kFloorCopies + kCopiesEach * uint32_t(thread), copy = own + kOwnBlocks;
+    if (std::exchange(g_noBlocksLoop[thread], g_floorLoop) == g_floorLoop) return copy;
+    const auto take = [](uint32_t to, uint32_t from, uint32_t size) { std::memcpy(Memory::GetPointer(to, size), Memory::GetPointer(from, size), size); };
+    take(copy, f.address, kBlockGrid);
+    take(copy + kBehind, f.address + kBehind, f.size - kBehind);
+    take(own + kOwnSphere, Memory::Read32(f.address + kBlockSphere), kSphereSize);
+    Memory::Write32(copy + kBlockSphere, own + kOwnSphere);
+    return copy;
+}
+
+// After the loop: what the questions noted in the copies goes to the floor, for the game to go on from. They all note the same.
+void TakeBack(Floor& f) {
+    uint8_t before[kFloorMostEnd + kMaxControllers * kControllerSize];
+    std::memcpy(before, Memory::GetPointer(f.address, f.end), f.end);
+    for (int i = 0; i < f.count; ++i) std::memcpy(before + f.end + size_t(i) * kControllerSize, Memory::GetPointer(f.controllers[i], kControllerSize), kControllerSize);
+    for (int thread = 0; thread < KartWorkers::kMaxThreads; ++thread) {  // the recorder runs on one, but numbers two
+        if (g_floorCopies[thread][f.index].loop != g_floorLoop) continue;
+        const uint32_t copy = CopyOf(f, thread);
+        const auto back = [&](uint32_t from, uint32_t to, const uint8_t* was, uint32_t size) {
+            for (uint32_t at = 0; at < size; at += 4) {
+                const uint8_t* const word = Memory::GetPointer(from + at, 4);
+                if (std::memcmp(word, was + at, 4) == 0 || Memory::Read32(from + at) - copy < kCopySize) continue;  // or a pointer between its parts
+                std::memcpy(Memory::GetPointer(to + at, 4), word, 4);
+            }
+        };
+        back(copy + kFloorFrom, f.address + kFloorFrom, before + kFloorFrom, f.end - kFloorFrom);
+        for (int i = 0; i < f.count; ++i) {
+            back(copy + kCopyControllers + 0x80 * uint32_t(i), f.controllers[i], before + f.end + size_t(i) * kControllerSize, kControllerSize);
+        }
+    }
+}
+
 // One kart at a time has a floor. The recorder of what karts share (kart_access_trace.cpp) has to know.
 void TakeFloor(Floor& f) {
     KartWorkers::TakeTurn(f.turn);
     if constexpr (!AccessTrace::kEnabled) return;
-    std::pair<uint32_t, uint32_t> memory[1 + 2 * kMaxControllers] = {{f.address, f.end}};
+    std::pair<uint32_t, uint32_t> memory[1 + 2 * kMaxControllers] = {{f.address + 4, f.end != 0 ? f.end - 4 : 0}};  // behind its class, which anybody may read
     int count = 1;
     if (f.vtable == kBlocks) memory[count++] = {Memory::Read32(f.address + kBlockSphere), kSphereSize};
     for (int i = 0; i < f.count; ++i) {
@@ -502,6 +841,7 @@ void LeaveFloor() {
 
 thread_local uint32_t t_askedAt = 0;  // the running question: pointer to where the kart is
 thread_local float t_askedRadius = 0.0f;  // and how far around it
+thread_local uint32_t t_knownFloor = 0;   // the running question began with this floor itself, not with a copy
 
 bool g_tinyKarts = false;  // for the loop that runs
 
@@ -519,55 +859,120 @@ bool BlockAround(uint32_t floor, uint32_t position) {
 
 // The running kart is about to ask `f`. A kart that made no lists of it in this loop finds those of the last kart that did: only that
 // one has to wait for all karts before it.
-void AskFloor(Floor& f) {
+uint32_t AskFloor(Floor& f) {
     if (f.vtable == kBlocks && t_askedAt != 0) {
         if (g_tinyKarts || t_askedRadius == 1.0f || BlockAround(f.address, t_askedAt)) KartWorkers::WaitForEarlier();
+        else if (f.size != 0) return NoBlocks(f);
         TakeFloor(f);
-        return;
+        return f.address;
     }
-    if (std::ranges::count(kFree, f.vtable) != 0) return;
-    if (f.count == 0) { KartWorkers::WaitForEarlier(); return; }  // of a class not above: in the game's order, as before
-    TakeFloor(f);
+    if (std::ranges::count(kFree, f.vtable) != 0) return f.address;
+    if (f.count == 0) { KartWorkers::WaitForEarlier(); return f.address; }  // of a class not above: in the game's order, as before
     const uint32_t kart = KartWorkers::CurrentKart();
     size_t entry = EntryOf(f, kart);
+    // An earlier kart may still be the one that puts it where it belongs, and then asks a copy.
+    if (entry == 0 && !f.Still()) KartWorkers::WaitForEarlier();
+    if (f.address != t_knownFloor && f.Still()) {
+        FloorCopy& c = g_floorCopies[KartWorkers::CurrentThread()][f.index];
+        const uint32_t copy = UseCopy(f);
+        if (c.kart == kart) return copy;
+        if (entry == 0) {
+            KartWorkers::WaitForEarlier();
+            entry = f.Before(kart);
+            if (entry != 0) g_kartBorrowed[kart].push_back({&f, entry});  // those from before the loop stay as they are
+        }
+        MoveLists(f, copy, entry, false);
+        c.kart = kart;
+        return copy;
+    }
+    TakeFloor(f);
     if (entry == 0) {
         KartWorkers::WaitForEarlier();
-        for (size_t i = 1; i < f.karts.size(); ++i) {
-            if (f.karts[i] < kart && (entry == 0 || f.karts[i] > f.karts[entry])) entry = i;
-        }
+        entry = f.Before(kart);
     }
     f.LayIn(entry);
+    return f.address;
 }
 
 // The running kart is about to make its lists of `f` (UpdateKCL), where the last question left the floor. In the game's order the first
 // karts of a frame still find a floor that moves where it was a frame ago, the ones from the first question on where it is now. So a kart
 // before which nobody has asked yet waits for the earlier ones, to see whether one of them does.
-void ListFloor(Floor& f) {
-    if (f.count == 0) { KartWorkers::WaitForEarlier(); return; }
-    TakeFloor(f);
-    if (!f.placed || !f.scaled) KartWorkers::WaitForEarlier();
+uint32_t ListFloor(Floor& f) {
+    if (f.count == 0) { KartWorkers::WaitForEarlier(); return f.address; }
     const uint32_t kart = KartWorkers::CurrentKart();
+    if (!f.placed || !f.scaled) KartWorkers::WaitForEarlier();  // one without copies, such as the roulette wheel, is asked in any order too
+    if (f.Still()) {
+        FloorCopy& c = g_floorCopies[KartWorkers::CurrentThread()][f.index];
+        const uint32_t copy = UseCopy(f);
+        size_t entry = EntryOf(f, kart);
+        if (entry == 0) {  // the same start for all, so that no result depends on which thread came first
+            entry = f.NewEntry(kart);
+            g_kartFloors[kart].push_back({&f, entry});
+            std::erase_if(g_kartBorrowed[kart], [&](const auto& lent) {
+                if (lent.first != &f) return false;
+                if (c.kart == kart) MoveLists(f, copy, lent.second, true);
+                return true;
+            });
+            MoveLists(f, copy, 0, false);
+        } else if (c.kart != kart) {
+            MoveLists(f, copy, entry, false);
+        }
+        c.kart = kart;
+        return copy;
+    }
+    TakeFloor(f);
     if (const size_t entry = EntryOf(f, kart); entry != 0) f.LayIn(entry);
     else g_kartFloors[kart].push_back({&f, f.Add(kart)});
+    return f.address;
 }
 
 thread_local int t_floorQuestions = 0;
 thread_local bool t_listsFloors = false;
 
+// The floor that an address inside a thread's copies stands for; any other address as it is.
+uint32_t FloorOf(uint32_t address) {
+    const uint32_t inside = address - kFloorCopies;
+    if (inside >= kCopiesEach * KartWorkers::kMaxThreads) return address;
+    const uint32_t at = inside % kCopiesEach;
+    for (const Floor& f : g_floors) {
+        if (at >= kOwnBlocks ? f.vtable == kBlocks : at / kCopySize == f.index) return f.address;
+    }
+    return address;
+}
+
+// A floor that is hit notes itself in the kart's record. If that was a copy, the kart gets the floor.
+void ForgetCopy(uint32_t hits) {
+    const uint32_t record = hits != 0 ? Memory::Read32(hits + 0x58) : 0;
+    if (record == 0) return;
+    const uint32_t noted = Memory::Read32(record + 4), floor = FloorOf(noted);
+    if (floor != noted) Memory::Write32(record + 4, floor);
+}
+
 struct FloorQuestion {
     explicit FloorQuestion(const CpuContext* ctx, bool knownFirst) : outer(std::exchange(t_askedAt, ctx->gpr[4])),
-        outerRadius(std::exchange(t_askedRadius, float(ctx->fpr[1].d))) {
+        outerRadius(std::exchange(t_askedRadius, float(ctx->fpr[1].d))), outerKnown(std::exchange(t_knownFloor, 0u)) {
         ++t_floorQuestions;
+        if (KartWorkers::CurrentThread() >= 0 && knownFirst) hits = ctx->gpr[7];
         if (!knownFirst || KartWorkers::CurrentThread() < 0 || Memory::Read16(ctx->gpr[3] + 4) == 0 || ctx->gpr[7] == 0) return;
         const uint32_t known = Memory::Read32(ctx->gpr[7] + 0x58);
         if (known == 0 || (Memory::Read32(known) & 0x100) == 0) return;
-        const uint32_t floor = Memory::Read32(known + 4);
-        if (Floor* f = FindFloor(floor)) AskFloor(*f);
-        else if (floor != 0) KartWorkers::WaitForEarlier();
+        const uint32_t floor = FloorOf(Memory::Read32(known + 4));  // a copy if one question asks another
+        if (Floor* f = g_floorsRun ? FindFloor(floor) : nullptr) {
+            const uint32_t asked = AskFloor(*f);
+            if (asked == floor) { t_knownFloor = floor; return; }
+            // The question takes the floor from here, and passes over it when it comes to it again.
+            Memory::Write32(known + 4, asked);
+        } else if (floor != 0) {
+            KartWorkers::WaitForEarlier();
+        }
     }
     const uint32_t outer;
     const float outerRadius;
+    const uint32_t outerKnown;
+    uint32_t hits = 0;  // what the kart gets to know: a pointer to the floor it touches most is at +0x58 -> +4
     ~FloorQuestion() {
+        ForgetCopy(hits);
+        t_knownFloor = outerKnown;
         t_askedAt = outer;
         t_askedRadius = outerRadius;
         if (--t_floorQuestions == 0) LeaveFloor();
@@ -575,7 +980,7 @@ struct FloorQuestion {
 };
 
 // After a question worked something out.
-void NoteFloor(uint32_t address, bool Floor::*what) {
+void NoteFloor(uint32_t address, std::atomic<bool> Floor::*what) {
     if (KartWorkers::CurrentThread() < 0) return;
     if (Floor* f = FindFloor(address)) f->*what = true;
 }
@@ -593,7 +998,7 @@ void LookWhetherItMoves(CpuContext* ctx, Floor& f) {
         return true;
     };
     const CpuContext start = *ctx;
-    bool* const found[] = {&f.placed, &f.scaled};
+    std::atomic<bool>* const found[] = {&f.placed, &f.scaled};
     for (const uint32_t function : {0x120u, 0x124u}) {
         ctx->gpr[3] = f.address;
         ctx->gpr[4] = 0;  // frames back
@@ -613,11 +1018,18 @@ void KartGates_BeginFloors(CpuContext* ctx, uint32_t karts) {
     const uint32_t count = Memory::IsObjectRam(floors) ? Memory::Read16(manager + 4) : 0;
     if (g_floors.size() != count) g_floors.clear(), g_floors.resize(count);
     g_tinyKarts = Chaos::SmallestSize() < kTiny;
-    g_kartFloors.resize(karts);
-    for (auto& k : g_kartFloors) k.clear();
+    for (auto* const floorsOf : {&g_kartFloors, &g_kartBorrowed}) {
+        floorsOf->resize(karts);
+        for (auto& k : *floorsOf) k.clear();
+    }
+    ++g_floorLoop;
+    g_floorsRun = true;
     for (uint32_t i = 0; i < count; ++i) {
         Floor& f = g_floors[i];
         f.address = Memory::Read32(floors + 4 * i);
+        f.index = i;
+        f.copied = f.placed = f.scaled = false;
+        if (f.kept.empty()) f.kept.emplace_back();
         f.end = 0;
         f.count = 0;
         f.karts.assign(1, 0);
@@ -625,21 +1037,30 @@ void KartGates_BeginFloors(CpuContext* ctx, uint32_t karts) {
         const uint32_t vtable = f.vtable = Memory::Read32(f.address), makes = Memory::Read32(vtable + 0xE0);
         for (const auto& kind : kFloorKinds) {
             if (kind.is != vtable && kind.is != makes) continue;
+            if (vtable == kStarGate) break;
             f.end = kind.end;
             for (const uint32_t field : kind.controllers) {
                 const uint32_t controller = field != 0 ? Memory::Read32(f.address + field) : 0;
-                if (controller == 0) continue;
+                // A piece that falls has the same one twice: counted twice, its lists from before the loop would go over the last kart's.
+                if (controller == 0 || std::count(f.controllers, f.controllers + f.count, controller) != 0) continue;
                 f.controllers[f.count] = controller;
                 f.lists[f.count++] = Memory::Read32(controller);
             }
             break;
         }
+        // The game's heap keeps a block's size in front of it, behind the letters "UD".
+        const uint32_t size = Memory::Read16(f.address - 0x10) == 0x5544 ? Memory::Read32(f.address - 0xC) : 0;
+        f.size = f.vtable == kBlocks ? (size <= kOwnSphere - kOwnBlocks ? size : 0) : i < kMostCopies && f.end <= size && size <= kCopiedFloor ? size : 0;
         if (f.count != 0) LookWhetherItMoves(ctx, f);
     }
 }
 // A floor is left with the lists of the last kart that made some.
 void KartGates_EndFloors() {
-    for (Floor& f : g_floors) f.LayIn(f.last);
+    g_floorsRun = false;
+    for (Floor& f : g_floors) {
+        if (f.copied) TakeBack(f), f.Copy(f.inside = f.last, false);
+        else f.LayIn(f.last);
+    }
 }
 
 // A floor works out its place (vtable +0x120) and its scale (+0x124): the functions of all classes above.
@@ -690,14 +1111,26 @@ REGISTER_NATIVE_WRAPPER_AS(0x8081B7CC, KartGate_ListFloors_8081b7cc, "KartGate_L
 
 // From entity_manager.cpp: the running kart has found a floor near it and goes on to it, in a question or in UpdateKCL. Nothing else
 // looks for floors.
-void KartGates_FoundFloor(uint32_t address) {
-    if (KartWorkers::CurrentThread() < 0) return;
+// Returns what it is to go on to: the floor or the thread's copy of it.
+uint32_t KartGates_FoundFloor(uint32_t address) {
+    if (KartWorkers::CurrentThread() < 0) return address;
     // A floor without lists (Ghost Valley 2's blocks, the belts of Toad's Factory): what it is called for is empty.
-    if (t_listsFloors && Memory::Read32(Memory::Read32(address) + 0xE0) == kNoLists) return;
-    Floor* const f = FindFloor(address);
-    if (f == nullptr) { KartWorkers::WaitForEarlier(); return; }  // not one of the manager's
-    if (t_listsFloors) ListFloor(*f);
-    else AskFloor(*f);
+    if (t_listsFloors && Memory::Read32(Memory::Read32(address) + 0xE0) == kNoLists) return address;
+    Floor* const f = g_floorsRun ? FindFloor(address) : nullptr;
+    if (f == nullptr) { KartWorkers::WaitForEarlier(); return address; }  // not one of the manager's, or in another loop
+    return t_listsFloors ? ListFloor(*f) : AskFloor(*f);
+}
+
+// From kart_loops.cpp: a kart is through. A later one may ask with its lists.
+void KartGates_KeepLists(int thread, uint32_t kart) {
+    if (kart >= g_kartFloors.size()) return;
+    for (const auto* const floorsOf : {&g_kartFloors[kart], &g_kartBorrowed[kart]}) {
+        for (const auto& [f, entry] : *floorsOf) {
+            if (f->index >= kMostCopies) continue;
+            const FloorCopy& c = g_floorCopies[thread][f->index];
+            if (c.loop == g_floorLoop && c.kart == kart) MoveLists(*f, CopyOf(*f, thread), entry, true);
+        }
+    }
 }
 
 extern "C" void KartGate_Floor_8081b870(CpuContext* ctx) {

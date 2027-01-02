@@ -136,7 +136,7 @@ class Stage:
         """Every game gets these settings and no others, so that a result never depends on somebody's own."""
         def line(key: str, value: object) -> str:
             return f"{key} = {json.dumps(value, ensure_ascii=False)}"  # for these values JSON and TOML write the same
-        local = {"unlock_all": True, "instant_boxes": True, "defaults_seen": 2, **{k: v for k, v in game.settings.items() if "." not in k}}
+        local = {"unlock_all": True, "instant_boxes": True, "defaults_seen": 3, **{k: v for k, v in game.settings.items() if "." not in k}}
         video = {k.removeprefix("video."): v for k, v in game.settings.items() if k.startswith("video.")}
         return "\n".join(["[paths]", *(line(k, v) for k, v in self.build.paths.items()), line("nand_root", nand.as_posix()),
                           "", "[network]", "enabled = false", "", "[discord]", "enabled = false", "", "[audio]", "volume = 0.0",

@@ -180,7 +180,7 @@ void KartPlan(const uint8_t* ordered, uint32_t count) {
 }
 
 void KartAccess(uint32_t address, uint32_t size, bool isWrite) {
-    if (g_ordered != nullptr && address - 0xF0000000u < 0x400000u) return;  // each thread's own stack and scratch (kart_loops.cpp)
+    if (g_ordered != nullptr && address - 0xF0000000u < 0x1400000u) return;  // each thread's own stack and scratch (kart_loops.cpp)
     // The guest stack is each thread's own. For one kart (MKW100_TEST_KART_TRACE_ONE): does it read there what another kart left?
     const bool stack = g_stackTop - address <= kStackSize;
     if (stack && OnlyKart() < 0) return;

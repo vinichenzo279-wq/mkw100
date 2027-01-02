@@ -39,6 +39,16 @@ namespace Mkw100.Window
             });
         }
 
+        public bool Running
+        {
+            get
+            {
+                ChildProcess now;
+                lock (gate) now = running;
+                return now != null && now.Running;
+            }
+        }
+
         public void Cancel()
         {
             lock (gate)

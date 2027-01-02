@@ -10,8 +10,10 @@ namespace Mkw100.Window
     // A job under way: how far it is, its steps, and its text when the player wants to see it.
     sealed class WorkingPage : Page
     {
-        readonly TextBlock title = Ui.Text("H1", ""), progress = Ui.Text("P", "");
-        readonly ProgressBar bar = new ProgressBar { Style = Ui.Style("Bar"), Margin = new Thickness(0, 20, 0, 9) };
+        readonly TextBlock title = Ui.Text("H1", ""), progress = Ui.Text("P", ""), time = Ui.Text("P", "");
+        readonly TextBlock slow = Ui.Text("P", "This step takes long. MKW100 is still working on it.");
+        readonly WorkBar bar = new WorkBar { Margin = new Thickness(0, 20, 0, 9) };
+        readonly DispatcherTimer second = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         readonly StackPanel calm = new StackPanel();
         readonly UniformGrid steps = new UniformGrid { Columns = 2 };
         readonly TextBlock stepsTitle = Ui.Text("H2", "Steps"), good = Ui.Text("P", "");
@@ -22,7 +24,16 @@ namespace Mkw100.Window
         public WorkingPage(Shell shell) : base(shell)
         {
             Ui.Name(bar, "Progress");
-            foreach (UIElement one in new UIElement[] { title, bar, progress, calm, details.Root }) Body.Children.Add(one);
+            time.Foreground = Ui.Brush("Softer");
+            time.Margin = new Thickness(24, 0, 0, 0);
+            DockPanel.SetDock(time, Dock.Right);
+            var line = new DockPanel();
+            line.Children.Add(time);
+            line.Children.Add(progress);
+            slow.Margin = new Thickness(0, 4, 0, 0);
+            foreach (UIElement one in new UIElement[] { title, bar, line, slow, calm, details.Root }) Body.Children.Add(one);
+            second.Tick += delegate { RefreshTime(); };
+            Root.IsVisibleChanged += delegate { RefreshTime(); };
             calm.Children.Add(stepsTitle);
             calm.Children.Add(steps);
             TextBlock known = Ui.Text("H2", "Good to know");
@@ -43,6 +54,7 @@ namespace Mkw100.Window
                 + ((work.Text ?? "Starting") + (work.Text == null ? "..." : "")).Replace('*', ' ');
             if (!work.Stopping) text = Texts.WithStop(text) + " " + Texts.TimeLeft(work.SecondsLeft);
             Ui.Write(progress, text);
+            RefreshTime();
             RefreshSteps(work);
             Ui.Write(good, Shell.GoodToKnow);
             calm.Visibility = details.Open ? Visibility.Collapsed : Visibility.Visible;
@@ -50,6 +62,16 @@ namespace Mkw100.Window
             show.Content = details.Open ? "Hide details" : "Show details";
             Ui.Name(show, (string)show.Content);
             cancel.IsEnabled = !work.Stopping;
+        }
+
+        // The clock, which also runs while the job has nothing new to say. It needs no time when nobody can see the page.
+        void RefreshTime()
+        {
+            second.IsEnabled = Root.IsVisible && !Shell.Minimised;
+            bar.Resting = Shell.Minimised;
+            string now = Texts.Running(Shell.Work.Seconds());
+            if (time.Text != now) time.Text = now;
+            slow.Visibility = Shell.Work.Slow ? Visibility.Visible : Visibility.Collapsed;
         }
 
         void RefreshSteps(Work work)
