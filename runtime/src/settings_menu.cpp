@@ -388,6 +388,8 @@ void MenuDrawPage() {
             ImGui::SetNextItemOpen(true);
             ImGui::SetScrollHereY(0.0f);
             g_menuUnfold.clear();
+        } else if (std::any_of(g_menuEntries.begin(), g_menuEntries.end(), [](const MenuEntry& e) { return e.row->advanced && e.row->group == g_menuGroup && g_menuUnfold == e.row->key; })) {
+            ImGui::SetNextItemOpen(true);  // a fold in here
         }
         if (ImGui::CollapsingHeader(title.c_str())) {
             line = false;

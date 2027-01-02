@@ -82,6 +82,7 @@ The lists of the old menu (the bar with Local VS, Chaos, Online, Resolution, Gra
 | Extra items | For how many of them | `[chaos] bombs_racers` | Chaos | next race |
 | Extra items | Extra rows of item boxes a lap | `[chaos] extra_boxes` | Chaos | next race |
 | Advanced | Item waiting times | `[local_vs] item_waits` | Local VS | next race; not in Retro Rewind |
+| Advanced | Most of each item | `[local_vs] item_limits` | new in 1.3.3 | next race; not in modded games |
 | Advanced | Lightning lasts | `[chaos] lightning_length` | Chaos | next race |
 | Advanced | Bullet Bills at once | `[chaos] bullets` | Chaos | next race |
 | Advanced | Places a Bullet Bill gains | `[chaos] bullet_places` | new in 1.3.3 | next race |
@@ -227,7 +228,7 @@ A chaos option needs only its line in `Chaos::kEntries` and the row. What each f
 
 Nothing of the menu runs while it is closed: `settings_overlay::Draw` returns at its first check, and the settings are handed over the first time it opens.
 
-`MKW100_TEST_SHOW=race`, `racers`, `items`, `elimination`, `chaos`, `screen`, `controls`, `recording` or `online` starts with the menu open at that group (`odds`: at the item odds), for pictures. With `-advanced` behind it, such as
+`MKW100_TEST_SHOW=race`, `racers`, `items`, `elimination`, `chaos`, `screen`, `controls`, `recording` or `online` starts with the menu open at that group (`odds`: at the item odds, `limits`: at the most of each item), for pictures. With `-advanced` behind it, such as
 `chaos-advanced`, the page is scrolled down to its Advanced part, which is open.
 
 ## To test
@@ -311,6 +312,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Items | For how many of them | `50` | about half of them; grey while the one above is off |
 | Items | Extra rows of item boxes a lap | `4` | four more rows of boxes |
 | Items | Item waiting times | the game's own times (new in 1.2.0) | Lightning 0: it can come right at GO. Not there in Retro Rewind |
+| Items | Most of each item | `"banana:300,bomb:0"` | bananas everywhere after a few laps, and no Bob-omb from a box. Tick Normal at both: as before. Type a number and press F10 at once: it is kept. Not there in Retro Rewind and Item Fever |
 | Items | Lightning lasts | `300` | small three times as long |
 | Items | Bullet Bills at once | `12` | The game's own (far left): one at a time |
 | Items | Size of Bullet Bills | `300` | a big Bullet Bill |

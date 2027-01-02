@@ -25,11 +25,13 @@
 // already in use, round robin over the acquired list, those of karts only if there is no other. Shared handouts are counted per light,
 // and a ReleaseLight (0x80561404, item code only) of a shared light drops one share instead of
 // putting a light that is still in use back on the free list. Up to 12 players nothing here
-// changes the game's behaviour.
+// changes the game's behaviour, unless the race may have more items than usual (item_own_limits.cpp): they can use up the pool
+// at any number of players, and then a course object gets a light that is shared instead of none.
 
 #include "abi_bridge.h"
 #include "guest_function_imports.h"
 #include "guest_abi/wide_bytes.h"
+#include "hle/item_own_limits.h"
 #include "kart_batch.h"
 #include "kart_view.h"
 #include "light_pool.h"
@@ -130,7 +132,7 @@ void LightForgetAll() {
     g_ownLights.clear();
     g_drawLights.clear();
 }
-bool ManyPlayers() { return LightPlayers() > kLightInlinePlayers; }
+bool SharesLights() { return LightPlayers() > kLightInlinePlayers || ItemOwnLimits::More() != 0; }
 
 void LightCall(CpuContext* ctx, uint32_t function, uint32_t r3, uint32_t r4, uint32_t r5 = 0) {
     const CpuContext saved = *ctx;
@@ -441,7 +443,7 @@ extern "C" void LightMgrHolder_AcquireLight_80561398(CpuContext* ctx) {
         RT_LOGF("light-pool", "%u racers: past the first %u %s\n", LightPlayers(), kLightKeepKarts,
                 enough ? "every kart has a light of its own" : "karts share lights, the pool is too small");
     }
-    if (ctx->gpr[3] != 0 || !ManyPlayers()) {
+    if (ctx->gpr[3] != 0 || !SharesLights()) {
         return;
     }
     const uint32_t count = Memory::Read16(holder + kAcquiredCount);
