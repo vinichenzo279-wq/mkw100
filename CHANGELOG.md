@@ -4,7 +4,7 @@ What changed in each version, newest first. F10 and the first lines of the log s
 
 Numbers: the middle one goes up with new features, the last one with fixes and smaller additions.
 
-## 1.3.3 (not released yet)
+## 1.3.3 (2 January 2027)
 
 Races of more than 12 racers can end differently than in 1.3.2. Races of 12 stay as in the original game, except on Very Hard and Impossible.
 
@@ -17,10 +17,10 @@ Races of more than 12 racers can end differently than in 1.3.2. Races of 12 stay
 - **Fixed: after the finish your kart drove off the track into a wall** in big races. It headed for the place where it had started. Now it drives on along the road.
 - **Fixed: on Retro Rewind's Dolphin Shoals the field started far behind the start line**, on a jump, in races of more than 12 racers. The same on two more of its tracks, where the floor at the line is an object and not part of the road.
 - **Fixed: black shells, bananas and boxes** in races of more than 48 racers. A racer with a Blooper's ink in the face passed the darkness on to everything they threw, and it stayed on the item.
-- **Fixed: a crash in very long races of thousands of racers** ("Missing translated function"). An item that was dropped or taken away twice was counted twice, until the game's list of items was too short. It happened to a player after 20 minutes with 5,120 Donkey Kongs; thank you for the report.
+- **A crash in very long races of thousands of racers should be gone** ("Missing translated function"). An item that was dropped or taken away twice was counted twice, until the game's list of items was too short. It happened to a player after 20 minutes with 5,120 Donkey Kongs; thank you for the report. We could not make it happen here, so if you ever see it again, please send a report.
 - **Fixed: the winning music for a bad place** in races of more than 255 racers. The 2,369th of 2,500 counted as the 65th.
 - **Faster with many racers** (all by IchNukeDichWeg). Steps a second with 1,000 racers on a laptop (Ryzen 7 PRO 6850U, without a window): team races 24 -> 50, a race full of Bob-ombs 27 -> 39, Dry Dry Ruins 35 -> 38. Balloon battles of more than 12 racers and Rainbow Road are faster too, and races where all karts are solid a little. MKW100 also counts the cores of a PC correctly now, so processors without two threads for each core get more out of it.
-- **Faster on tracks with moving floors, and when many racers have a star** (by IchNukeDichWeg). Karts on a moving part of the track no longer wait for each other. Steps a second with 1,000 racers on the same laptop: Ghost Valley 2 46 -> 51, Grumble Volcano 55 -> 58, Toad's Factory 58 -> 62, Coconut Mall 56 -> 58; Moo Moo Meadows with a star for everybody every 10 seconds 21 -> 22.
+- **Faster on tracks with moving floors, and when many racers have a star** (by IchNukeDichWeg). Karts on a moving part of the track no longer wait for each other. Steps a second with 1,000 racers on the same laptop, 1.3.2 and now: Ghost Valley 2 44 -> 49, Grumble Volcano 53 -> 58, Toad's Factory 59 -> 61, Coconut Mall 56 -> 58; Moo Moo Meadows with a star for everybody every 10 seconds 21 -> 22.
 - **Faster in Ghost Valley 2**: blocks that fell no longer cost anything. With 1,000 racers they slowed the whole race down. F10, Race, Advanced, **Ghost Valley 2: loose blocks** leaves them out altogether, which helps in the first 20 seconds of very big races.
 - **Fixed: races with very many Bob-ombs could end differently** on PCs with a different number of cores (by IchNukeDichWeg).
 - **New: a button for your European game file** (Windows). MKW100 needs the European game (PAL). If your WiiCompiled has the American or Japanese one, press **Choose your European game file** in the MKW100 window: it unpacks the file into its own folder in a minute or two, and your WiiCompiled stays as it is. Until now WiiCompiled had to be removed and installed again for that.
