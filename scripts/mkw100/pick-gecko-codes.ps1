@@ -24,11 +24,11 @@ $options = Join-Path $Repo 'install-options.json'
 $saved = $null
 if (Test-Path -LiteralPath $options) {
     $saved = Get-Content -LiteralPath $options -Raw | ConvertFrom-Json
-    if ($saved.PSObject.Properties['InstallRoot'] -and $saved.InstallRoot) {
-        $assets = Join-Path $saved.InstallRoot 'BuildWorkspace\Assets'
-        $dol = Join-Path $assets 'main.dol'; $rel = Join-Path $assets 'StaticR.rel'
-        if ((Test-Path -LiteralPath $dol) -and (Test-Path -LiteralPath $rel)) { $gameArgs += @('--dol', $dol, '--rel', $rel) }
-    }
+}
+# The two programs the game was built from; WiiCompiled's can be of another region.
+foreach ($assets in @((Join-Path $Repo 'Assets')) + @(if ($saved -and $saved.PSObject.Properties['InstallRoot'] -and $saved.InstallRoot) { Join-Path $saved.InstallRoot 'BuildWorkspace\Assets' })) {
+    $dol = Join-Path $assets 'main.dol'; $rel = Join-Path $assets 'StaticR.rel'
+    if ((Test-Path -LiteralPath $dol) -and (Test-Path -LiteralPath $rel)) { $gameArgs += @('--dol', $dol, '--rel', $rel); break }
 }
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('mkw100-gecko-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $temp | Out-Null
