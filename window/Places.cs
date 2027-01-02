@@ -31,6 +31,8 @@ namespace Mkw100.Window
         public static string Repository = Website;
         public static string SettingsFile = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"MKW100\window.json");
+        // Windows is asked each time, as it can be moved and is often in OneDrive. "" when there is none.
+        public static Func<string> Desktop = () => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
         public static bool IsMkw100(string folder)
         {

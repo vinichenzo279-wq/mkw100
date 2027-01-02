@@ -273,7 +273,7 @@ if ((Invoke-Git @('rev-parse', 'HEAD')) -ne $new) {
 Invoke-Git (@('submodule', 'update', '--init') + @(if ($cutShort) { '--force' })) -Show
 if (!$gitOk) { Stop-Update 'The graphics library could not be downloaded. The game you have still works. Start Update-MKW100.cmd again later.' 'library' }
 [IO.File]::Delete($note)
-if ($onlyTexts) { Write-Host 'They are here now. The game stays as it is.'; exit 0 }
+if ($onlyTexts) { Add-MyStuff $Repo; Write-Host 'They are here now. The game stays as it is.'; exit 0 }
 if ($NoBuild) { Write-Host 'The new source is here. Run Install-MKW100.cmd to build it.'; exit 0 }
 
 # The new version's installer, in its own process: this script is still the old one.

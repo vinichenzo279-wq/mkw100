@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 
 namespace Mkw100.Window
 {
@@ -36,6 +37,7 @@ namespace Mkw100.Window
     // What the working page shows: the steps, how far it is, and the text for "Show details".
     sealed class Work
     {
+        const double Long = 180;        // seconds without anything new, after which the player is told that it goes on
         public string Title = "", Doing = "";   // "Installing MKW100 1.3", "installing"
         public readonly List<WorkStep> Steps = new List<WorkStep>();
         public int Step = -1;
@@ -44,19 +46,37 @@ namespace Mkw100.Window
         public double? SecondsLeft;
         public bool Stopping;
         public readonly Log Log = new Log();
+        public Func<double> Seconds;                    // since it began. Tests and pictures put their own clock in place.
+        public Func<bool> Alive = () => false;          // whether the program that does the work is really still there
+        double heard;
 
-        public void SetSteps(IEnumerable<WorkStep> steps) { Steps.Clear(); Steps.AddRange(steps); Step = -1; }
+        public Work()
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            Seconds = () => clock.Elapsed.TotalSeconds;
+            Log.Added = Heard;
+        }
+
+        // Something new has come. What the job only says again, every few seconds, is nothing new.
+        public void Heard() { heard = Seconds(); }
+
+        // True only when nothing has gone wrong as far as anybody can tell: of a program that is gone nobody may say that it works.
+        public bool Slow { get { return !Stopping && Seconds() - heard >= Long && Alive(); } }
+
+        public void SetSteps(IEnumerable<WorkStep> steps) { Steps.Clear(); Steps.AddRange(steps); Step = -1; Heard(); }
 
         public void Begin(string id)
         {
             int at = Steps.FindIndex(s => s.Id == id);
-            if (at > Step) Step = at;
+            if (at > Step) { Step = at; Heard(); }
         }
 
         // The bar never goes back.
         public void Progress(double? fraction, string text, double? secondsLeft)
         {
+            double before = Fraction;
             if (fraction.HasValue) Fraction = Math.Max(Fraction, Math.Min(1, Math.Max(0, fraction.Value)));
+            if (Fraction > before || (text != null && text != Text)) Heard();
             if (text != null) Text = text;
             SecondsLeft = secondsLeft;
         }
@@ -83,9 +103,11 @@ namespace Mkw100.Window
         const int Most = 3000;
         readonly Queue<string> lines = new Queue<string>();
         public int Written { get; private set; }
+        public Action Added = delegate { };
 
         public void Add(string line)
         {
+            Added();
             lines.Enqueue(line.Length > 2000 ? line.Substring(0, 2000) + "..." : line);
             if (lines.Count > Most) lines.Dequeue();
             Written++;

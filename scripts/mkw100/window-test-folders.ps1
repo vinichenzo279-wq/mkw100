@@ -113,12 +113,13 @@ foreach ($stage in @(, @('', 'play', 'WiiCompiled.exe')) + @(if ($mod) { , $mod 
     [IO.File]::WriteAllText((Join-Path $folder 'version.txt'), $number)
     Write-Host "staged in $folder."
 }
+Add-MyStuff $PSScriptRoot
 $saved = Join-Path $PSScriptRoot 'install-options.json'
 $chosen = [ordered]@{ InstallRoot = $InstallRoot; RetroRewind = $RetroRewind; ItemFever = $ItemFever; ItemFeverItems = $ItemFeverItems; SplitScreen8 = $SplitScreen8; GeckoCodes = $GeckoCodes }
 if (Test-Path -LiteralPath $saved) { $old = [IO.File]::ReadAllText($saved) | ConvertFrom-Json; foreach ($name in @('Editions', 'Folders', 'Built')) { if ($old.PSObject.Properties[$name]) { $chosen[$name] = $old.$name } } }
 [pscustomobject]$chosen | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $saved -Encoding UTF8
 # A helper that outlives the installer and keeps its output open, as a compiler server does.
-if (Wish 'helper') { Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 12' -NoNewWindow }
+if (Wish 'helper') { [IO.File]::WriteAllText((Join-Path $logs 'helper.txt'), ''); Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 25' -NoNewWindow }
 '@
 
 function Get-Sha([string]$Text, [string]$Kind = 'SHA256') { $sum = [Security.Cryptography.HashAlgorithm]::Create($Kind); return -join ($sum.ComputeHash($Utf8.GetBytes($Text)) | ForEach-Object { $_.ToString('x2') }) }

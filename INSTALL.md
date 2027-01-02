@@ -69,18 +69,21 @@ The window shows what your PC has and what is missing:
 
 MKW100 is built on your own PC, so this takes a while. If something stops it, the window says why and has a button for what to do.
 
+After the first installation the window asks whether you want a shortcut to MKW100 on your desktop. You can also make one later: **Help**, **Shortcut on the desktop**.
+
 Your WiiCompiled folder is only read from; nothing in it is changed, and your normal WiiCompiled saves are left alone.
 
 Does no window open? Look in **Windows Security**, App & browser control. If **Smart App Control** is on there, Windows blocks programs that are built on your own PC, and MKW100 is one: it can't run on this PC while that is on. Otherwise take the other way: [Without the window](#without-the-window).
 
 ## Step 4: Play
 
-Press **Play** in the window. Next time, double-click **MKW100.cmd** in your MKW100 folder.
+Press **Play** in the window. Next time, double-click the shortcut on your desktop, or **MKW100.cmd** in your MKW100 folder.
 
 - The first start takes longer, once: a black screen says "Compiling shaders, please hold on" and counts down. Just wait, the game opens by itself after three minutes at most.
 - On the first launch, create a new licence in the game's menus.
 - Set the number of racers in **F10**, Race, or in the **Racers** row of the VS rules page.
 - Press **F10** in the game for MKW100's settings (racers, teams, items, elimination, chaos, picture, sound, controls and more). They are saved in `play\UserData\Config.toml`.
+- Your own tracks, textures and music go into the folder `play\MyStuff`, with the names of the game's files. **My Stuff** under **Help** opens it. Retro Rewind, Item Fever and the others have a `MyStuff` in their own folders ([more about it](README.md#my-stuff-replacement-files)).
 - Online play is still being tested: in the main menu press **F10**, Online, to open a room or join a friend's. Everybody needs the same version. [How it works](docs/mkw100/netplay-tester.md), also between Windows and a Mac.
 - Big races are heavy. Start with about 100 racers and go up while "Game speed" at the bottom right stays near 100%.
 
@@ -215,10 +218,10 @@ MKW100 is only its own folder. There is nothing to uninstall in Windows, and you
 
 1. Close the game and the MKW100 window, and rename the folder `mkw100` to `mkw100-old`.
 2. Start **MKW100-Setup.exe** ([step 2](#step-2-get-mkw100)) and choose a new folder.
-3. To keep your licence and records, copy the folder `NAND` from `mkw100-old\play\UserData` into the new `play\UserData` before you play. Your videos are in `mkw100-old\play\UserData\Recordings`.
-4. When everything works, delete `mkw100-old`.
+3. To keep your licence and records, copy the folder `NAND` from `mkw100-old\play\UserData` into the new `play\UserData` before you play. Your videos are in `mkw100-old\play\UserData\Recordings`, and your own tracks and textures in `mkw100-old\play\MyStuff`.
+4. When everything works, delete `mkw100-old`. A shortcut on your desktop that belongs to the old folder goes too: the new installation offers a new one.
 
-**To remove MKW100,** keep what you want from `play\UserData` and delete the `mkw100` folder. Delete it in Explorer (right click, Delete), not with a command: the folder `Dependencies` in it is a link into WiiCompiled, and some commands would empty what it leads to.
+**To remove MKW100,** keep what you want from `play\UserData` and `play\MyStuff`, and delete the shortcut on your desktop and the `mkw100` folder. Delete the folder in Explorer (right click, Delete), not with a command: the folder `Dependencies` in it is a link into WiiCompiled, and some commands would empty what it leads to.
 
 Retro Rewind and Item Fever versions are described in `README.md`.
 

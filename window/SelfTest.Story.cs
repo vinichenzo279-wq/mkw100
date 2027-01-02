@@ -27,6 +27,7 @@ namespace Mkw100.Window
             scratch = folder;
             target = World("target");
             Places.SettingsFile = Path.Combine(folder, @"settings\window.json");
+            NewDesktop("1");
             Places.Repository = World("remote");
             OnlyOurGitSettings();
             if (holdOn) { Hold(); return 1; }
@@ -215,7 +216,12 @@ namespace Mkw100.Window
                 Must(!back && files && work.Fraction == 1, "the bar: back " + back + ", files " + files + ", at the end " + work.Fraction);
                 Same("check,translate,prepare,build,copy", string.Join(",", work.Steps.ConvertAll(s => s.Id).ToArray()), "steps");
                 Same(View.Ready, shell.View, "page");
-                Shows("MKW100 1.3.0 is ready.", "Retro Rewind", "up to date");
+                Wait(() => shell.IsAsking, "the question about the desktop");
+                Look("shortcut-question");
+                Answer(ShortcutQuestion, "Yes, make a shortcut");
+                Wait(() => !shell.IsBusy("shortcut"), "the shortcut");
+                Must(Result(Shortcut.Read(Path.Combine(Places.Desktop(), "MKW100.lnk"))).StartsWith(Path.Combine(target, "MKW100.cmd") + "\n"), "the shortcut leads elsewhere");
+                Shows("MKW100 1.3.0 is ready.", "Retro Rewind", "up to date", "The shortcut MKW100 is on your desktop.");
                 ShowsNot("available");
                 Look("installed");
                 Same("playone", InFolder(@"play\WiiCompiled.exe"), "the normal game");
@@ -394,6 +400,10 @@ namespace Mkw100.Window
                 Shows("There are no recordings yet.");
                 Press("OK");
                 Settle();
+                Press("Open the folder: My Stuff");
+                Settle();
+                Same(Path.Combine(target, @"play\MyStuff"), host.Opened.LastOrDefault(), "My Stuff");
+                Must(Directory.Exists(Path.Combine(target, @"play-rr\MyStuff")) && Directory.Exists(Path.Combine(target, @"play-ss8\MyStuff")), "each version has one");
             });
             Test("Gecko codes", delegate
             {

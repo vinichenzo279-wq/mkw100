@@ -36,8 +36,9 @@ function Invoke-Job([string]$Repo, [string]$Job, $Asked = $null, [string[]]$Path
     $text = $process.StandardOutput.ReadToEndAsync()
     $process.WaitForExit()
     $seconds = $clock.Elapsed.TotalSeconds
+    $ended = [DateTime]::UtcNow     # not later: a helper left behind holds the output open, and the next line waits for its end
     $lines = $text.Result -split "`r?`n"
-    $ran = @{ code = $process.ExitCode; errors = $errors.Result; seconds = $seconds; log = @($lines | Where-Object { !$_.StartsWith('@mkw ') }) -join "`n"; events = @() }
+    $ran = @{ code = $process.ExitCode; errors = $errors.Result; seconds = $seconds; ended = $ended; log = @($lines | Where-Object { !$_.StartsWith('@mkw ') }) -join "`n"; events = @() }
     $process.Dispose()
     try { $ran.events = @($lines | Where-Object { $_.StartsWith('@mkw ') } | ForEach-Object { $_.Substring(5) | ConvertFrom-Json }) } catch { Check $false "$Job prints events that can be read" $_ }
     $bar = @($ran.events | Where-Object { $_.event -eq 'progress' } | ForEach-Object { [double]$_.fraction })
@@ -57,6 +58,13 @@ function Check-Failed($Ran, [string]$Id, [string]$Action, [string]$Title, [strin
     Check ($Ran.code -eq 1 -and $failure -and $failure.id -eq $Id -and $failure.action -eq $Action -and $failure.title -match $Title -and $failure.hint) $What (Show-Ran $Ran)
 }
 function Get-Calls([string]$Repo) { $file = Join-Path $Repo 'build-logs\calls.txt'; if (Test-Path -LiteralPath $file) { $text = (Get-Text $file).Trim() -split "`n"; [IO.File]::Delete($file); return $text } }
+# The play folders, and what is in the MyStuff of each: "-" nothing, "none" there is no such folder.
+function Get-MyFiles([string]$Repo) {
+    return @(Get-ChildItem -LiteralPath $Repo -Directory -Filter 'play*' | Sort-Object Name | ForEach-Object {
+        $mine = Join-Path $_.FullName 'MyStuff'
+        $has = if (!(Test-Path -LiteralPath $mine -PathType Container)) { 'none' } else { @(Get-ChildItem -LiteralPath $mine -Recurse -File | Sort-Object Name | ForEach-Object { "$($_.Name)=$(Get-Text $_.FullName)" }) -join ' ' }
+        "$($_.Name): $(if ($has) { $has } else { '-' })" }) -join ', '
+}
 function Get-Options([string]$Repo) { return Get-Text (Join-Path $Repo 'install-options.json') | ConvertFrom-Json }
 function Part([string]$Name, [scriptblock]$Do) { if (!$Only -or $Name -match $Only) { Write-Host "`n$Name"; $clock = [Diagnostics.Stopwatch]::StartNew(); & $Do; Write-Host "      ($([int]$clock.Elapsed.TotalSeconds) s)" } }
 
@@ -131,6 +139,7 @@ Part 'install' {
     Check ($ran.code -eq 0 -and (Get-Event $ran 'done').text -eq 'MKW100, Retro Rewind and Item Fever 1.3.0 are ready.' -and @($ran.events | Where-Object { $_.event -eq 'progress' })[-1].fraction -eq 1) 'again: done' (Show-Ran $ran)
     $calls = @(Get-Calls $Home1)
     Check ($calls.Count -eq 1 -and $calls[0] -match '; ItemFever=') '... and only Item Fever was built' ($calls -join "`n")
+    Check ((Get-MyFiles $Home1) -eq 'play: -, play-if: -, play-rr: -') '... and each version has an empty MyStuff' (Get-MyFiles $Home1)
     $options = Get-Options $Home1
     Check ((@($options.Editions) -join ' ') -eq 'base rr if' -and $options.Folders.rr -eq $rr -and $options.InstallRoot -eq $Wii -and $options.Built.if.if -eq (Get-Sha 'if') -and $options.Built.rr.rr -eq (Get-Sha 'rr')) 'the choice is remembered' ($options | ConvertTo-Json -Depth 5)
     $bytes = [IO.File]::ReadAllBytes((Join-Path $Home1 'install-options.json'))
@@ -173,7 +182,9 @@ Part 'install with the rest of the mods' {
     $calls = @(Get-Calls $repo)
     Check ($ran.code -eq 0 -and $calls.Count -eq 3 -and $calls[0] -match "ItemFeverItems=.*RetroRewind=" -and $calls[1] -match 'SplitScreen8=.*mkwii-8p-splitscreen-1\.2\.0$' -and $calls[2] -match 'GeckoCodes=.*my-codes\.txt') 'Retro Rewind + Item Fever, 8 players, Gecko codes' ((Show-Ran $ran) + ($calls -join "`n"))
     Check (@(Get-ChildItem -LiteralPath $repo -Directory -Filter 'play*').Count -eq 4) '... each in its own folder'
-    Check ($ran.seconds -lt 30) 'a helper that stays behind is not waited for' "$($ran.seconds) s"
+    # From the start of the last one on: how long the builds before it take says more about the PC.
+    $after = ($ran.ended - (Get-Item -LiteralPath (Join-Path $repo 'build-logs\helper.txt')).LastWriteTimeUtc).TotalSeconds
+    Check ($after -lt 20) 'a helper that stays behind is not waited for' "$after s of its 25; $($ran.seconds) s in all"
     $ran = Invoke-Job $repo 'install' @{ wiicompiled = $null; editions = @('rrif'); folders = @{ rr = (Join-Path $Mods 'new\RetroRewind6') } } @($Tools, $GitFolder) $Roaming
     Check-Failed $ran 'mod-versions' 'choose_mod' 'This Retro Rewind is a version MKW100 does not know' 'a Retro Rewind that does not go with Item Fever'
     # The mod got a new version since: what was built from the old one is not current.
@@ -382,6 +393,16 @@ Part 'update' {
     Put (Join-Path $seed 'README.md') 'better text'; & $push 'Words'
     $news = Get-Event (Invoke-Job $player 'check-update') 'state'
     Check (!$news.available) 'check-update: new texts are no update' ($news | ConvertTo-Json)
+    # A folder from before 1.3.3 has no MyStuff yet. The player has one in play-rr already, with files in it.
+    [IO.Directory]::Delete((Join-Path $player 'play\MyStuff'))
+    Put (Join-Path $player 'play-rr\MyStuff\castle_course.szs') 'my track'; Put (Join-Path $player "play-rr\MyStuff\J${Accent}rg's [1]\strm\x.brstm") 'my song'
+    $mine = "play: -, play-rr: castle_course.szs=my track x.brstm=my song"
+    $ran = Invoke-Job $player 'check-update'
+    Check ((Get-MyFiles $player) -match '^play: none') 'only looking for an update makes no MyStuff'
+    $ran = Invoke-Job $player 'update' @{ editions = @('base', 'rr') }
+    Check ($ran.code -eq 0 -and @(Get-Calls $player).Count -eq 0 -and (Get-Text (Join-Path $player 'README.md')) -eq 'better text') 'update: only new texts, nothing built' (Show-Ran $ran)
+    Check ((Get-MyFiles $player) -eq $mine) '... the missing MyStuff is made, and the one with files in it stays as it is' (Get-MyFiles $player)
+    [IO.Directory]::Delete((Join-Path $player 'play\MyStuff'))
 
     # A new version, whose own window.ps1 is another one: the one that is running ends its work all the same.
     Put (Join-Path $seed 'VERSION.txt') "1.3.1`n"; Put (Join-Path $seed 'runtime\game.txt') 'two'
@@ -397,6 +418,9 @@ Part 'update' {
     Check ((@(Get-Event $ran 'steps').steps | ForEach-Object { $_.id }) -join ' ' -eq 'check save download translate prepare build copy' -and @($ran.events | Where-Object { $_.event -eq 'step' }).Count -eq 7) '... all steps' (Show-Ran $ran)
     Check ((Get-Text (Join-Path $player 'play\UserData\NAND\save.bin')) -eq 'save' -and @(Get-ChildItem -LiteralPath (Join-Path $player 'play\backups') -Directory -ErrorAction SilentlyContinue).Count -eq 1) '... and the saves were copied'
     Check ((Get-Text (Join-Path $player 'scripts\mkw100\window.ps1')) -eq "'new'`n") '... and window.ps1 was replaced while it ran'
+    Check ((Get-MyFiles $player) -eq $mine) '... and MyStuff as well: made where it was missing, and no file of the player is touched' (Get-MyFiles $player)
+    Put (Join-Path $player 'play\MyStuff\new.szs') 'put there after the update'
+    $mine = "play: new.szs=put there after the update, play-rr: castle_course.szs=my track x.brstm=my song"
     Put (Join-Path $seed 'scripts\mkw100\window.ps1') $newJob; & $push 'The window again'
     Git-In $player @('pull', '-q') | Out-Null
 
@@ -404,10 +428,12 @@ Part 'update' {
     Check ((@($state.previous) | ForEach-Object { "$($_.edition) $($_.version)" }) -join ', ' -eq 'base 1.3.0, rr 1.3.0') 'state: the versions before' ($state.previous | ConvertTo-Json)
     $ran = Invoke-Job $player 'previous' @{ edition = 'base' }
     Check ($ran.code -eq 0 -and (Get-Text (Join-Path $player 'play\WiiCompiled.exe')) -eq 'playone' -and (Get-Event $ran 'done').text -match '1\.3\.0') 'previous: back to the one before' (Show-Ran $ran)
+    $kept = !(Test-Path -LiteralPath (Join-Path $player 'play\previous\MyStuff'))
+    Check ($kept -and (Get-MyFiles $player) -eq $mine) '... and MyStuff stays where it is, with what is in it' (Get-MyFiles $player)
     $state = Get-Event (Invoke-Job $player 'state') 'state'
     Check (!$state.editions[0].current -and $state.editions[0].version -eq '1.3.0' -and $state.editions[1].current) 'state: that one is not the newest'
     $ran = Invoke-Job $player 'previous' @{ edition = 'base' }
-    Check ($ran.code -eq 0 -and (Get-Text (Join-Path $player 'play\WiiCompiled.exe')) -eq 'playtwo') 'previous: and forward again' (Show-Ran $ran)
+    Check ($ran.code -eq 0 -and (Get-Text (Join-Path $player 'play\WiiCompiled.exe')) -eq 'playtwo' -and (Get-MyFiles $player) -eq $mine) 'previous: and forward again' (Show-Ran $ran)
     Check-Failed (Invoke-Job $player 'previous' @{ edition = 'gecko' }) 'no-previous' 'none' 'no earlier version' 'previous: there is none'
 
     Put (Join-Path $player 'README.md') 'my own words'
@@ -520,6 +546,19 @@ Part 'report and open' {
     Check ($null -eq $none.path -and $none.problem -match '^There are no recordings yet\.') 'open: nothing there yet'
     Put (Join-Path $repo 'play\UserData\NAND\a') ''
     Check ((& $open 'saves' 'base').path -eq (Join-Path $repo 'play\UserData\NAND')) 'open: saves'
+    Put (Join-Path $repo 'play\portable.txt') ''
+    $stuff = Join-Path $repo 'play\MyStuff'
+    Check ((& $open 'mystuff' 'base').path -eq $stuff -and (Test-Path -LiteralPath $stuff)) 'open: My Stuff, which is made when it is missing'
+    Put (Join-Path $stuff 'a.szs') 'mine'
+    Check ((& $open 'mystuff' 'base').path -eq $stuff -and (Get-Text (Join-Path $stuff 'a.szs')) -eq 'mine') '... and stays when it is there'
+    Check ((& $open 'mystuff' 'if').problem -eq 'Item Fever is not installed.') '... and not of a version that is not there'
+    $own = Join-Path $Work "my stuff [9] $Accent"
+    Put (Join-Path $repo 'play\UserData\Config.toml') "[paths]`nmy_stuff = `"$($own.Replace('\', '/'))`"`n"
+    Check ((& $open 'mystuff' 'base').problem -match 'name another folder for My Stuff, and it is not there: .*my stuff \[9\]') 'open: the settings name another folder for it, which is gone'
+    [IO.Directory]::CreateDirectory($own) | Out-Null
+    Check ((& $open 'mystuff' 'base').path -eq $own) '... and when it is there, that one opens'
+    Put (Join-Path $repo 'play\UserData\Config.toml') "[paths]`nmy_stuff = `"${gone}:/my stuff`"`n"
+    Check ($null -ne (& $open 'mystuff' 'base').problem) '... also on a drive that is not connected, there is an answer'
 }
 
 Part 'the last crash' {
@@ -655,9 +694,13 @@ foreach ($file in @('WiiCompiled.exe', 'RetroRewind.exe', 'sdl.dll', 'initial_pi
 exit 0
 '@
     Put (Join-Path $repo 'play\UserData\Config.toml') "# mine`r`n[paths]`r`ndvd_root = `"$($real.Replace('\', '/'))/GameAssets/DATA`"`r`nnand_root = `"x`"`r`n"
+    Put (Join-Path $repo 'play-rr\MyStuff\Race\Course\castle_course.szs') 'my track'        # put there before there was a button for it
+    Put (Join-Path $repo 'play-ikw\portable.txt') ''; Put (Join-Path $repo 'play-ikw\OldMod.exe') 'x'
+    $tracks = 'play: -, play-if: -, play-ikw: none, play-rr: castle_course.szs=my track'
     $ran = Invoke-Job $repo 'install' @{ wiicompiled = $moved; editions = @('rr', 'if'); folders = @{ rr = $Mods; if = (Join-Path $Mods 'IF') } }
     $options = Get-Options $repo
     Check ($ran.code -eq 0 -and (Get-Text (Join-Path $repo 'play-rr\RetroRewind.exe')) -eq 'RetroRewind.exe' -and (Get-Text (Join-Path $repo 'play-if\ItemFever.exe')) -eq 'RetroRewind.exe') 'the window and the real installer' (Show-Ran $ran)
+    Check ((Get-MyFiles $repo) -eq $tracks) '... each version it builds has a MyStuff, and the player''s own files in one are left alone' (Get-MyFiles $repo)
     Check ((Get-Text (Join-Path $repo 'play-rr\RetroRewind6\Binaries\Code.pul')) -eq 'rr' -and (Get-Item -LiteralPath (Join-Path $repo 'play-rr\RetroRewind6\Binaries')).LinkType -eq 'Junction') '... the mod''s folders are links'
     Check (@($options.Editions).Count -eq 2 -and $options.Folders.rr -eq (Join-Path $Mods 'RetroRewind6') -and $options.Built.if.if -eq (Get-Sha 'if') -and $options.Built.rr.rr -eq (Get-Sha 'rr')) '... and the window''s choices stay in install-options.json' ($options | ConvertTo-Json -Depth 5)
     Check ((Get-Text (Join-Path $repo 'play\UserData\Config.toml')) -eq "# mine`r`n[paths]`r`ndvd_root = `"$($moved.Replace('\', '/'))/GameAssets/DATA`"`r`nnand_root = `"x`"`r`n") 'the settings name the new place of the game files, and nothing else is new' (Get-Text (Join-Path $repo 'play\UserData\Config.toml'))
@@ -741,6 +784,7 @@ exit 0
     Check ($ran.code -eq 0 -and (Get-Text $config) -match 'corrected') 'repair: settings that were corrected since are left alone' (Show-Ran $ran)
     $ran = Invoke-Job $repo 'install' @{ wiicompiled = $null; editions = @('rr'); folders = @{} }
     Check ($ran.code -eq 0 -and (Test-Path -LiteralPath (Join-Path $Mods 'RetroRewind6\Binaries\Code.pul'))) 'again, with the folders it remembers; the mod is untouched' (Show-Ran $ran)
+    Check ((Get-MyFiles $repo) -eq $tracks) '... and so are the player''s own files in MyStuff' (Get-MyFiles $repo)
     # Links go first, so that whoever deletes the work folder can't reach through them.
     foreach ($one in @('play-rr\RetroRewind6\Binaries', 'play-if\ItemFever\Binaries')) { $path = Join-Path $repo $one; if (Test-Path -LiteralPath $path) { [IO.Directory]::Delete($path, $false) } }
 }

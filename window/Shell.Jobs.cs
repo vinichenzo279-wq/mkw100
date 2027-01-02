@@ -61,6 +61,7 @@ namespace Mkw100.Window
             string file = await Task.Run(() => JobRun.WriteOptions(options));
             var run = new JobRun(start.JobScript, job, file, Work, Post);
             run.Changed = delegate { if (View == View.Working) Refresh(); };
+            Work.Alive = () => run.Running;
             cancelWork = run.Cancel;
             workEnd = run.Result;
             CloseWorkingDetails();
@@ -297,6 +298,48 @@ namespace Mkw100.Window
             await Replaced(result, editions);
             await After(result, "The installation stopped", () => Install(editions, repair, codes),
                 "*" + what + " is ready.* " + (first ? "The first start takes one to three minutes. In the game, first create a licence." : "The first start takes one to three minutes."));
+            if (first && result.Ok && View == View.Ready) Go("shortcut", OfferShortcut);
+        }
+
+        // ---- the shortcut on the desktop
+
+        // Once, after the first installation. Whoever says no finds it under Help.
+        async Task OfferShortcut()
+        {
+            if (!await Task.Run(() => Shortcut.IsPossible(start.Repo) && Places.Desktop().Length > 0)) return;
+            try { if (await Shortcut.Find(start.Repo) != null) return; }
+            catch (Exception e) { if (!Shortcut.IsTrouble(e)) throw; return; }
+            if (await AskForShortcut() != 0) return;
+            string name = await MakeShortcut();
+            if (name == null || Notice == null) return;
+            Notice += "\nThe shortcut *" + name + "* is on your desktop.";
+            Refresh();
+        }
+
+        internal Task<int> AskForShortcut()
+        {
+            return Ask("Do you want MKW100 on your desktop?", "A double-click there opens this window, where you play and update MKW100. You can also do this later, under *Help*.", "Yes, make a shortcut", "No, thanks");
+        }
+
+        public async Task AddShortcut()
+        {
+            ShortcutNote = null;
+            Refresh();
+            string name = await MakeShortcut();
+            if (name != null) ShortcutNote = "*Done.* The shortcut *" + name + "* is on your desktop.";
+        }
+
+        // Its name, or null when it did not work, and then the player knows that.
+        async Task<string> MakeShortcut()
+        {
+            string problem = "A part of the MKW100 folder is missing: MKW100.cmd";
+            if (await Task.Run(() => Shortcut.IsPossible(start.Repo)))
+            {
+                try { return await Shortcut.Make(start.Repo); }
+                catch (Exception e) { if (!Shortcut.IsTrouble(e)) throw; problem = "Windows says: " + e.Message; }
+            }
+            await Ask("The shortcut was not made", problem, "OK");
+            return null;
         }
 
         // The same version once more, for files that are gone or damaged. What the build has already is not made again.
@@ -446,6 +489,7 @@ namespace Mkw100.Window
             // Two gits that fetch into one folder get in each other's way.
             for (int i = 0; i < 100 && busy.Contains("news"); i++) await Task.Delay(100);
             string newest = News != null && News.Available ? News.Newest : Texts.Version(State.Version);
+            bool first = State.Main == null;
             var options = new Dictionary<string, object> { { "editions", editions } };
             // Chosen since the last installation, because the old ones were not there any more.
             if (Choice.WiiCompiledChosen) options["wiicompiled"] = Choice.WiiCompiled;
@@ -455,6 +499,7 @@ namespace Mkw100.Window
                 "You can keep using your PC, it is only a bit slower.\nSettings and saves are copied first. The version you have now is kept, and you can go back to it.");
             await Replaced(result, editions);
             await After(result, "The update stopped", () => Update(editions), "*MKW100 is up to date.* The first start after an update can take a little longer.");
+            if (first && result.Ok && View == View.Ready) await OfferShortcut();        // that was the first installation too
             if (result.Ok) await TryNewWindow();
         }
 
