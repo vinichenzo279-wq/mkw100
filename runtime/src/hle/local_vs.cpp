@@ -98,8 +98,8 @@ constexpr int kMaxCpuBoost = 200;
 std::atomic<int> veryHardBoost{40};
 std::atomic<int> impossibleBoost{80};
 // [local_vs] impossible_catch_up (F10): how much faster still Impossible racers behind the best human drive (ai_pace.cpp).
-constexpr int kMaxCatchUp = 60, kCatchUpDefault = 20;
-std::atomic<int> impossibleCatchUp{kCatchUpDefault};
+constexpr int kMaxImpossibleCatchUp = 60, kImpossibleCatchUp = 20;
+std::atomic<int> impossibleCatchUp{kImpossibleCatchUp};
 // [local_vs] lap_ko_per_lap (F10, Retro Rewind): Lap KO knockouts per lap past 12 racers; 0 its own setting.
 constexpr int kMaxLapKoPerLap = 25;
 std::atomic<int> lapKoPerLap{0};
@@ -249,7 +249,7 @@ void TakeRaceSettings() {
     local_vs_detail::cpuDifficulty = std::clamp(int(c.localVsCpuDifficulty.value_or(0)), 0, 5);
     local_vs_detail::veryHardBoost = std::clamp(int(c.localVsVeryHardBoost.value_or(40)), 0, local_vs_detail::kMaxCpuBoost);
     local_vs_detail::impossibleBoost = std::clamp(int(c.localVsImpossibleBoost.value_or(80)), 0, local_vs_detail::kMaxCpuBoost);
-    local_vs_detail::impossibleCatchUp = std::clamp(int(c.localVsImpossibleCatchUp.value_or(local_vs_detail::kCatchUpDefault)), 0, local_vs_detail::kMaxCatchUp);
+    local_vs_detail::impossibleCatchUp = std::clamp(int(c.localVsImpossibleCatchUp.value_or(local_vs_detail::kImpossibleCatchUp)), 0, local_vs_detail::kMaxImpossibleCatchUp);
     local_vs_detail::lapKoPerLap = std::clamp(int(c.localVsLapKoPerLap.value_or(0)), 0, local_vs_detail::kMaxLapKoPerLap);
     local_vs_detail::scoring = local_vs_detail::ParseKey(c.localVsScoring, local_vs_detail::scoringKeys);
     local_vs_detail::itemDistribution = c.localVsItemDistribution
@@ -783,7 +783,7 @@ void BindSettings() {
     bind("cpu_difficulty", difficulty);
     bind("very_hard_boost", NumberSetting(veryHardBoost, "very_hard_boost", 40, 0, kMaxCpuBoost));
     bind("impossible_boost", NumberSetting(impossibleBoost, "impossible_boost", 80, 0, kMaxCpuBoost));
-    bind("impossible_catch_up", NumberSetting(impossibleCatchUp, "impossible_catch_up", kCatchUpDefault, 0, kMaxCatchUp));
+    bind("impossible_catch_up", NumberSetting(impossibleCatchUp, "impossible_catch_up", kImpossibleCatchUp, 0, kMaxImpossibleCatchUp));
     bind("loose_blocks", {.get = [] { return int(LooseBlocks::KeepUpTo()); },
                           .set = [](int to) { LooseBlocks::SetKeepUpTo(uint32_t(to)); SaveSetting("loose_blocks", std::to_string(to)); },
                           .normal = int(LooseBlocks::kKeepUpTo), .low = 12, .high = int(PlayerSlots::kMaxPlayers)});
