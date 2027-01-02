@@ -129,13 +129,18 @@ constexpr uint32_t kMapCharacters = 24;
 // Racers whose markers show the same picture have the same number: the character's, or with a custom character for everyone
 // (base_skins.cpp) its own. MapHeadCount() and up: a picture nobody shares.
 // With teams the markers of the player's side, or with chosen skins (rivals.h) of every side, have a rim in their colour and another depth
-// (team_ui.cpp), so there the same head in another team is another one.
-bool MapTeams() { return Teams::Active(); }
-uint32_t MapHeadCount() { return (kMapCharacters + BaseSkins::HeadGroups()) * (MapTeams() ? Teams::kMaxTeams : 1u); }
-uint32_t MapHeadOf(uint32_t racedata, uint32_t racer, bool teams) {
+// (team_ui.cpp), so there the same head in another team is another one. With the game's own red and blue (balloon battles) 0x807EB3CC
+// gives every marker such a rim.
+enum class MapSides { None, Teams, RedBlue };
+MapSides MapTeams() {
+    if (Teams::Active()) return MapSides::Teams;
+    return Memory::Read32(Memory::Read32(0x809BD728) + 0xB90) & 2 ? MapSides::RedBlue : MapSides::None;
+}
+uint32_t MapHeadCount() { return (kMapCharacters + BaseSkins::HeadGroups()) * (MapTeams() != MapSides::None ? Teams::kMaxTeams : 1u); }
+uint32_t MapHeadOf(uint32_t racedata, uint32_t racer, MapSides sides) {
     uint32_t team = 0;
-    if (teams) {
-        team = Teams::TeamOf(racer);
+    if (sides != MapSides::None) {
+        team = sides == MapSides::Teams ? Teams::TeamOf(racer) : MemoryInline::FlatRead32(racedata + MKW100_PlayerSlotOffset(racer) + 0xF4);
         if (team >= Teams::kMaxTeams) return ~0u;
     }
     const uint32_t before = team * (kMapCharacters + BaseSkins::HeadGroups());
@@ -146,7 +151,7 @@ uint32_t MapHeadOf(uint32_t racedata, uint32_t racer, bool teams) {
 
 bool BatchMapHeads() {
     static const bool plain = std::getenv("MKW100_TEST_PLAIN_MAP") != nullptr;
-    return !plain && !LocalVs::PlainMap() && !(Memory::Read32(Memory::Read32(0x809BD728) + 0xB90) & 2);
+    return !plain && !LocalVs::PlainMap();
 }
 
 // project the copies every tick, even between animation updates (807e08e4 and 807eb3cc)
@@ -343,7 +348,7 @@ bool DrawMapHeads(CpuContext* ctx, uint32_t group, uint32_t count, uint32_t pass
     struct Marker { uint32_t look, head, place; };
     std::vector<Marker> markers;
     markers.reserve(racers);
-    const bool teams = MapTeams();
+    const MapSides sides = MapTeams();
     std::vector<MapHead> looks;  // of each marker, read in the racers' order: the loops further down go by place, all over the memory
     looks.reserve(racers);
     static PlacesAhead<12> ahead;
@@ -362,7 +367,7 @@ bool DrawMapHeads(CpuContext* ctx, uint32_t group, uint32_t count, uint32_t pass
         });
         if (MemoryInline::FlatRead8(control + 0x80)) continue;
         ++drawn;
-        const uint32_t head = MapHeadOf(rd, i, teams);
+        const uint32_t head = MapHeadOf(rd, i, sides);
         if (head < sources.size() && sources[head] == 0) {
             sources[head] = control;
             ++kinds;
@@ -389,9 +394,12 @@ bool DrawMapHeads(CpuContext* ctx, uint32_t group, uint32_t count, uint32_t pass
         if (racers > 12 && look.depth <= 12.0f) look.depth = 12.0f - 1.2f * float(marker.place) / float(racers);
         heads[marker.head].push_back(look);
     }
-    for (size_t head = 0; teams && head < heads.size(); ++head) {  // all rims, then the heads: each at its racer's depth
-        for (const uint32_t part : {1u, 2u}) if (!heads[head].empty()) DrawMapCopies(ctx, sources[head], heads[head], part);
-    }
+    const auto drawRims = [&] {  // each at its racer's depth
+        for (size_t head = 0; head < heads.size(); ++head) {
+            for (const uint32_t part : {1u, 2u}) if (!heads[head].empty()) DrawMapCopies(ctx, sources[head], heads[head], part);
+        }
+    };
+    if (sides == MapSides::Teams) drawRims();
     for (size_t head = 0; head < heads.size(); ++head) {
         if (heads[head].empty()) continue;
         if (DrawMapCopies(ctx, sources[head], heads[head])) {
@@ -401,6 +409,9 @@ bool DrawMapHeads(CpuContext* ctx, uint32_t group, uint32_t count, uint32_t pass
             for (const MapHead& marker : heads[head]) DrawMapControl(ctx, marker.control, pass);
         }
     }
+    // The game's own heads let the picture behind them through, and a marker draws its head before its rim: the other way round the rim
+    // showed through the head.
+    if (sides == MapSides::RedBlue) drawRims();
     if (turning != 0) RT_LOGF("map-trace", "%u markers in a hit animation, %u of %u drawn in %u batches\n", turning, batched, drawn, batches);
     DrawMapControl(ctx, child(0), pass);
     static bool logged = false;
@@ -441,7 +452,7 @@ extern "C" void ChildDrawOrder_ControlGroupUpdate_805c28d8(CpuContext* ctx) {
         projection.Prepare();
     }
     const uint32_t rd = Memory::Read32(0x809BD728), children = Memory::Read32(group);
-    const bool teams = MapTeams();
+    const MapSides sides = MapTeams();
     std::vector<uint8_t> drawn(MapHeadCount());
     static PlacesAhead<20> ahead;
     for (uint32_t i = 0; i < count; ++i) {
@@ -460,7 +471,7 @@ extern "C" void ChildDrawOrder_ControlGroupUpdate_805c28d8(CpuContext* ctx) {
         }
         // keep the local player, start line and each batch's source layout live
         if (projection.karts && i && i + 1 < count && !MemoryInline::FlatRead8(control + 0x80)) {
-            const uint32_t head = MapHeadOf(rd, i, teams);
+            const uint32_t head = MapHeadOf(rd, i, sides);
             const bool hit = MarkerHit(control);
             if (head < drawn.size() && (!hit || turns)) {
                 if (drawn[head] && ((layoutFrame + i) & 15) && projection.Position(control, i) && (!hit || TurnMarker(control))) continue;

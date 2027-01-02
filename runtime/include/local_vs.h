@@ -11,7 +11,8 @@ void Initialize();
 // The part of it that an online race takes from its host (netplay.cpp, NETPLAY_LOCAL_VS_KEYS), and nothing else: what the player set
 // since the start, Racers for example, is in the running game and in the file, but not in RuntimeConfigFile::Get().
 void TakeRaceSettings();
-// Offline races of this many racers and more, of the normal game and with one player, take the shortcuts patchzyy made for the largest ones.
+// Offline races and balloon battles of this many racers and more, of the normal game and with one player, take the shortcuts patchzyy
+// made for the largest ones. Those that change who bumps whom or how computer racers drive are for races only: LargeRace.
 // 256: measured 30.12.2026 on Luigi Circuit, real grid: 384 racers 42 -> 60 steps a second, 504 racers 26 -> 54. A race of up to 255 stays
 // step for step what it is without them.
 inline constexpr uint32_t kLargeField = 256;
@@ -25,6 +26,7 @@ inline uint32_t LargeFieldFrom() {
     return from;
 }
 bool LargeField();
+bool LargeRace();  // not a battle
 // Of all that, only how the scene and the karts are drawn (scene_groups.cpp), the heads on the minimap (child_draw_order.cpp), and one
 // copy of a kart archive for everybody with that kart and character (kart_archive_share.cpp), which karts need to be drawn together:
 // already from this many racers on. Nothing of the race changes with it, so a race of up to 255 stays step for step what it was, and

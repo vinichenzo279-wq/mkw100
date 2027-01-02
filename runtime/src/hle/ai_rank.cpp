@@ -89,7 +89,7 @@ static void AIRankRestOfStep(CpuContext* ctx, uint32_t self) {
 
 // the ai uses these standings for pace targets. raceinfo still ranks every kart each tick.
 extern "C" void AIRankManager_Update_80741660(CpuContext* ctx) {
-    if (LocalVs::LargeField()) {
+    if (LocalVs::LargeRace()) {
         const uint32_t info = Memory::Read32(0x809BD730);
         if (info && Memory::Read32(info + 0x28) == 2 && (Memory::Read32(info + 0x20) & 3)) {
             const uint32_t self = ctx->gpr[3];
