@@ -877,6 +877,24 @@ Checked on the merged build (bd5533d, course 0x08, headless, CPU racers):
 Not checked: the hashes past 255 with the skip set to 0 on this build, the gain at 2048 (no run
 without the skip to compare with), 4096 racers, and how far karts look on screen.
 
+## How fast the computer racers drive (02.01.2027)
+
+The game gives a computer racer a place to aim for, and with it a distance to the first computer racer (`0x80743F1C`). Closer than that it
+brakes, farther back it gets up to 10 on top of its base speed (`0x80743FB8`). Only 12 racers get such a place. Everybody else kept -1,
+which stands for 3,600 units, was farther back than that from the start and drove with the full 10 on top for the whole race. At 50cc on
+Hard that is 75.5 against a human's 63.8. With 1,000 racers 97 % of them drove like that, with 12 about a third and never for long.
+
+Two of the three groups aim for the place they are in. From the 14th on that read past the end of the table: 70, 20, 90, 1, 0.1, then
+whatever comes.
+
+`ai_pace.cpp` replaces the distance in races of more than 12 computer racers: a share of the brake that grows from the first place to the
+last, and a slow wave for each racer so that they pass each other. Both numbers come from three whole races of 12, on three tracks with 50cc
+and 150cc. `MKW100_TEST_CPU_PACE=game` is the rule from before, `=0.45,0.35` are the two numbers.
+
+Past 255 racers the order of the computer racers is worked out in one step of four (`ai_rank.cpp`). The extra speed for a human in front and
+the clock of the race's phases were left out with it, so the first worked in one step of four and the second ran four times too slowly. And
+four functions read the place as a byte: the 257th counted as 1st.
+
 ## Finding sites
 
 Two diagnostic site lines make a tracing build when added at the top of `array-sites.txt` (after

@@ -4,6 +4,15 @@ What changed in each version, newest first. F10 and the first lines of the log s
 
 Numbers: the middle one goes up with new features, the last one with fixes and smaller additions.
 
+## 1.3.2 (not released yet)
+
+Races of more than 13 racers end differently than in 1.3.1, because of the first point. Races of 12 stay as in the original game.
+
+- **Fixed: computer racers were too fast in big races.** The original game lets a computer racer who fell far behind drive faster for a while, until it has caught up. In big races nearly all of them counted as far behind the whole time and never slowed down again, so they drove faster than you even when nothing helped them. Now they drive as in a race of 12: the ones in front a little faster, the ones at the back slower, and they pass each other. With more than 255 racers, what the original does against a human who is far in front works in every moment now, not in one of four.
+- **Still too fast, or too slow?** F10, Race, **CPU difficulty** goes from Easy to Impossible and counts from the next race.
+- **Faster in Rainbow Road with many racers**, and a little faster everywhere when all karts are solid (both by IchNukeDichWeg).
+- **The install guide has the steps** for changing from an American game to your European one, for starting over, and for removing MKW100. The messages about WiiCompiled say what to press in Wheel Wizard.
+
 ## 1.3.1 (2 January 2027)
 
 A repair for races of thousands of racers. Races end as they do in 1.3.0.
