@@ -126,5 +126,13 @@
  "online-slot-12": {"windows": {"race 1": "d5505c12d4f055a5/9ed0c2f99da4764c"}},
  "online-ink": {"windows": {"race 1": "4cb853f0c3ea4fba/08497a289f2adc32"}},
  "split-ink": {"windows": {"race 1": "4e0bc4a68e125df6/21577d2648e40031"}},
- "if-255": {"windows": {"race 1": "69817d1079588477/b38ea7d1b1cca7c5"}}
+ "if-255": {"windows": {"race 1": "69817d1079588477/b38ea7d1b1cca7c5"}},
+ "lap-1000-04": {"windows": {"race 1": "f16efa3a3fb20786/c29a15e7fb52c838"}},
+ "lap-1000-19": {"windows": {"race 1": "a155f90fc4be678f/0ab542add65b4c01"}},
+ "lap-1000-05": {"windows": {"race 1": "d265e82ec46ac924/bd67cbab8d4aa065"}},
+ "lap-1000-03": {"windows": {"race 1": "b82504619f2ff1ae/4a5c6bf2f05353c6"}},
+ "lap-1000-0e": {"windows": {"race 1": "146a74e398b43aea/4a067f5029fe508d"}},
+ "lap-1000-0d": {"windows": {"race 1": "43d3c9dec64eda0c/28284e31f9d46e8c"}},
+ "lap-1000-08": {"windows": {"race 1": "4bbcd1c03f6a746c/05cc65266c57179a"}},
+ "lap-1000-01": {"windows": {"race 1": "9cd5c21b2d5d07a9/9387d06f512b7098"}}
 }
