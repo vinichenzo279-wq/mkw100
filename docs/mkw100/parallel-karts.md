@@ -38,7 +38,7 @@ The game updates kart 0, then 1, and so on; each sees the ones before it as alre
 on the number of cores, so a kart here waits for exactly the earlier karts that it can touch, and no others.
 
 1. **Before each loop** `KartLoops_MakePlans` lists the pairs of karts that can touch: hitboxes that overlap in the
-   entity index, karts at the same item or course object, a CPU driver and its rival, ink, stars and megas. Human
+   entity index, karts at the same course object or held item, a CPU driver and its rival, ink, stars and megas. Human
    drivers are fences: every CPU driver looks at them.
 2. **`kart_workers.cpp`** hands the karts out in order. A thread that gets a kart waits for the earlier ones in its
    list. The last kart runs on the game thread, after all others.
@@ -69,7 +69,14 @@ on the number of cores, so a kart here waits for exactly the earlier karts that 
    Until 30.12.2026 every kart near a moving floor waited for all earlier karts. Without that, on an M5 Pro with six threads and
    1,000 racers on the course's grid, no window: Toad's Factory 27.6 -> 38.8 steps a second, Coconut Mall 36.3 -> 37.8 (means of two
    runs, less than 1% apart). With 255 racers both ways reach 60, and one of the two loops takes 3.0 -> 1.3 ms and 2.1 -> 1.3 ms.
-8. **The item roulette** reads one state bit of every other kart. It gets the bits noted at the start of the loop, or the new ones for
+8. **Items nobody holds.** What decides whether a kart looks at an item is the item's box in the entity index, and a ticking Bob-omb's
+   box is as large as its blast will be. So most karts at an item do not touch it. A miss goes on at once, because an earlier kart can
+   only take the item away. A hit waits for all earlier karts and looks again. Two kinds sink when somebody drives into them, which can
+   turn a miss into a hit: near a Bob-omb or a blue shell a kart waits before it looks. If its box is too small for that
+   sideways on a slope (a fresh Bob-omb), the karts there keep their order, and so they do at an item near a kart with more than 240
+   boxes round it: the search skips result 256, and which one that is depends on what is gone. A bomb that went off in an earlier step hits
+   every kart in its blast again in each step; karts that are spinning already ignore that and do not wait (`BlastDoesNothing`).
+9. **The item roulette** reads one state bit of every other kart. It gets the bits noted at the start of the loop, or the new ones for
    the karts before it, instead of waiting for everybody.
 
 Online the loops stay on one thread, whatever the setting says.
@@ -88,7 +95,8 @@ A race that differs shows only a different checksum, up to 600 frames late. Thes
 - `MKW100_TEST_KART_TRACE_PLAN=1` with it checks the plan: it lists only accesses of two karts that neither the plan nor a wait
   keeps in order. **Run it after every change to the kart loops or to native code they call.** Harmless entries it has with 255
   racers: `UpdateCharacterInk` (karts that share a light and have no ink write the same), `CheckKartCollision` (one ball for all
-  items, behind a lock), and karts' own units in the entity index (the AI's search for obstacles skips karts; a unit's place in
+  items, behind a lock), `OnPlayerCollision` with `UpdateKill` and `KillFromPlayerCollision` (a bomb that went off notes its last hit,
+  behind a lock; the highest kart's note stays), and karts' own units in the entity index (the AI's search for obstacles skips karts; a unit's place in
   the index moves together with the index).
 - A floor that one kart at a time has (`AccessTrace::KartHolds`) is listed only if a kart also touches it without having it.
 - The recorder sees guest memory only, not state that native code keeps on the host side.
