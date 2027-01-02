@@ -149,7 +149,7 @@ function Stop-WithAction([string]$Action) {
     switch ($Action) {
         'retry' { Stop-Job 'file-held' 'Another program is holding a file, probably your virus scanner.' 'Wait a moment and try again. It does not start from zero.' $Action }
         'choose_wiicompiled' { Stop-Job 'wii-moved' 'WiiCompiled is not in its folder any more.' 'Show MKW100 where it is now.' $Action }
-        'get_wiicompiled' { Stop-Job 'wii-old' 'Your WiiCompiled is too old or not complete.' 'Install it again with its full build kit, then come back.' $Action }
+        'get_wiicompiled' { Stop-Job 'wii-old' 'Your WiiCompiled is too old or not complete.' 'Install it again with Wheel Wizard, then come back.' $Action }
         'install_tools' { Stop-Job 'dotnet' 'A free Microsoft program (.NET) is missing.' 'MKW100 can install it for you.' $Action }
         'close_game' { Stop-Job 'game-running' 'The game is still running.' 'Close the game, then try again.' $Action }
         'free_space' { Stop-Job 'disk-full' 'You need 5 GB free on drive D, you have 2.' 'Make room on it, then try again.' $Action }

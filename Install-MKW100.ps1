@@ -70,14 +70,14 @@ $dvd = Join-Path $InstallRoot 'GameAssets\DATA'
 if (!(Test-Path -LiteralPath $dvd)) { throw "Missing game data: $dvd (is this the WiiCompiled installation folder?)" }
 # The build needs only the two program files, but the game stops at its start without these.
 foreach ($part in @('files', 'sys\fst.bin')) {
-    if (!(Test-Path -LiteralPath (Join-Path $dvd $part))) { throw "The game files are not the ones needed. Damaged: $dvd has no $part. Run the WiiCompiled installer again with an unmodified PAL disc image, then this one." }
+    if (!(Test-Path -LiteralPath (Join-Path $dvd $part))) { throw "The game files are not the ones needed. Damaged: $dvd has no $part. Install WiiCompiled again in Wheel Wizard, with an unmodified file of your PAL disc, then run this again." }
 }
 # Another region is known from the disc's header, before any question or build step.
 . (Join-Path $Repo 'Launcher\NativeBuildFlags.ps1')
 $disc = Get-MkwDiscHeader $dvd
 if ($null -ne $disc -and $disc.GameId -cmatch '^RMC[A-Z]' -and $disc.GameId -cnotmatch '^RMCP') {
     throw ("The game in this WiiCompiled folder is $(Get-MkwVersionName $disc.GameId). MKW100 only works with $(Get-MkwVersionName 'RMCP01'). " +
-        'Run the WiiCompiled installer again with an unmodified PAL disc image, then this one.')
+        'In the Settings of Wheel Wizard choose your PAL game file, uninstall WiiCompiled there and install it again. Then run this again.')
 }
 
 # Asks for a folder until $Resolve accepts it. Enter alone gives nothing.

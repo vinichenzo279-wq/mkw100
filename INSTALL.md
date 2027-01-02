@@ -4,7 +4,7 @@ These steps are for a Windows PC that already has **WiiCompiled** (the Mario Kar
 
 You don't have WiiCompiled yet? It is installed with [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard/releases/latest): choose your own PAL (European) game file in its **Settings**, turn on **WiiCompiled (beta)** there, and press install on its home page. The program on WiiCompiled's own release page does nothing when you double-click it.
 
-You installed WiiCompiled with an American or Japanese game? MKW100 only works with the European one. The folder can stay where it is, but Wheel Wizard does not notice a changed game file: choose your European file in its **Settings**, press **Uninstall** at *WiiCompiled Installation* there, and install it again. That removes WiiCompiled's own saves, which the European game could not use anyway; Dolphin's stay.
+You installed WiiCompiled with an American or Japanese game? MKW100 only works with the European one: [how to change it](#your-wiicompiled-has-the-american-or-japanese-game).
 
 On a Mac, go to [Installing on a Mac](#installing-on-a-mac).
 

@@ -225,7 +225,7 @@ try {
         $problem = $installProblem
     }
     if ($problem) {
-        throw ($problem + "`nMKW100 only works with the European (PAL) version, also where WiiCompiled itself accepts others. Run the WiiCompiled installer again with an unmodified PAL disc image, then this one.")
+        throw ($problem + "`nMKW100 only works with the European (PAL) version, also where WiiCompiled itself accepts others. In the Settings of Wheel Wizard choose your PAL game file, uninstall WiiCompiled there and install it again. Then run this again.")
     }
     if ($useSubmodule) {
         Record 'Aurora: the repo''s aurora-main submodule'

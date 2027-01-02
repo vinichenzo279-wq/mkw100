@@ -192,7 +192,7 @@ namespace Mkw100.Window
         {
             string[] text = action == "retry" ? new[] { "Another program is holding a file, probably your virus scanner.", "Wait a moment and try again. It does not start from zero." }
                 : action == "choose_wiicompiled" ? new[] { "WiiCompiled is not in its folder any more.", "Show MKW100 where it is now." }
-                : action == "get_wiicompiled" ? new[] { "Your WiiCompiled is too old or not complete.", "Install it again with its full build kit, then come back." }
+                : action == "get_wiicompiled" ? new[] { "Your WiiCompiled is too old or not complete.", "Install it again with Wheel Wizard, then come back." }
                 : action == "install_tools" ? new[] { "A free Microsoft program (.NET) is missing.", "MKW100 can install it for you." }
                 : action == "close_game" ? new[] { "The game is still running.", "Close the game, then try again." }
                 : action == "free_space" ? new[] { "You need 5 GB free on drive D, you have 2.", "Make room on it, then try again." }

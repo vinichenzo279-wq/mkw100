@@ -185,7 +185,7 @@ function Get-SdlProblem([string]$Dependencies, [string]$Aurora) {
             'Update MKW100 with Update-MKW100.cmd. If there is no newer MKW100 yet, one will follow.')
     }
     return ("Your WiiCompiled install does not fit this MKW100: it has SDL $have, and MKW100 needs SDL $want. " +
-        'Update WiiCompiled with its full build kit (the newest release from https://github.com/patchzyy/Wiicompiled/releases), then run Install-MKW100.cmd again.')
+        'Update WiiCompiled in Wheel Wizard, then run Install-MKW100.cmd again.')
 }
 
 # A link to a folder. Windows PowerShell reads -Target as a pattern, where [ ] and ` mean something else.

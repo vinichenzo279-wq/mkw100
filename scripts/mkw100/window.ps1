@@ -55,7 +55,7 @@ function Stop-Job($Problem, [string]$Reason = '') {
     exit 1
 }
 
-$GetWiiCompiled = 'Install WiiCompiled again with its full build kit, then come back.'
+$GetWiiCompiled = 'In Wheel Wizard open Settings, WiiCompiled: uninstall it there, install it again from the first page, then come back.'
 $KnownFolder = @{
     wiicompiled = 'Choose the folder that has Base, Toolkit, BuildWorkspace and GameAssets in it.'
     rr = 'Choose the folder RetroRewind6 of your Retro Rewind.'
@@ -87,7 +87,7 @@ function New-DiscProblem([string]$Text) {
     elseif ($Text -match 'another revision') { $title = 'Your disc is another revision of the European version. MKW100 needs the first one.' }
     elseif ($Text -cmatch 'Damaged: ') { $title = 'The game files are damaged: a part of them is missing.' }
     elseif ($Text -match 'Changed or damaged') { $title = 'The game files were changed by a mod, or the copy is damaged.' }
-    return New-Problem 'wrong-disc' $title 'Install WiiCompiled again with an unmodified image of your European disc, then come back.' 'get_wiicompiled'
+    return New-Problem 'wrong-disc' $title 'In Wheel Wizard open Settings and choose the file of your European game. Then uninstall WiiCompiled there, install it again from the first page and come back.' 'get_wiicompiled'
 }
 $FileInUse = New-Problem 'file-in-use' 'Another program is holding a file, probably your virus scanner.' 'Wait a moment and try again. It does not start from zero.' 'retry'
 $NoSpace = New-Problem 'no-space' 'There is not enough free space on the drive.' 'Delete something you no longer need, then try again.' 'free_space'
@@ -102,7 +102,7 @@ $Known = @(
     @('The game in this WiiCompiled folder is|The game files are not the ones needed', 'disc'),
     @('Missing game data|Missing WiiCompiled|Missing (user-owned|original cached|bundled native|shared dependency|disc menu)', (New-Problem 'wiicompiled-incomplete' 'Your WiiCompiled is not complete.' $GetWiiCompiled 'get_wiicompiled')),
     @('newer than this MKW100 knows', (New-Problem 'wiicompiled-newer' 'Your WiiCompiled is newer than this MKW100.' 'Update MKW100. If there is no newer one yet, one will follow.' 'update')),
-    @('does not fit this MKW100: it has SDL', (New-Problem 'wiicompiled-old' 'Your WiiCompiled is too old for this MKW100.' 'Update WiiCompiled with its full build kit, then come back.' 'get_wiicompiled')),
+    @('does not fit this MKW100: it has SDL', (New-Problem 'wiicompiled-old' 'Your WiiCompiled is too old for this MKW100.' 'Update WiiCompiled in Wheel Wizard, then come back.' 'get_wiicompiled')),
     @('Not a Retro Rewind folder|No Retro Rewind folder recorded|Missing Retro Rewind', (New-Problem 'mod-folder' 'That is not a Retro Rewind folder.' $KnownFolder.rr 'choose_mod')),
     @('Not an Item Fever download|Missing Item Fever', (New-Problem 'mod-folder' 'That is not an Item Fever download.' $KnownFolder.if 'choose_mod')),
     @('Not an MKWii 8P Splitscreen release|Missing MKWii 8P Splitscreen', (New-Problem 'mod-folder' 'That is not an MKWii 8P Splitscreen download.' $KnownFolder.ss8 'choose_mod')),
@@ -491,12 +491,12 @@ function Find-WiiCompiled($Saved, [string]$Chosen = '') {
     if ($first -and !$gone) {
         # Found by itself, for example the rest of an installation that never ended, while the right one is somewhere else.
         if (!$Chosen -and $first.problem.id -eq 'wiicompiled-incomplete') {
-            $first.problem = New-Problem 'wiicompiled-incomplete' "The WiiCompiled in $($first.path) is not complete. Install it again with its full build kit, or choose the folder of another one." 'Then come back here.' 'get_wiicompiled'
+            $first.problem = New-Problem 'wiicompiled-incomplete' "The WiiCompiled in $($first.path) is not complete. Install it again with Wheel Wizard, or choose the folder of another one." 'Then come back here.' 'get_wiicompiled'
         }
         return $first
     }
     if ($own) { return @{ found = $false; path = $own; problem = (New-Problem 'wiicompiled-moved' 'WiiCompiled is not where it was.' 'Choose the folder it is in now.' 'choose_wiicompiled') } }
-    return @{ found = $false; path = $null; problem = (New-Problem 'wiicompiled-missing' 'WiiCompiled was not found on this PC.' 'MKW100 is built from it and from your own disc. Install WiiCompiled first, or choose its folder if you have it.' 'get_wiicompiled') }
+    return @{ found = $false; path = $null; problem = (New-Problem 'wiicompiled-missing' 'WiiCompiled was not found on this PC.' 'MKW100 is built from it and from your own disc. Install WiiCompiled first, with Wheel Wizard, or choose its folder if you have it.' 'get_wiicompiled') }
 }
 function Get-DiscState([string]$WiiCompiled) {
     $data = Join-Path $WiiCompiled 'GameAssets\DATA'
