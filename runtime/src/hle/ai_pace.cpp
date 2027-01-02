@@ -7,10 +7,11 @@
 // for the whole race: with 1,000 racers 97 % of them, with 12 about a third for a part of it. Two of the three groups aim for the place
 // they are in, and from the 14th on that read whatever lies behind the table.
 //
-// In three races of 12 (three tracks, 50cc and 150cc; 02.01.2027) the quarter in front drove 2 to 4 above its base speed, the others 2 to
-// 15 below it, more towards the back; each one changed between both all the time. A race of more than 12 computer racers does the same
-// without the distances, which mean nothing in a field that is longer than a lap: a little above the base speed in front, more and more
-// below it towards the back, and a slow wave for each racer, so that they pass each other. The first computer racer drives its base speed
+// In three races of 12 (three tracks, 50cc and 150cc; 02.01.2027) the quarter in front drove 2 below its base speed on average, the next
+// ones 5 and 7, the last one 10; each one changed between slower and faster all the time. A race of more than 12 computer racers does the
+// same without the distances, which mean nothing in a field that is longer than a lap: more and more below the base speed towards the
+// back, and a slow wave for each racer, so that they pass each other. Who is far behind for a field of this size brakes less, and then
+// catches up, as in the original: otherwise the last ones lose ground for the whole race. The first computer racer drives its base speed
 // as before, and the two extras for a human who leads (0x80742944, 0x807434D0) come on top as before.
 //
 // With 12 computer racers or fewer the game's function runs unchanged. Online the game has no such places at all (0x807397BC).
@@ -32,9 +33,14 @@ constexpr uint32_t kPaceRaceinfo = 0x809BD730;  // Raceinfo*, steps since the ra
 constexpr uint32_t kPaceGameRacers = 12;
 constexpr float kPaceRoom = 4800.0f;            // units too close or too far for all of the brake or of the extra speed
 
+// The distance from the first to the last one of a field that is as long as it should be: about 55,000 units with 12 racers at the end of a
+// race, more with a field that needs more road.
+constexpr float kPaceField = 55000.0f, kPaceRoadEach = 115.0f;
+constexpr float kPaceCatchUp = 10.0f;
+
 // In the game's speed: a kart's top speed is about 65 to 85. What the racers right behind the first one get on top of their base speed, how
 // much less the last one gets, and how far the wave goes up and down.
-struct PaceShape { float front = 3.0f, back = 14.0f, wave = 6.0f; bool game = false; };
+struct PaceShape { float front = 0.0f, back = 13.0f, wave = 6.0f; bool game = false; };
 
 // MKW100_TEST_CPU_PACE: "game" for the game's own rule, or "front,back,wave" to try other numbers.
 const PaceShape& Shape() {
@@ -73,14 +79,17 @@ extern "C" void AIPace_WantedGap_80743f1c(CpuContext* ctx) {
     const uint32_t settings = Memory::Read32(Memory::Read32(Memory::Read32(Memory::Read32(rank + 4))));  // as 0x8073F4D4 and 0x80590A5C
     const uint32_t racer = WideBytes::Read(settings + 0x10);
     const float behind = place <= 1 ? 0.0f : place >= racers ? 1.0f : float(place - 1) / float(racers - 1);
-    const float want = shape.front - shape.back * behind + shape.wave * Wave(racer, Memory::Read32(info + 0x20));
+    const float gap = Memory::ReadFloat32(rank + 0x24);
+    const float away = gap / std::max(kPaceField, kPaceRoadEach * float(racers));  // 1: a field's length behind the first one
+    const float want = shape.front - shape.back * behind * (1.0f - std::clamp(away, 0.0f, 1.0f)) +
+                       kPaceCatchUp * std::clamp(away - 1.0f, 0.0f, 1.0f) + shape.wave * Wave(racer, Memory::Read32(info + 0x20));
     // The caller takes the racer's own distance off again. Then +4,800 is the whole brake, down to the class's slow speed, and -4,800 all
     // of the extra speed: as much of either as `want` needs.
     const uint32_t self = ctx->gpr[3];
     const float base = Memory::ReadFloat32(self + 0x28) + Memory::ReadFloat32(self + 0xC) + Memory::ReadFloat32(self + 0x10);
     const float most = want < 0.0f ? base - Memory::ReadFloat32(Memory::Read32(self + 8) + 8) : Memory::ReadFloat32(self + 0x1C);
     const float share = most > 0.0f ? std::clamp(-want / most, -1.0f, 1.0f) : 0.0f;
-    ctx->fpr[1].d = double(Memory::ReadFloat32(rank + 0x24) + kPaceRoom * share);
+    ctx->fpr[1].d = double(gap + kPaceRoom * share);
 }
 MKW_NATIVE_KEEPS_FPRS(AIPace_WantedGap_80743f1c);
 REGISTER_NATIVE_WRAPPER_AS(0x80743F1C, AIPace_WantedGap_80743f1c, "AIPace_WantedGap_80743f1c");
