@@ -60,6 +60,7 @@
 #include <string>
 
 bool HudSpeedometerNative();  // hud_speedometer.cpp
+bool HudSpeedometerOfMod();
 
 namespace local_vs_detail {
 std::atomic<int> desiredCount{100};
@@ -827,7 +828,9 @@ void BindSettings() {
     bind("item_cycler", WordSetting(itemCycler, "item_cycler", cyclerKeys, uint32_t(ItemCycler::Off)));
 
     bind("minimap", SwitchSetting(minimap, "minimap", true));
-    bind("speedometer", SwitchSetting(speedometer, "speedometer", true));
+    MenuValue ownSpeedometer = SwitchSetting(speedometer, "speedometer", true);
+    ownSpeedometer.shown = [] { return !::HudSpeedometerOfMod(); };
+    bind("speedometer", ownSpeedometer);
     bind("racer_total", SwitchSetting(racerTotal, "racer_total", false));
     bind("plain_map", SwitchSetting(plainMap, "plain_map", false));
     bind("simple_place", SwitchSetting(simplePlace, "simple_place", false));
@@ -902,7 +905,7 @@ float DrawSegmentNumber(ImDrawList* list, ImVec2 origin, float height, uint32_t 
 
 void DrawSpeedometer() {
     using namespace local_vs_detail;
-    if (::HudSpeedometerNative()) return;  // the base game draws it in its own HUD (hud_speedometer.cpp)
+    if (::HudSpeedometerNative() || ::HudSpeedometerOfMod()) return;  // the game or the mod draws one in its own HUD (hud_speedometer.cpp)
     if (!speedometer.load() || NowMs() - hudSpeedTime.load() > 250 + 2 * hudStep.load()) return;
     const auto* vp = ImGui::GetMainViewport();
     ImDrawList* list = ImGui::GetForegroundDrawList();
@@ -1011,7 +1014,7 @@ void DrawHud() {
         : IM_COL32(int(230 - 190*f), int(240 - 150*f), 255, 255);
     const ImU32 outline = IM_COL32(15, 15, 30, 235);
     // Where the game's counter stands: its foot at 93% of the height, over the speedometer (one drawn here is taller than the HUD's).
-    const float foot = speedometer.load() && !::HudSpeedometerNative() ? 0.85f : 0.93f;
+    const float foot = speedometer.load() && !::HudSpeedometerNative() && !::HudSpeedometerOfMod() ? 0.85f : 0.93f;
     const ImVec2 at(vp->Pos.x + vp->Size.x * 0.06f, vp->Pos.y + vp->Size.y * foot - big);
     const float end = DrawSegmentNumber(list, at, big, rank, fill, outline);
     // "/N" in small digits on the baseline.
