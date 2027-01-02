@@ -568,6 +568,7 @@ MKW_MEMORY_FORCE_INLINE bool TryWriteGuestScalarCoarse(uint32_t address, T value
     const uintptr_t encodedBias = g_fullWritablePageBias[address >> kPageShift];
     if (encodedBias == 0) [[unlikely]]
         return false;
+    MKW_TRACE_GUEST_ACCESS(address, sizeof(T), true);  // not above: a store that fails here is recorded by TryWriteGuestScalar
     auto* ptr = reinterpret_cast<uint8_t*>((encodedBias - 1u) + address);
     if constexpr (sizeof(T) == 1) {
         *ptr = static_cast<uint8_t>(value);

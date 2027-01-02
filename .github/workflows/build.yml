@@ -137,6 +137,7 @@ jobs:
             mkw_discord_presence_protocol_tests \
             mkw_runtime_config_tests \
             mkw_pacing_warning_tests \
+            mkw_real_cores_tests \
             mkw_memory_access_tests \
             mkw_nand_save_tests \
             mkw_nand_commit_tests \

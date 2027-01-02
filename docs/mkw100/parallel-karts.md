@@ -7,16 +7,19 @@ Race > Advanced > "Use several CPU cores for the karts", or `several_cores = fal
 at once. The race should come out the same either way.
 
 It uses the real cores less one, and at most six (eleven in large races, see `LocalVs::LargeField`): 6 on an 8-core CPU, 5 on a 6-core
-one, 3 on a 4-core one. More than four to six gained nothing on the laptop it was measured on. On a PC the real cores are half of the
-threads it has. Apple's processors show every core once, so there the cores of every kind but "Efficiency" count, and never fewer than
-half of all.
+one, 3 on a 4-core one. More than four to six gained nothing on the laptop it was measured on. The system says which threads share a
+core (`real_cores.h`). Of fast and slow cores on a PC the fast ones count, or half of all threads if that is more. On Apple's processors
+the cores of every kind but "Efficiency" count, and never fewer than half of all. The log says `karts run on N threads`.
+
+Until 02.01.2027 half of a PC's threads were taken as its cores. That is right only where each core has two: a CPU with four cores and
+four threads updated its karts on one thread, one with six and six on two. With two threads on each core nothing changed.
 
 Until 30.12.2026 half of a Mac's cores were taken as the real ones, so an M5 Pro with 18 cores used 8 threads instead of 11 in large
 races. Steps a second there, no window, road grid: 57.2 to 59.0 at 2,500 racers (14 pairs, faster in 13; the game does not run faster
 than 60) and 27.7 to 28.9 at 5,000 (three pairs). Races with 100 and 255 racers end the same with 11 threads as with one, also with
 items, on Rainbow Road and on Koopa Cape. Other Macs were not measured.
 
-It stays off online, in team races, in battles, with several people at one PC, and in the packs (Retro Rewind, Item Fever and the others)
+It stays off online, in coin battles (never more than 12 racers), with several people at one PC, and in the packs (Retro Rewind, Item Fever and the others)
 and the Gecko code game. Those run the game's own loop on one core, as before. What limits the frame rate otherwise: `fps-limits.md`.
 
 ## Why
@@ -37,9 +40,10 @@ percent. Running karts side by side was the only change found that gains much mo
 The game updates kart 0, then 1, and so on; each sees the ones before it as already moved. The race must not depend
 on the number of cores, so a kart here waits for exactly the earlier karts that it can touch, and no others.
 
-1. **Before each loop** `KartLoops_MakePlans` lists the pairs of karts that can touch: hitboxes that overlap in the
-   entity index, karts at the same item or course object, a CPU driver and its rival, ink, stars and megas. Human
-   drivers are fences: every CPU driver looks at them.
+1. **Before the loops** `KartLoops_MakePlans` lists who waits for whom. For physics: karts that can touch, which are hitboxes that
+   overlap in the entity index and karts at the same course object or held item. For driving: a CPU driver and its rival or the kart it chases, ink, stars and
+   megas. Human drivers are fences there: every CPU driver looks at them. Until 02.01.2027 karts that can touch waited in the
+   driving loop too, where nothing looks for near karts.
 2. **`kart_workers.cpp`** hands the karts out in order. A thread that gets a kart waits for the earlier ones in its
    list. The last kart runs on the game thread, after all others.
 3. **Rare shared things** (`kart_gates.cpp`: random numbers, sounds, effects, items, damage; `scene_groups.cpp`: hiding
@@ -52,7 +56,8 @@ on the number of cores, so a kart here waits for exactly the earlier karts that 
    (0x8073C394, from notes) and the scene lights (0x8059197C, set after the loop).
 
 6. **Neighbours keep their order too.** If karts A and B both push kart X, their pushes must add up in the game's order: float
-   sums in another order differ in the last bit. `KartLoops_Neighbours` therefore orders everything that touches the same kart.
+   sums in another order differ in the last bit. `KartLoops_Neighbours` therefore orders everything that touches the same kart,
+   in the physics loop.
 7. **Moving floors** (escalators, conveyor belts, falling rocks; `kart_gates.cpp`) keep notes in themselves while a kart asks them:
    where they are in this frame, and the triangles near that kart. One kart at a time has a floor, in any order. Each kart gets its
    own triangles back when it asks again. A kart still waits for all earlier ones
@@ -69,8 +74,22 @@ on the number of cores, so a kart here waits for exactly the earlier karts that 
    Until 30.12.2026 every kart near a moving floor waited for all earlier karts. Without that, on an M5 Pro with six threads and
    1,000 racers on the course's grid, no window: Toad's Factory 27.6 -> 38.8 steps a second, Coconut Mall 36.3 -> 37.8 (means of two
    runs, less than 1% apart). With 255 racers both ways reach 60, and one of the two loops takes 3.0 -> 1.3 ms and 2.1 -> 1.3 ms.
-8. **The item roulette** reads one state bit of every other kart. It gets the bits noted at the start of the loop, or the new ones for
+8. **Items nobody holds.** What decides whether a kart looks at an item is the item's box in the entity index, and a ticking Bob-omb's
+   box is as large as its blast will be. So most karts at an item do not touch it. A miss goes on at once, because an earlier kart can
+   only take the item away. A hit waits for all earlier karts and looks again. Two kinds sink when somebody drives into them, which can
+   turn a miss into a hit: near a Bob-omb or a blue shell a kart waits before it looks. If its box is too small for that
+   sideways on a slope (a fresh Bob-omb), the karts there keep their order, and so they do at an item near a kart with more than 240
+   boxes round it: the search skips result 256, and which one that is depends on what is gone. A bomb that went off in an earlier step hits
+   every kart in its blast again in each step; karts that are spinning already ignore that and do not wait (`BlastDoesNothing`).
+9. **The item roulette** reads one state bit of every other kart. It gets the bits noted at the start of the loop, or the new ones for
    the karts before it, instead of waiting for everybody.
+9. **Team races.** With team hits off, the three hit checks need a global team flag for their length. The first check in sets it, the last
+   one out takes it away (`TeamsHitScope` in `teams.cpp`). The recorder saw nothing else in the two loops read it.
+10. **Balloon battles.** A battle's CPU driver looks at the places of its six opponents while it drives. Which six is our own rule
+   (`BattleAI_Opponents` in `balloon_battle.cpp`), so they go into the plan of the first loop. The battle's rules for a hit or a fall
+   count points and move balloons, and wait for all earlier karts. The balloons themselves (10 a racer, most of them out of sight)
+   are moved on the same threads. Each has its own random numbers for how it swings: from the race's, 10,000 balloons would have to
+   wait for each other.
 
 Online the loops stay on one thread, whatever the setting says.
 
@@ -88,7 +107,8 @@ A race that differs shows only a different checksum, up to 600 frames late. Thes
 - `MKW100_TEST_KART_TRACE_PLAN=1` with it checks the plan: it lists only accesses of two karts that neither the plan nor a wait
   keeps in order. **Run it after every change to the kart loops or to native code they call.** Harmless entries it has with 255
   racers: `UpdateCharacterInk` (karts that share a light and have no ink write the same), `CheckKartCollision` (one ball for all
-  items, behind a lock), and karts' own units in the entity index (the AI's search for obstacles skips karts; a unit's place in
+  items, behind a lock), `OnPlayerCollision` with `UpdateKill` and `KillFromPlayerCollision` (a bomb that went off notes its last hit,
+  behind a lock; the highest kart's note stays), and karts' own units in the entity index (the AI's search for obstacles skips karts; a unit's place in
   the index moves together with the index).
 - A floor that one kart at a time has (`AccessTrace::KartHolds`) is listed only if a kart also touches it without having it.
 - The recorder sees guest memory only, not state that native code keeps on the host side.
