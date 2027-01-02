@@ -13,17 +13,40 @@ Put files in `UserData/Miis` (made on the first race with the setting on):
 - Wii Mii files of 74 bytes, or 76 bytes with a checksum (a wrong checksum is refused);
 - `RFL_DB.dat`, the Wii's Mii database (up to 100 Miis).
 
-The folder is read once, and again after "Read the Miis folder again" or a change of the setting. Every
-file is checked with the limits the game's own Mii library uses; a bad one is skipped and the log
-(`[mii-racers]`) says why. Without usable Miis the CPUs get made-up ones. Nothing is written to a save
-or a Mii database, and no Mii files are shipped.
+`My-Mii.cmd` copies all Miis it lists there at once (For the computer racers), each as a file of its own
+(`Mii Anna.mii`). It changes and deletes no file of the folder, and a Mii that is there already, in any
+file, is not copied again.
 
-Every Mii races once before one comes twice. The body and the kart's weight class follow the Mii's
+The folder is read once, and again after "Read the Miis folder again" or a change of the setting. At most
+2,000 different Miis of 10,000 files are read. Every file is checked with the limits the game's own Mii
+library uses; a bad one is skipped and the log (`[mii-racers]`) says why. F10 has the numbers and the
+first two reasons. Without usable Miis the CPUs get made-up ones. Nothing is written to a save or a Mii
+database, and no Mii files are shipped.
+
+Every Mii races once before one comes twice, up to 255 different ones in a race. The body and the kart's weight class follow the Mii's
 height and weight, as for a player's own Mii.
 
 3DS, Wii U and Switch Miis (92, 96, 72, 88 bytes) are recognised and skipped. Their editors have more
 parts than the Wii's (hair, eyes, glasses), so a part the Wii lacks has to be replaced by a similar one
 from a hand-made table. It can be done, but the Mii would not always look the same.
+
+## All Miis at once, as your own
+
+`My-Mii.cmd`, For me, into the game: into the game's own database
+(`UserData\NAND\shared2\menu\FaceLib\RFL_DB.dat`), where Use this Mii puts one. Code: `ImportAll` in
+`scripts/mkw100/MiiFiles.cs`.
+
+- It has 100 places. The Miis go there in the order of the list until it is full.
+- A Mii with the same Mii ID and console ID (0x18 to 0x1F) as one in the database takes its place, so a
+  changed Mii does not come twice. Of two in the list with the same ID the later one is copied.
+- The file is written once, with the old one as `RFL_DB.dat.bak`, and not at all when nothing changes.
+  A damaged database, a play folder that uses another program's saves and a running game are left alone.
+
+Where `My-Mii.cmd` looks: Dolphin's user folders (AppData, Documents, and the one in WheelWizard's
+settings), the `User` folder beside the `Dolphin.exe` in WheelWizard's settings, a Wii folder that is set
+in Dolphin, and WheelWizard's own Wii folder (`CT-MKWII\Recomp\Nand`). Everything else the player opens as
+a file or a folder. `My-Mii.cmd -List` prints the list and what was left out; `-ImportAll
+game|racers|both` copies without the window.
 
 ## How it works
 
@@ -40,6 +63,9 @@ from a hand-made table. It can be done, but the Mii would not always look the sa
   `RFLMakeIcon` (0x800C4E00), which the game contains but never calls: 64x64, about 8 KB each.
 
 ## Tests
+
+`scripts/mkw100/test-my-mii.ps1 -Work <new folder>` tests `My-Mii.cmd` with made-up Miis, and draws its window
+without showing it.
 
 `MKW100_TEST_CPU_MIIS=none|some|all|N` (the first N CPUs) overrides the setting;
 `MKW100_TEST_MII_FACES=N` limits the different faces. A direct-boot race deals the same way each run.

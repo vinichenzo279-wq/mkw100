@@ -278,7 +278,7 @@ From normal settings, not from the test file. In each group: change it, look, pu
 | Racers | the list of who they are | - | Funky Kong on the Flame Runner: all computer racers are; a second line and "starts together" work |
 | Racers | the skin of a kind | `rivals = "fk-23:any:100:1,mr-5:any:100:5"` | with a skins folder: the list shows heads, only vehicles the skin has; the next race has them. Without one: a sentence below says why they look normal |
 | Racers | Computer racers as Miis | `"some"` | All of them: Miis drive in the next series |
-| Racers | Read the Miis folder again | - | put a Mii file in UserData/Miis, press it: the count in the help bar is right after the next race |
+| Racers | Read the Miis folder again | - | put a Mii file in UserData/Miis, press it: the count in the help bar is right after the next race, and a bad file is named there with its reason |
 | Racers | Custom characters | `"retro_rewind"` | the help bar counts the skins or names the missing folder; Off counts after a restart |
 | Racers | All characters, vehicles and cups available | `false` | on: everything is there once the character selection is opened again |
 | Racers | Team against team | `rivals = "0:any:100:1,7:any:100:4"` | off: the list goes away. On again: Marios in red against Luigis in green, Team VS with 24 racers has those teams |
